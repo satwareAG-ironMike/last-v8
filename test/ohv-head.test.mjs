@@ -255,3 +255,76 @@ test(`${LAW}: the OHV head's own casting leaves the published rocker shaft lines
   assert.ok(worst.shaft >= -EPS,
     `${worst.shaftAt}: the casting stands ${(-worst.shaft).toFixed(4)} cm inside the room the shaft needs (${L.shaftBoreR} cm bore plus a ${iron.castWall} cm wall). tmp/8k-free.mjs measured the centre webs at -0.3181 cm and the fore/aft bulkheads at 0.6162 cm against the exhaust shaft line: the OHV casting has to be machined to the rocker clearance plane, not left at the DOHC port plane.`);
 });
+
+// issue #67: slice 8L-a bores the OHV head's two centre exhaust webs through the web
+// itself (`boredWeb` in src/render/heads.js). tmp/65-web.mjs -> tmp/v8-65-web.out
+// (output-sha256 0a3f0e434a6dd566176624bbe31c72cc9e904abcdd92ac569ece87ce8db21066)
+// measured what that produced: both webs stand at x -2.0000..2.0000 along
+// -3.5606..3.5606, 11.0000 cm off their x band and 27.8106 cm below the plane the
+// casting names, on top of each other, inside the crankcase valley. The web height is
+// right (31.3713 - 24.2500 = 7.1213, half 3.5606), which is what shows the error is
+// placement: ExtrudeGeometry is centred on the local origin in its profile plane and
+// boredWeb offsets only the extrusion axis.
+test(`${LAW}: every bulkhead stands on the deck face its casting names, and the OHV centre webs stand on their own planes and hold their own port bore`, async () => {
+  const L = await layoutOf();
+  const E = SPEC.variants.ohv.exhaust;
+  const M = SPEC.manifold;
+  const FACE = SPEC.block.deckA + H.gasketT;
+  const env = (group, bank, name) => {
+    const o = group.getObjectByName(`chimney-${bank}-${name}`);
+    assert.ok(o, `chimney-${bank}-${name} is not drawn`);
+    const g = o.geometry.attributes.position, v = new THREE.Vector3();
+    const b = { x0: Infinity, x1: -Infinity, a0: Infinity, a1: -Infinity, o0: Infinity, o1: -Infinity, ring: 0, ringLow: 0, ringHigh: 0 };
+    for (let i = 0; i < g.count; i++) {
+      v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
+      const p = local(bank, v);
+      b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x);
+      b.a0 = Math.min(b.a0, p.along); b.a1 = Math.max(b.a1, p.along);
+      b.o0 = Math.min(b.o0, p.out); b.o1 = Math.max(b.o1, p.out);
+    }
+    b.geo = g; b.mesh = o;
+    return b;
+  };
+
+  for (const variant of ['dohc', 'ohv']) {
+    const group = headsFor(variant);
+    const top = variant === 'ohv' ? L.castingTopA : null;
+    for (const bank of banks) {
+      for (const name of ['fore', 'aft', 'mid1', 'mid2']) {
+        const b = env(group, bank, name);
+        assert.ok(Math.abs(b.a0 - FACE) < EPS,
+          `${variant} chimney-${bank}-${name} stands from along ${b.a0.toFixed(4)}, not from the head deck face at ${FACE.toFixed(4)} (SPEC.block.deckA ${SPEC.block.deckA} + SPEC.head.gasketT ${H.gasketT}): a bulkhead that does not start on the deck is not part of this casting (${b.x0.toFixed(4)}..${b.x1.toFixed(4)} / ${b.a0.toFixed(4)}..${b.a1.toFixed(4)} / ${b.o0.toFixed(4)}..${b.o1.toFixed(4)})`);
+        if (top !== null)
+          assert.ok(Math.abs(b.a1 - top) < EPS,
+            `${variant} chimney-${bank}-${name} tops out at along ${b.a1.toFixed(4)}, not at the plane the OHV build machines its bulkheads down to (ohvRockerLayout().castingTopA ${top.toFixed(4)})`);
+      }
+      if (variant !== 'ohv') continue;
+      const w1 = env(group, bank, 'mid1'), w2 = env(group, bank, 'mid2');
+      assert.ok(w2.x1 < w1.x0,
+        `chimney-${bank}-mid2 (x ${w2.x0.toFixed(4)}..${w2.x1.toFixed(4)}) does not stand outboard of chimney-${bank}-mid1 (x ${w1.x0.toFixed(4)}..${w1.x1.toFixed(4)}) in x: the two centre webs of one bank are cast on top of each other`);
+      for (const [name, b, mergeX] of [['mid1', w1, M.exMergeX], ['mid2', w2, -M.exMergeX]]) {
+        assert.ok(Math.abs((b.x0 + b.x1) / 2 - mergeX) < EPS,
+          `chimney-${bank}-${name} spans x ${b.x0.toFixed(4)}..${b.x1.toFixed(4)}, not centred on the exhaust merge station SPEC.manifold.exMergeX ${mergeX}`);
+        assert.ok(Math.abs(b.o0 - H.webOut0) < EPS && Math.abs(b.o1 - H.webOut1) < EPS,
+          `chimney-${bank}-${name} spans out ${b.o0.toFixed(4)}..${b.o1.toFixed(4)}, not SPEC.head.webOut0 ${H.webOut0}..SPEC.head.webOut1 ${H.webOut1}`);
+        // the bore the runner leaves through: a machined tunnel of the published neck
+        // radius at the published exit plane shows up as drawn vertices on its wall,
+        // at both faces of the web it is bored through
+        const v = new THREE.Vector3(), g = b.geo;
+        let ring = 0, low = 0, high = 0;
+        for (let i = 0; i < g.count; i++) {
+          v.fromBufferAttribute(g, i).applyMatrix4(b.mesh.matrixWorld);
+          const p = local(bank, v);
+          if (Math.abs(Math.hypot(p.x - mergeX, p.along - E.topA) - M.exNeckR) > 1e-2) continue;
+          ring++;
+          if (Math.abs(p.out - H.webOut0) < 1e-2) low++;
+          if (Math.abs(p.out - H.webOut1) < 1e-2) high++;
+        }
+        assert.ok(ring >= 24,
+          `chimney-${bank}-${name} has ${ring} drawn vertices on a ${M.exNeckR} cm circle about (x ${mergeX}, along ${E.topA}): the web carries no bored port neck at SPEC.variants.ohv.exhaust.topA, so the exhaust has no exit through it`);
+        assert.ok(low >= 12 && high >= 12,
+          `chimney-${bank}-${name} has ${low} tunnel-wall vertices on its inboard face and ${high} on its outboard face: the port neck is a blind pocket, not a tunnel through the web`);
+      }
+    }
+  }
+});
