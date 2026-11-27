@@ -286,6 +286,13 @@ test(`${LAW}: every bulkhead stands on the deck face its casting names, and the 
     return b;
   };
 
+  // issue #68: the two centre webs carry the pushrod gallery on their top face, so
+  // they are machined to the gallery's floor - the plane the bored port neck clears
+  // by the published cast wall - while the fore/aft walls keep castingTopA.
+  const P = SPEC.variants.ohv.pushrod;
+  const galleryFloor = E.topA + M.exNeckR + P.bandClr;
+  const planeOf = (name) => (name === 'mid1' || name === 'mid2' ? galleryFloor : L.castingTopA);
+
   for (const variant of ['dohc', 'ohv']) {
     const group = headsFor(variant);
     const top = variant === 'ohv' ? L.castingTopA : null;
@@ -294,9 +301,11 @@ test(`${LAW}: every bulkhead stands on the deck face its casting names, and the 
         const b = env(group, bank, name);
         assert.ok(Math.abs(b.a0 - FACE) < EPS,
           `${variant} chimney-${bank}-${name} stands from along ${b.a0.toFixed(4)}, not from the head deck face at ${FACE.toFixed(4)} (SPEC.block.deckA ${SPEC.block.deckA} + SPEC.head.gasketT ${H.gasketT}): a bulkhead that does not start on the deck is not part of this casting (${b.x0.toFixed(4)}..${b.x1.toFixed(4)} / ${b.a0.toFixed(4)}..${b.a1.toFixed(4)} / ${b.o0.toFixed(4)}..${b.o1.toFixed(4)})`);
-        if (top !== null)
-          assert.ok(Math.abs(b.a1 - top) < EPS,
-            `${variant} chimney-${bank}-${name} tops out at along ${b.a1.toFixed(4)}, not at the plane the OHV build machines its bulkheads down to (ohvRockerLayout().castingTopA ${top.toFixed(4)})`);
+        if (top !== null) {
+          const plane = planeOf(name);
+          assert.ok(Math.abs(b.a1 - plane) < EPS,
+            `${variant} chimney-${bank}-${name} tops out at along ${b.a1.toFixed(4)}, not at the plane this position is machined to (${plane.toFixed(4)} = SPEC.variants.ohv.exhaust.topA ${E.topA} + SPEC.manifold.exNeckR ${M.exNeckR} + SPEC.variants.ohv.pushrod.bandClr ${P.bandClr} for the centre webs that carry the gallery, ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)} for the fore/aft walls)`);
+        }
       }
       if (variant !== 'ohv') continue;
       const w1 = env(group, bank, 'mid1'), w2 = env(group, bank, 'mid2');
@@ -324,6 +333,36 @@ test(`${LAW}: every bulkhead stands on the deck face its casting names, and the 
           `chimney-${bank}-${name} has ${ring} drawn vertices on a ${M.exNeckR} cm circle about (x ${mergeX}, along ${E.topA}): the web carries no bored port neck at SPEC.variants.ohv.exhaust.topA, so the exhaust has no exit through it`);
         assert.ok(low >= 12 && high >= 12,
           `chimney-${bank}-${name} has ${low} tunnel-wall vertices on its inboard face and ${high} on its outboard face: the port neck is a blind pocket, not a tunnel through the web`);
+      }
+
+      // issue #68: the gallery is the machined iron the rods are guided in and the
+      // centre webs carry the port bore. They share at most a face.
+      const gal = group.getObjectByName(`pushrod-gallery-${bank}`);
+      assert.ok(gal, `pushrod-gallery-${bank} is not drawn`);
+      const box = (o) => {
+        const g = o.geometry.attributes.position, v = new THREE.Vector3();
+        const b = { x0: Infinity, x1: -Infinity, a0: Infinity, a1: -Infinity, o0: Infinity, o1: -Infinity, verts: [] };
+        for (let i = 0; i < g.count; i++) {
+          v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
+          const p = local(bank, v);
+          b.verts.push(p);
+          b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x);
+          b.a0 = Math.min(b.a0, p.along); b.a1 = Math.max(b.a1, p.along);
+          b.o0 = Math.min(b.o0, p.out); b.o1 = Math.max(b.o1, p.out);
+        }
+        return b;
+      };
+      const G = box(gal);
+      assert.ok(Math.abs(G.a0 - galleryFloor) < EPS && Math.abs(G.a1 - L.castingTopA) < EPS,
+        `pushrod-gallery-${bank} spans along ${G.a0.toFixed(4)}..${G.a1.toFixed(4)}, not the guided band the layout derives: ${galleryFloor.toFixed(4)} (the bored neck's crown plus SPEC.variants.ohv.pushrod.bandClr ${P.bandClr}) to ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)}`);
+      for (const [name, web] of [['mid1', w1], ['mid2', w2]]) {
+        const W = box(web.mesh);
+        const inGal = W.verts.filter((p) => p.x > G.x0 && p.x < G.x1 && p.along > G.a0 && p.along < G.a1 && p.out > G.o0 && p.out < G.o1).length;
+        const inWeb = G.verts.filter((p) => p.x > W.x0 && p.x < W.x1 && p.along > W.a0 && p.along < W.a1 && p.out > W.o0 && p.out < W.o1).length;
+        assert.equal(inGal, 0,
+          `${inGal} drawn vertices of chimney-${bank}-${name} (along ${W.a0.toFixed(4)}..${W.a1.toFixed(4)} out ${W.o0.toFixed(4)}..${W.o1.toFixed(4)}) stand inside pushrod-gallery-${bank} (along ${G.a0.toFixed(4)}..${G.a1.toFixed(4)} out ${G.o0.toFixed(4)}..${G.o1.toFixed(4)}): the web the port is bored through and the hub the rods are guided in are cast on top of each other`);
+        assert.equal(inWeb, 0,
+          `${inWeb} drawn vertices of pushrod-gallery-${bank} stand inside chimney-${bank}-${name}: the guide hub is cast into the bulkhead it stands on`);
       }
     }
   }
