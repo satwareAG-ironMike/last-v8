@@ -239,6 +239,12 @@ export function headBoltSpecs() {
  * A bulkhead standing between the deck face and its top plane, bored at the given
  * port axes. Built as a profile in the (x, along) plane extruded along `out`, so
  * every hole is a tunnel through the web's own thickness.
+ *
+ * Placement follows the rule `machined` states: extrusion output is centred on the
+ * local origin in its profile plane, so ALL THREE axes have to be offset, not just
+ * the extrusion axis (issue #67 measured a web left at x -2.0000..2.0000, along
+ * -3.5606..3.5606 because only `out` was offset here). The basis maps local y onto
+ * `flip * along`, so the profile and every hole centre carry that same flip.
  */
 function boredWeb(bank, a0, a1, o0, o1, x0, x1, holes) {
   const u = new THREE.Vector3().fromArray(bankUp(bank));
@@ -246,9 +252,9 @@ function boredWeb(bank, a0, a1, o0, o1, x0, x1, holes) {
   const flip = new THREE.Vector3().crossVectors(u, o).x < 0 ? -1 : 1;
   const shape = roundedRectShape(x1 - x0, a1 - a0, 0.3);
   for (const h of holes)
-    shape.holes.push(circleHole(h.x - (x0 + x1) / 2, h.along - (a0 + a1) / 2, h.r));
+    shape.holes.push(circleHole(h.x - (x0 + x1) / 2, flip * (h.along - (a0 + a1) / 2), h.r));
   const g = extrude(shape, o1 - o0, { bevel: 0, curveSegments: 24 });
-  g.translate(0, 0, (o0 + o1) / 2);
+  g.translate((x0 + x1) / 2, flip * (a0 + a1) / 2, (o0 + o1) / 2);
   g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), u.multiplyScalar(flip), o));
   g.computeVertexNormals();
   return g;
