@@ -1282,3 +1282,120 @@ test('A1-G6 8E: the coolant assembly census is measured from the tree and its na
     assert.ok(/coolant-/.test(n), `${n}: a coolant member has to name itself as coolant work, the way oil members name themselves oil work`);
   }
 });
+
+// issue #65 (slice 8M-b): the drawn valve springs lean inboard as they rise, and the
+// deck ribs beside them are cast full width, so spring iron stands inside head iron.
+// tmp/65-iron.mjs -> tmp/v8-65-iron.out (output-sha256
+// 67d288874b5827a39e947557b1d80f51ac3cac2f1df31ee1c375eae66cca869a) counted 8 stays per
+// bank holding drawn spring vertices in EACH variant, deepest 0.4283 cm; tmp/65-coil.mjs
+// -> tmp/v8-65-coil.out measured the coil's reach per 0.5 cm band: the exhaust row
+// crosses the rib face 5.5000 from the along 28.0000 band on (0.1135 there, 0.5546 at
+// 29.5000..30.0000) and the intake row from the same band on (0.1017, 0.5253).
+test('heads: the casting keeps every drawn valve spring out of its own iron, and the machined spring pocket keeps the published wall', async () => {
+  const { createHeads } = await import('../src/render/heads.js');
+  const { createValvetrain } = await import('../src/render/valvetrain.js');
+  const FACE = B.deckA + H.gasketT;
+  const POCKET = H.springPocket;
+
+  // Bank-local `out` is signed: the intake row sits on the -out side of a bank and the
+  // exhaust row on the +out side. Every band below is kept signed so a rib is only ever
+  // measured against the row it actually stands beside.
+  const envOf = (o, bv, bank) => {
+    o.updateWorldMatrix(true, false);
+    const pos = o.geometry.attributes.position;
+    const b = { mesh: o, x0: Infinity, x1: -Infinity, a0: Infinity, a1: -Infinity, o0: Infinity, o1: -Infinity, verts: [] };
+    for (let i = 0; i < pos.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const q = { x: p.x, along: alongOf(bv, bank, p), out: outOf(bv, bank, p) };
+      b.verts.push(q);
+      b.x0 = Math.min(b.x0, q.x); b.x1 = Math.max(b.x1, q.x);
+      b.a0 = Math.min(b.a0, q.along); b.a1 = Math.max(b.a1, q.along);
+      b.o0 = Math.min(b.o0, q.out); b.o1 = Math.max(b.o1, q.out);
+    }
+    // the face nearer the head centre, and the one further out
+    b.near = Math.abs(b.o0) < Math.abs(b.o1) ? b.o0 : b.o1;
+    b.far = Math.abs(b.o0) < Math.abs(b.o1) ? b.o1 : b.o0;
+    b.past = (q) => (b.far > 0 ? q.out - b.near : b.near - q.out);
+    return b;
+  };
+
+  for (const variant of ['dohc', 'ohv']) {
+    const heads = createHeads(proxyMaterials(), variant).group;
+    const train = createValvetrain(proxyMaterials(), variant).group;
+    heads.updateMatrixWorld(true); train.updateMatrixWorld(true);
+    for (const bank of ['L', 'R']) {
+      const bv = bankVectors(bank);
+      const springs = [];
+      train.traverse((o) => {
+        if (!o.isMesh || !/^spring-cyl/.test(String(o.name))) return;
+        const num = Number(/spring-cyl(\d+)/.exec(String(o.name))[1]);
+        if (SPEC.cylinders.find((c) => c.num === num).bank !== bank) return;
+        o.updateWorldMatrix(true, false);
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          springs.push({ name: String(o.name), world: p, x: p.x, along: alongOf(bv, bank, p), out: outOf(bv, bank, p) });
+        }
+      });
+      const irons = [];
+      heads.traverse((o) => {
+        if (!o.isMesh || !String(o.name).includes(`-${bank}-`) || /^gasket/.test(String(o.name))) return;
+        irons.push({ name: String(o.name), ...envOf(o, bv, bank) });
+      });
+
+      // A bounding box cannot tell a machined pocket from iron: the ribs are now
+      // L-shaped in (out, along). The census therefore asks the drawn surface itself -
+      // a ray run along the crank axis from outside the solid's own x band up to the
+      // point crosses that surface an odd number of times exactly when the point is
+      // inside the iron (an even count means the ray went through and came out again).
+      let reached = 0, held = 0;
+      for (const iron of irons) {
+        const cand = springs.filter((q) => q.x > iron.x0 && q.x < iron.x1
+          && q.along > iron.a0 && q.along < iron.a1
+          && Math.abs(q.out) > Math.abs(iron.near) - EPS && Math.abs(q.out) < Math.abs(iron.far));
+        if (!cand.length) continue;
+        reached++;
+        const tris = trisOf([iron.mesh]);
+        const span = iron.x1 - iron.x0 + 2;
+        const inside = cand.filter((q) => raycast(tris,
+          new THREE.Vector3(q.world.x - span, q.world.y, q.world.z), { x: 1, y: 0, z: 0 }, 0, span).length % 2 === 1);
+        if (!inside.length) continue;
+        held++;
+        const worst = inside.reduce((a, q) => Math.max(a, iron.past(q)), 0);
+        assert.fail(`${variant} ${iron.name} (x ${iron.x0.toFixed(4)}..${iron.x1.toFixed(4)} / along ${iron.a0.toFixed(4)}..${iron.a1.toFixed(4)} / out ${iron.o0.toFixed(4)}..${iron.o1.toFixed(4)}) holds ${inside.length} drawn spring vertex/vertices of ${inside[0].name}, reaching ${worst.toFixed(4)} cm past its inboard face at out ${iron.near.toFixed(4)}: a valve spring cannot sit inside the casting it is seated in`);
+      }
+
+      // Anti-vacuity: the ribs beside the rows are where the coil stands, so the census
+      // has to reach all eight of them per bank. A census that tested nothing would pass.
+      console.log(`ℹ spring census ${variant} bank ${bank}: ${reached} head solid(s) reached by a drawn spring vertex, ${held} still holding one`);
+      assert.ok(reached >= 8,
+        `the spring census reached only ${reached} head solid(s) of bank ${bank} in the ${variant} build: the eight deck ribs beside the valve rows have to be measured against the coils they stand next to, or this law tests nothing`);
+      assert.ok(POCKET && Number.isFinite(POCKET.alongA) && Number.isFinite(POCKET.step),
+        'SPEC.head publishes no springPocket { alongA, step }: the deck ribs are cast full width, so the spring iron measured above has nowhere to be machined out to');
+
+      for (const st of B.stations) {
+        for (const side of ['in', 'out']) {
+          const rib = irons.find((o) => o.name === `stay-${bank}-${side}-${st}`);
+          assert.ok(rib, `stay-${bank}-${side}-${st} is not drawn`);
+          const machined = rib.verts.filter((q) => q.along > POCKET.alongA + EPS);
+          const clamped = rib.verts.filter((q) => q.along < POCKET.alongA - EPS);
+          assert.ok(machined.length && clamped.length,
+            `stay-${bank}-${side}-${st} has ${machined.length} vertices above the pocket plane ${POCKET.alongA} and ${clamped.length} below it: the rib is not machined in two bands`);
+          assert.ok(clamped.every((q) => Math.abs(Math.abs(q.out) - H.gasketId) < EPS || Math.abs(Math.abs(q.out) - H.gasketOd) < EPS),
+            `stay-${bank}-${side}-${st} narrows below the pocket plane ${POCKET.alongA}: the deck clamping band has to keep the full rib width ${H.gasketId}..${H.gasketOd} under it`);
+          const face = Math.min(...machined.map((q) => Math.abs(q.out)));
+          assert.ok(Math.abs(face - (H.gasketId + POCKET.step)) < EPS,
+            `stay-${bank}-${side}-${st} machines its inboard face to |out| ${face.toFixed(4)} above along ${POCKET.alongA}, not SPEC.head.gasketId ${H.gasketId} + SPEC.head.springPocket.step ${POCKET.step} = ${(H.gasketId + POCKET.step).toFixed(4)}`);
+          const own = springs.filter((q) => q.x > rib.x0 && q.x < rib.x1 && q.along > FACE && q.along < H.stayTopA
+            && Math.sign(q.out) === Math.sign(rib.near));
+          assert.ok(own.length, `no drawn spring of bank ${bank} stands beside stay-${bank}-${side}-${st} to measure the pocket against`);
+          const reach = Math.max(...own.map((q) => Math.abs(q.out)));
+          assert.ok(face - reach >= H.springFloorWall - EPS,
+            `the pocket machined into stay-${bank}-${side}-${st} leaves ${face.toFixed(4)} - ${reach.toFixed(4)} = ${(face - reach).toFixed(4)} cm between the drawn coil and the machined face, under the published spring wall SPEC.head.springFloorWall ${H.springFloorWall}`);
+          assert.ok(Math.abs(rib.far) - face >= H.springTubeWall - EPS,
+            `stay-${bank}-${side}-${st} keeps only ${(Math.abs(rib.far) - face).toFixed(4)} cm of iron between its pocket face and its outer face at out ${rib.far.toFixed(4)}, under the published wall SPEC.head.springTubeWall ${H.springTubeWall}`);
+        }
+      }
+    }
+  }
+});
