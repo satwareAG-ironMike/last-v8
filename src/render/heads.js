@@ -119,7 +119,7 @@ function machined(bank, dirP, dirQ, extrudeDir, pts, holes = [], place = {}, cur
   shape.closePath();
   for (const [p, q, r] of holes) { const [x, y] = at(p, q); shape.holes.push(circleHole(x, y, r, false)); }
   const [a0, a1] = place.axial;
-  const g = extrude(shape, a1 - a0, { bevel: 0, curveSegments });
+  const g = extrude(shape, a1 - a0, { bevel: 0, curveSegments, steps: place.steps ?? 1 });
   g.applyMatrix4(m);
   const off = extrudeDir.clone().multiplyScalar((a0 + a1) / 2);
   const [lx, ly] = at(...(place.offset ?? [0, 0]));
@@ -260,6 +260,45 @@ function boredWeb(bank, a0, a1, o0, o1, x0, x1, holes) {
   return g;
 }
 
+/**
+ * Deck rib beside one valve row, machined with a spring pocket (issue #65). The row's
+ * coil leans toward the head centre as it rises, so the rib's inboard face steps
+ * outboard by SPEC.head.springPocket.step above SPEC.head.springPocket.alongA and the
+ * coil gets air to lean into; the band under that plane keeps the full gasket width the
+ * head bolts clamp. Profile components are (out, along), the same axes `halfRing`
+ * machines against, extruded along the crank axis over the rib's own x band.
+ */
+function springRib(bank, side, st) {
+  const P = H.springPocket;
+  const near = side * H.gasketId;
+  const face = side * (H.gasketId + P.step);
+  const far = side * H.gasketOd;
+  // Face sampling: the rib's outer plane is where test/screenshots.mjs measures a header
+  // or runner flange against the head, vertex to vertex. The filleted box this rib
+  // replaced carried a grid on that plane; an extruded profile carries only its corners,
+  // and a corner-only face reads a 0.1375 cm contact gap against the 0.0743 cm the same
+  // law measured before. The long edges therefore carry points at a fixed pitch and the
+  // extrusion runs in steps, so the drawn surface is sampled the way the iron is.
+  const PITCH = 0.25;
+  const edge = (p0, q0, p1, q1) => {
+    const n = Math.max(1, Math.round(Math.hypot(p1 - p0, q1 - q0) / PITCH));
+    const out = [];
+    for (let i = 0; i < n; i++) out.push([p0 + ((p1 - p0) * i) / n, q0 + ((q1 - q0) * i) / n]);
+    return out;
+  };
+  const pts = [
+    ...edge(near, FACE, near, P.alongA),
+    ...edge(near, P.alongA, face, P.alongA),
+    ...edge(face, P.alongA, face, STAY_TOP),
+    ...edge(face, STAY_TOP, far, STAY_TOP),
+    ...edge(far, STAY_TOP, far, FACE),
+    ...edge(far, FACE, near, FACE),
+  ];
+  const span = 3.4;
+  return machined(bank, bankOutV(bank), bankUpV(bank), XHAT(), pts, [],
+    { axial: [st - 1.7, st + 1.7], steps: Math.round(span / PITCH) });
+}
+
 function headCasting(bank, materials, camCarrier) {
   const head = new THREE.Group();
   head.name = `head-${bank}`;
@@ -309,10 +348,8 @@ function headCasting(bank, materials, camCarrier) {
   // 3. bucket-tower ribs: each cylinder stands on an outboard rail rib and a
   //    mirror rib on the V-centre side; these carry the cored bucket bores.
   for (const st of B.stations) {
-    add(`stay-${bank}-out-${st}`, boxInBank(bank, FACE, STAY_TOP, H.gasketId, H.gasketOd,
-      st - 1.7, st + 1.7, 0.2), rib, 'stay');
-    add(`stay-${bank}-in-${st}`, boxInBank(bank, FACE, STAY_TOP, -H.gasketOd, -H.gasketId,
-      st - 1.7, st + 1.7, 0.2), rib, 'stay');
+    add(`stay-${bank}-out-${st}`, springRib(bank, 1, st), rib, 'stay');
+    add(`stay-${bank}-in-${st}`, springRib(bank, -1, st), rib, 'stay');
   }
 
   // 3b. the pushrod gallery (slice 8L-a, issue #46): the iron the 16 pushrods are

@@ -1381,12 +1381,17 @@ test('heads: the casting keeps every drawn valve spring out of its own iron, and
           const clamped = rib.verts.filter((q) => q.along < POCKET.alongA - EPS);
           assert.ok(machined.length && clamped.length,
             `stay-${bank}-${side}-${st} has ${machined.length} vertices above the pocket plane ${POCKET.alongA} and ${clamped.length} below it: the rib is not machined in two bands`);
-          assert.ok(clamped.every((q) => Math.abs(Math.abs(q.out) - H.gasketId) < EPS || Math.abs(Math.abs(q.out) - H.gasketOd) < EPS),
-            `stay-${bank}-${side}-${st} narrows below the pocket plane ${POCKET.alongA}: the deck clamping band has to keep the full rib width ${H.gasketId}..${H.gasketOd} under it`);
+          const stray = clamped.filter((q) => Math.abs(q.out) < H.gasketId - EPS || Math.abs(q.out) > H.gasketOd + EPS);
+          assert.ok(!stray.length,
+            `stay-${bank}-${side}-${st} puts ${stray.length} vertices below the pocket plane ${POCKET.alongA} outside the gasket band ${H.gasketId}..${H.gasketOd}`);
+          const bandIn = Math.min(...clamped.map((q) => Math.abs(q.out)));
+          const bandOut = Math.max(...clamped.map((q) => Math.abs(q.out)));
+          assert.ok(Math.abs(bandIn - H.gasketId) < EPS && Math.abs(bandOut - H.gasketOd) < EPS,
+            `stay-${bank}-${side}-${st} spans |out| ${bandIn.toFixed(4)}..${bandOut.toFixed(4)} below the pocket plane ${POCKET.alongA}, not the full rib width ${H.gasketId}..${H.gasketOd} the deck clamping load rides on`);
           const face = Math.min(...machined.map((q) => Math.abs(q.out)));
           assert.ok(Math.abs(face - (H.gasketId + POCKET.step)) < EPS,
             `stay-${bank}-${side}-${st} machines its inboard face to |out| ${face.toFixed(4)} above along ${POCKET.alongA}, not SPEC.head.gasketId ${H.gasketId} + SPEC.head.springPocket.step ${POCKET.step} = ${(H.gasketId + POCKET.step).toFixed(4)}`);
-          const own = springs.filter((q) => q.x > rib.x0 && q.x < rib.x1 && q.along > FACE && q.along < H.stayTopA
+          const own = springs.filter((q) => q.x > rib.x0 && q.x < rib.x1 && q.along > FACE && q.along <= H.stayTopA
             && Math.sign(q.out) === Math.sign(rib.near));
           assert.ok(own.length, `no drawn spring of bank ${bank} stands beside stay-${bank}-${side}-${st} to measure the pocket against`);
           const reach = Math.max(...own.map((q) => Math.abs(q.out)));
