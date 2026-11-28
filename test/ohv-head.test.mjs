@@ -352,13 +352,17 @@ test(`${LAW}: every bulkhead stands on the deck face its casting names, and the 
         }
         return b;
       };
+      // a shared machined face is not interpenetration: a vertex counts only when it
+      // is inside the other solid's box by more than a rounding of the plane
+      const deep = (p, b) => p.x > b.x0 + 1e-4 && p.x < b.x1 - 1e-4 && p.along > b.a0 + 1e-4
+        && p.along < b.a1 - 1e-4 && p.out > b.o0 + 1e-4 && p.out < b.o1 - 1e-4;
       const G = box(gal);
       assert.ok(Math.abs(G.a0 - galleryFloor) < EPS && Math.abs(G.a1 - L.castingTopA) < EPS,
         `pushrod-gallery-${bank} spans along ${G.a0.toFixed(4)}..${G.a1.toFixed(4)}, not the guided band the layout derives: ${galleryFloor.toFixed(4)} (the bored neck's crown plus SPEC.variants.ohv.pushrod.bandClr ${P.bandClr}) to ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)}`);
       for (const [name, web] of [['mid1', w1], ['mid2', w2]]) {
         const W = box(web.mesh);
-        const inGal = W.verts.filter((p) => p.x > G.x0 && p.x < G.x1 && p.along > G.a0 && p.along < G.a1 && p.out > G.o0 && p.out < G.o1).length;
-        const inWeb = G.verts.filter((p) => p.x > W.x0 && p.x < W.x1 && p.along > W.a0 && p.along < W.a1 && p.out > W.o0 && p.out < W.o1).length;
+        const inGal = W.verts.filter((p) => deep(p, G)).length;
+        const inWeb = G.verts.filter((p) => deep(p, W)).length;
         assert.equal(inGal, 0,
           `${inGal} drawn vertices of chimney-${bank}-${name} (along ${W.a0.toFixed(4)}..${W.a1.toFixed(4)} out ${W.o0.toFixed(4)}..${W.o1.toFixed(4)}) stand inside pushrod-gallery-${bank} (along ${G.a0.toFixed(4)}..${G.a1.toFixed(4)} out ${G.o0.toFixed(4)}..${G.o1.toFixed(4)}): the web the port is bored through and the hub the rods are guided in are cast on top of each other`);
         assert.equal(inWeb, 0,

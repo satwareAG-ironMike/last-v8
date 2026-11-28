@@ -288,6 +288,11 @@ function headCasting(bank, materials, camCarrier) {
   // measured route reaches is BORED at the published exit - the same port neck
   // the header bolts to, machined through the web rather than bolted onto it.
   const E = camCarrier ? null : SPEC.variants.ohv.exhaust;
+  // Issue #68: the two bored centre webs carry the pushrod gallery on their top face,
+  // so they are machined to the gallery's floor - ohvPushrods().bandA0, the crown of
+  // the bore they carry plus the published cast wall - and not to castingTopA. The
+  // fore/aft walls keep castingTopA; nothing is cast inside them.
+  const webTop = camCarrier ? PORT_TOP : ohvPushrods().bandA0;
   for (const [name, x0, x1, o0, o1, mergeX] of [
     [`chimney-${bank}-fore`, DECK_X1 - 2.0, EDGE, -H.webOut1, H.webOut1, null],
     [`chimney-${bank}-aft`, -EDGE, -DECK_X1 + 2.0, -H.webOut1, H.webOut1, null],
@@ -296,7 +301,7 @@ function headCasting(bank, materials, camCarrier) {
   ]) {
     const web = camCarrier || mergeX === null
       ? boxInBank(bank, FACE, portTop, o0, o1, x0, x1, 0.3)
-      : boredWeb(bank, FACE, portTop, o0, o1, x0, x1,
+      : boredWeb(bank, FACE, webTop, o0, o1, x0, x1,
         [{ x: mergeX, along: E.topA, r: SPEC.manifold.exNeckR }]);
     add(name, web, rib, 'chimney');
   }
