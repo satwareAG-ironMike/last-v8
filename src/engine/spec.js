@@ -165,6 +165,21 @@ export const SPEC = {
     webOut1: 7.95, // outboard face of the centre webs
     stayTopA: 30.0, // top plane of the deck ribs the bucket towers stand on; the
     // plug boss face the spark plug's hex clamps against stands off this plane
+    // Issue #65 (slice 8M-b): each valve row's coil leans toward the head centre as it
+    // rises, and cast full-width deck ribs put iron in the way. tmp/65-coil.mjs ->
+    // tmp/v8-65-coil.out measured the drawn coil per 0.5 cm band: the exhaust row crosses
+    // the rib face 5.5000 in the along 28.0000 band (0.1135) and the intake row crosses in
+    // the same band (0.1017). tmp/65-ribreach.mjs -> tmp/v8-65-ribreach.out then measured
+    // the lean over the rib's own height, deck face 24.2500 to stayTopA 30.0000: the
+    // deepest vertex of any drawn coil in that band stands at |out| 6.0546 (dohc bank L,
+    // ohv 6.0422), 0.5546 past the cast face. The rib is therefore machined with a spring
+    // pocket - its inboard face steps outboard by `step` above `alongA`, the last 0.5 cm
+    // band the coil is still clear of the rib. The clamping band 5.5000..7.0000 under that
+    // plane keeps the full rib width the head bolts ride on.
+    springPocket: {
+      alongA: 28.0, // the rib stays full width up to this plane
+      step: 0.5546 + 0.3454, // deepest measured lean + the air kept over springFloorWall
+    },
 
     // ---- machined rings around each valve axis ----
     // Each ring is a published wall over the bore it surrounds, not an outside

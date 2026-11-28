@@ -742,7 +742,11 @@ export function ohvPushrods(
   const P = v.pushrod;
   const E = v.exhaust;
   const iron = v.rocker;
-  const bandA0 = E.topA + SPEC.manifold.exPortR + P.bandClr; // under the gallery
+  // The gallery's floor is measured off the bore the head's centre web actually
+  // carries, not off the nominal port radius: `boredWeb` machines the web at
+  // SPEC.manifold.exNeckR (issue #64's hollow neck), so the crown the gallery has to
+  // clear is topA + exNeckR (issue #68).
+  const bandA0 = E.topA + SPEC.manifold.exNeckR + P.bandClr; // under the gallery
   const bandA1 = R.castingTopA; // the top the shaft bores are machined to
   const rods = F.lifters.map((l) => {
     const to = R.sides[l.valve].along - iron.pad;

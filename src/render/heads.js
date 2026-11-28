@@ -119,7 +119,7 @@ function machined(bank, dirP, dirQ, extrudeDir, pts, holes = [], place = {}, cur
   shape.closePath();
   for (const [p, q, r] of holes) { const [x, y] = at(p, q); shape.holes.push(circleHole(x, y, r, false)); }
   const [a0, a1] = place.axial;
-  const g = extrude(shape, a1 - a0, { bevel: 0, curveSegments });
+  const g = extrude(shape, a1 - a0, { bevel: 0, curveSegments, steps: place.steps ?? 1 });
   g.applyMatrix4(m);
   const off = extrudeDir.clone().multiplyScalar((a0 + a1) / 2);
   const [lx, ly] = at(...(place.offset ?? [0, 0]));
@@ -239,6 +239,12 @@ export function headBoltSpecs() {
  * A bulkhead standing between the deck face and its top plane, bored at the given
  * port axes. Built as a profile in the (x, along) plane extruded along `out`, so
  * every hole is a tunnel through the web's own thickness.
+ *
+ * Placement follows the rule `machined` states: extrusion output is centred on the
+ * local origin in its profile plane, so ALL THREE axes have to be offset, not just
+ * the extrusion axis (issue #67 measured a web left at x -2.0000..2.0000, along
+ * -3.5606..3.5606 because only `out` was offset here). The basis maps local y onto
+ * `flip * along`, so the profile and every hole centre carry that same flip.
  */
 function boredWeb(bank, a0, a1, o0, o1, x0, x1, holes) {
   const u = new THREE.Vector3().fromArray(bankUp(bank));
@@ -246,12 +252,51 @@ function boredWeb(bank, a0, a1, o0, o1, x0, x1, holes) {
   const flip = new THREE.Vector3().crossVectors(u, o).x < 0 ? -1 : 1;
   const shape = roundedRectShape(x1 - x0, a1 - a0, 0.3);
   for (const h of holes)
-    shape.holes.push(circleHole(h.x - (x0 + x1) / 2, h.along - (a0 + a1) / 2, h.r));
+    shape.holes.push(circleHole(h.x - (x0 + x1) / 2, flip * (h.along - (a0 + a1) / 2), h.r));
   const g = extrude(shape, o1 - o0, { bevel: 0, curveSegments: 24 });
-  g.translate(0, 0, (o0 + o1) / 2);
+  g.translate((x0 + x1) / 2, flip * (a0 + a1) / 2, (o0 + o1) / 2);
   g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), u.multiplyScalar(flip), o));
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Deck rib beside one valve row, machined with a spring pocket (issue #65). The row's
+ * coil leans toward the head centre as it rises, so the rib's inboard face steps
+ * outboard by SPEC.head.springPocket.step above SPEC.head.springPocket.alongA and the
+ * coil gets air to lean into; the band under that plane keeps the full gasket width the
+ * head bolts clamp. Profile components are (out, along), the same axes `halfRing`
+ * machines against, extruded along the crank axis over the rib's own x band.
+ */
+function springRib(bank, side, st) {
+  const P = H.springPocket;
+  const near = side * H.gasketId;
+  const face = side * (H.gasketId + P.step);
+  const far = side * H.gasketOd;
+  // Face sampling: the rib's outer plane is where test/screenshots.mjs measures a header
+  // or runner flange against the head, vertex to vertex. The filleted box this rib
+  // replaced carried a grid on that plane; an extruded profile carries only its corners,
+  // and a corner-only face reads a 0.1375 cm contact gap against the 0.0743 cm the same
+  // law measured before. The long edges therefore carry points at a fixed pitch and the
+  // extrusion runs in steps, so the drawn surface is sampled the way the iron is.
+  const PITCH = 0.25;
+  const edge = (p0, q0, p1, q1) => {
+    const n = Math.max(1, Math.round(Math.hypot(p1 - p0, q1 - q0) / PITCH));
+    const out = [];
+    for (let i = 0; i < n; i++) out.push([p0 + ((p1 - p0) * i) / n, q0 + ((q1 - q0) * i) / n]);
+    return out;
+  };
+  const pts = [
+    ...edge(near, FACE, near, P.alongA),
+    ...edge(near, P.alongA, face, P.alongA),
+    ...edge(face, P.alongA, face, STAY_TOP),
+    ...edge(face, STAY_TOP, far, STAY_TOP),
+    ...edge(far, STAY_TOP, far, FACE),
+    ...edge(far, FACE, near, FACE),
+  ];
+  const span = 3.4;
+  return machined(bank, bankOutV(bank), bankUpV(bank), XHAT(), pts, [],
+    { axial: [st - 1.7, st + 1.7], steps: Math.round(span / PITCH) });
 }
 
 function headCasting(bank, materials, camCarrier) {
@@ -282,6 +327,11 @@ function headCasting(bank, materials, camCarrier) {
   // measured route reaches is BORED at the published exit - the same port neck
   // the header bolts to, machined through the web rather than bolted onto it.
   const E = camCarrier ? null : SPEC.variants.ohv.exhaust;
+  // Issue #68: the two bored centre webs carry the pushrod gallery on their top face,
+  // so they are machined to the gallery's floor - ohvPushrods().bandA0, the crown of
+  // the bore they carry plus the published cast wall - and not to castingTopA. The
+  // fore/aft walls keep castingTopA; nothing is cast inside them.
+  const webTop = camCarrier ? PORT_TOP : ohvPushrods().bandA0;
   for (const [name, x0, x1, o0, o1, mergeX] of [
     [`chimney-${bank}-fore`, DECK_X1 - 2.0, EDGE, -H.webOut1, H.webOut1, null],
     [`chimney-${bank}-aft`, -EDGE, -DECK_X1 + 2.0, -H.webOut1, H.webOut1, null],
@@ -290,7 +340,7 @@ function headCasting(bank, materials, camCarrier) {
   ]) {
     const web = camCarrier || mergeX === null
       ? boxInBank(bank, FACE, portTop, o0, o1, x0, x1, 0.3)
-      : boredWeb(bank, FACE, portTop, o0, o1, x0, x1,
+      : boredWeb(bank, FACE, webTop, o0, o1, x0, x1,
         [{ x: mergeX, along: E.topA, r: SPEC.manifold.exNeckR }]);
     add(name, web, rib, 'chimney');
   }
@@ -298,10 +348,8 @@ function headCasting(bank, materials, camCarrier) {
   // 3. bucket-tower ribs: each cylinder stands on an outboard rail rib and a
   //    mirror rib on the V-centre side; these carry the cored bucket bores.
   for (const st of B.stations) {
-    add(`stay-${bank}-out-${st}`, boxInBank(bank, FACE, STAY_TOP, H.gasketId, H.gasketOd,
-      st - 1.7, st + 1.7, 0.2), rib, 'stay');
-    add(`stay-${bank}-in-${st}`, boxInBank(bank, FACE, STAY_TOP, -H.gasketOd, -H.gasketId,
-      st - 1.7, st + 1.7, 0.2), rib, 'stay');
+    add(`stay-${bank}-out-${st}`, springRib(bank, 1, st), rib, 'stay');
+    add(`stay-${bank}-in-${st}`, springRib(bank, -1, st), rib, 'stay');
   }
 
   // 3b. the pushrod gallery (slice 8L-a, issue #46): the iron the 16 pushrods are
