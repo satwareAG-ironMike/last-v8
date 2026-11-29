@@ -110,6 +110,14 @@ export function engineTriangles(materials = proxyMaterials(), opts = {}) {
   // heads beside it needs the whole engine. Both readings are the same triangles.
   // opts.variant names which BUILD those units are: omitted, it is the tree's own
   // SPEC.build.variant, so every closed row's shell is the shell it already measured.
+  // opts.skip refuses mesh NAMES out of the shell. A bearing's own journal is not an
+  // obstacle standing beside the bore it turns in, exactly as a law names its `units` to
+  // measure a casting without the drillings bored in it (slice 8M-d, issue #69: a head's
+  // line-bored wall is measured against the train that passes it, not against the shaft
+  // the bore carries).
+  const skip = opts.skip
+    ? (opts.skip instanceof RegExp ? (n) => opts.skip.test(n) : opts.skip)
+    : null;
   const units = engineUnits(materials, opts.variant);
   const keep = opts.units ?? Object.keys(units);
   for (const k of keep) {
@@ -119,6 +127,7 @@ export function engineTriangles(materials = proxyMaterials(), opts = {}) {
     root.updateMatrixWorld(true);
     root.traverse((o) => {
       if (!o.isMesh) return;
+      if (skip && skip(String(o.name))) return;
       meshes++;
       const label = o.name || o.userData.kind || 'part';
       o.updateWorldMatrix(true, false);

@@ -9,15 +9,15 @@
 // or cam -> lifter -> (pushrod -> rocker, owed) -> valve.
 // Pinned by test/valvetrain.test.mjs.
 import * as THREE from 'three';
-import { SPEC, DEG, bankUp, signedAngle } from '../engine/spec.js';
+import { SPEC, DEG, bankOut, bankUp, signedAngle } from '../engine/spec.js';
 import {
   lobeProfileRadius, lobeIndexAngle, valveLift, valveAxisDir, valveAxisPoint,
   valveSeatPoint, camAxisPoint,
 } from '../engine/timing.js';
 import { latheX } from './parts.js';
-import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry } from './primitives.js';
+import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry, cylinderBetween, mergeGeometries } from './primitives.js';
 import { chainLayout, gapCutR, tipRadius } from '../engine/drive.js';
-import { ohvPushrods, variantEntry, camGroupNames, ohvLifters } from '../engine/layout.js';
+import { ohvPushrods, variantEntry, camGroupNames, ohvLifters, ohvRockerLayout } from '../engine/layout.js';
 import { ohvCamAxis, ohvCamLayout, ohvCamLiftCm, ohvLift, ohvValveLift, ohvValvePoint, TURNED_SEGMENTS } from '../engine/ohv.js';
 
 const H = SPEC.head;
@@ -338,6 +338,111 @@ function buildOhvValves(materials) {
   return out;
 }
 
+/**
+ * Rocker shafts (slice 8M-d, issue #69): the four turned journals the OHV rocker train
+ * rides, one per line per bank, machined at SPEC.variants.ohv.rocker.shaftR inside the ten
+ * line-bored tunnels slice 8M-c cast (`shaft-boss-*`). The whole band comes off
+ * ohvRockerLayout().shafts - journals at the stations the head cast a land at, ends flush
+ * with the outermost lands - so the drawn shaft and the bore it turns in are machined
+ * against one published number.
+ *
+ * The sizing is measured, not chosen (tmp/8md-shaft4.mjs -> tmp/v8-8md-shaft4.out,
+ * output-sha256 f85e5e247404f812fb7460e7d00247887e7f3e0ce9b8d52945a0a40edc335c49):
+ *   - the drawn bore face stands at exactly ohvRockerLayout().shaftBoreR 0.4800 in all four
+ *     bands (11232 / 11160 / 11169 / 11151 vertices on that circle), so a turned 0.4500
+ *     shaft runs on the published 0.0300 cm SPEC.variants.ohv.rocker.shaftClear: the
+ *     published stack IS the bearing interface;
+ *   - lining the same bore with a shell at the published cam bearing stack
+ *     (SPEC.cam.bearing.shellWall 0.2600 + oilFilm 0.0400) would leave a 0.1800 cm journal,
+ *     39.06 times less stiff, so this bore has no bushing in it;
+ *   - a way at SPEC.oil.feedDrillR 0.1000 bored along the shaft leaves 0.3500 cm of wall
+ *     past the published 0.3000 cm SPEC.variants.ohv.rocker.castWall and costs 0.24 % of the
+ *     section's second moment, so the feeding is drawn inside the bearing here. Issue #75
+ *     owns the supply route that connects these four bores to the pump and the lifter
+ *     gallery (SPEC.oil.pending names the lifter gallery feed on #16); a way with no supply
+ *     is a pocket, and this file says so rather than inventing a route.
+ * Issue #74 owns the question the same measurement raised: at the load the drawn spring
+ * gives a rocker at maxLift, this published section droops 1.67x its own running clearance.
+ *
+ * The name is `shaft-<bank>-<valve>`, not `rocker-shaft-*`: SPEC.variants.ohv.pendingHardware
+ * still names the family "rockers" owed, and test/ohv-cam.test.mjs, test/ohv-valve.test.mjs
+ * and the test/screenshots.mjs census all refuse a drawn name that claims an owed family.
+ * The shaft is the bearing the rockers will ride, not one of them. Like every other drilling
+ * in this engine the feeding is drawn as the volume that stands in it (materials.oilFilm), and
+ * like a gallery or a liner it carries no teardown rule: it travels with the assembly it is
+ * part of (test/variant.test.mjs measures which families a teardown moves).
+ */
+function buildOhvRockerShafts(materials) {
+  const L = ohvRockerLayout();
+  const K = SPEC.variants.ohv.rocker;
+  // psi in the bank frame: 0 crown-ward, 180 deck-ward (the SPEC.cam.bearing.oilAz
+  // convention). The iron of every boot is on the deck-ward side of its shaft line - the
+  // casting stands on ohvRockerLayout().castingTopA below the bore - so each journal is fed
+  // from there, the cradle side SPEC.cam.bearing.oilAz.cradle [150, 210] drills at.
+  const SUPPLY_PSI = (SPEC.cam.bearing.oilAz.cradle[0] + SPEC.cam.bearing.oilAz.cradle[1]) / 2;
+  const facets = (r) => (r >= SPEC.oil.galleryR / 2 ? 16 : 12); // src/render/oil.js's own rule
+  const built = [];
+  for (const s of L.shafts) {
+    const up = new THREE.Vector3().fromArray(bankUp(s.bank));
+    const out = new THREE.Vector3().fromArray(bankOut(s.bank));
+    const centre = (x) => new THREE.Vector3(x, 0, 0).addScaledVector(up, s.along).addScaledVector(out, s.pivotOut);
+    const radial = (psiDeg) => up.clone().multiplyScalar(Math.cos(psiDeg * DEG)).addScaledVector(out, Math.sin(psiDeg * DEG));
+
+    // The bank's up and out directions both lie in the plane across the crank axis
+    // (spec.js polarDir returns x = 0), so a lathe about world X turns in exactly the
+    // (along, out) plane the bore was bored in - the same turned 48 segments the OHV cam's
+    // journals and the tunnel bores they ride in are machined at (src/engine/ohv.js).
+    // The turned wall has to carry a vertex column at every station the bearing laws read:
+    // a lathe with rings only at its two ends (what solidX alone gives) leaves a 10.1000 cm
+    // free span and a 0.9000 cm journal land with no surface vertices at all, which is the
+    // empty-space read src/render/primitives.js cylinderBetween warns about. The stations are
+    // the two ends plus each land's own edges and centre - the machined datum the head bores.
+    const stations = new Set([s.x0, s.x1]);
+    for (const jx of s.journals) {
+      stations.add(jx - K.supportHalfWidth);
+      stations.add(jx);
+      stations.add(jx + K.supportHalfWidth);
+    }
+    const sorted = [...stations].sort((p, q) => p - q);
+    const xs = sorted.filter((x, i) => i === 0 || x - sorted[i - 1] > 1e-6);
+    const body = latheX([...xs.map((x) => [s.r, x]), ...xs.slice().reverse().map((x) => [0, x]), [s.r, s.x0]], TURNED_SEGMENTS);
+    const at = centre(0);
+    body.translate(at.x, at.y, at.z);
+    const shaft = new THREE.Mesh(body, materials.camShaft);
+    shaft.name = `shaft-${s.bank}-${s.valve}`;
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    shaft.userData.part = 'rocker shaft';
+    shaft.userData.bank = s.bank;
+    shaft.userData.valve = s.valve;
+    shaft.userData.boreR = s.boreR;
+    shaft.userData.journals = s.journals;
+
+    // The internal feeding and its outlets, one merged mesh: a drilling is one continuous
+    // way, and every leg is an open tube because a drilling has no caps - the same read
+    // src/render/oil.js draws every other way in this engine with. A cap disc standing
+    // coplanar with the shaft end face the way opens through would z-fight that face.
+    const legs = [cylinderBetween(centre(s.x0), centre(s.x1), s.oilR, facets(s.oilR), true).toNonIndexed()];
+    for (const jx of s.journals) {
+      const d = radial(SUPPLY_PSI);
+      legs.push(cylinderBetween(
+        centre(jx).addScaledVector(d, s.oilR), // starts at the way it feeds from
+        centre(jx).addScaledVector(d, s.r), // opens at the journal surface, in the oil film
+        s.oilR, facets(s.oilR), true,
+      ).toNonIndexed());
+    }
+    const oil = new THREE.Mesh(mergeGeometries(legs, false), materials.oilFilm);
+    oil.name = `shaft-${s.bank}-${s.valve}-oil`;
+    oil.userData.part = 'rocker shaft oil way';
+    oil.userData.bank = s.bank;
+    oil.userData.valve = s.valve;
+    oil.userData.drillR = s.oilR;
+    oil.userData.outlets = s.journals.length;
+    built.push({ shaft, oil, row: s });
+  }
+  return built;
+}
+
 export function createValvetrain(materials, variantId = SPEC.build.variant) {
   const group = new THREE.Group();
   group.name = 'valvetrain';
@@ -348,7 +453,9 @@ export function createValvetrain(materials, variantId = SPEC.build.variant) {
     const lifters = buildOhvLifters(materials);
     const pushrods = buildOhvPushrods(materials);
     const valvesRow = buildOhvValves(materials);
-    group.add(cam, ...lifters.map((l) => l.mesh), ...pushrods.map((p) => p.mesh));
+    const rockers = buildOhvRockerShafts(materials);
+    group.add(cam, ...lifters.map((l) => l.mesh), ...pushrods.map((p) => p.mesh),
+      ...rockers.map((r) => r.shaft), ...rockers.map((r) => r.oil));
     for (const f of valvesRow) group.add(f.valveG, f.spring);
     // The same half-crank turn the DOHC cams get; the lobes' baked indices carry
     // this variant's lifter axes, src/engine/ohv.js publishes them. Each lifter
@@ -377,6 +484,8 @@ export function createValvetrain(materials, variantId = SPEC.build.variant) {
       group, update, cams: [cam],
       lifters: lifters.map((l) => l.mesh),
       pushrods: pushrods.map((p) => p.mesh),
+      shafts: rockers.map((r) => r.shaft),
+      shaftOil: rockers.map((r) => r.oil),
       valves: valvesRow.map((f) => f.valveG),
       springs: valvesRow.map((f) => f.spring),
     };

@@ -306,8 +306,11 @@ function springRib(bank, side, st) {
  * ohvRockerLayout().castingTopA - the face the pushrod gallery and the fore/aft bulkheads
  * already present at every journal pair (tmp/69-boss.mjs -> tmp/v8-69-boss.out read that plane
  * at all ten). The arm reaches inboard to the intake line and ties both bores into one piece of
- * iron; a deck leg is not available, because at the deck face the arm would stand inside
- * SPEC.block.boreRadius (tmp/8m-overlap5.mjs measured a foot corner 0.2050 cm inside it).
+ * iron; a deck leg is not available: tmp/69-boss.mjs -> tmp/v8-69-boss.out reads this boot's
+ * inboard corner (out 1.7924) 3.9902 cm from the nearest bore axis against SPEC.block.boreRadius
+ * 5.1000 while its sole plane stands 7.4713 cm above the 23.9000 piston TDC limit, and issue #69
+ * measured the same corner lowered to the chimney base face (along 24.25) inside the bore circle
+ * by 1.1098 cm.
  * Every face stands `room` = shaftBoreR + castWall off its own bore, so each bore is machined
  * in iron rather than out of it. The outline carries the same 0.25 cm edge pitch `springRib`
  * samples at: test/screenshots.mjs measures a head's planes vertex to vertex, and a
