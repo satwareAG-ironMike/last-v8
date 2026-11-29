@@ -496,7 +496,7 @@ test(`${LAW}: the OHV head casts one rocker-shaft boss per journal pair, standin
         assert.equal(inOther, 0, `${inOther} drawn vertices of ${b.name} stand inside ${s.name}: the shaft iron sinks into the casting it stands on instead of being machined onto it`);
       }
       assert.ok(Math.abs(b.a0 - L.castingTopA) < EPS,
-        `${b.name} stands from along ${b.a0.toFixed(4)}, not from ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)} - the face the pushrod gallery and the fore/aft bulkheads already present at this x, which tmp/v8-69-boss.out measured at all ten journal pairs. Iron rooted anywhere lower is a deck leg, and tmp/8m-overlap5.mjs measured what a deck leg costs: its foot corner 0.2050 cm inside SPEC.block.boreRadius ${SPEC.block.boreRadius}`);
+        `${b.name} stands from along ${b.a0.toFixed(4)}, not from ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)} - the face the pushrod gallery and the fore/aft bulkheads already present at this x, which tmp/v8-69-boss.out measured at all ten journal pairs. Iron rooted anywhere lower is a deck leg: tmp/v8-69-boss.out reads this boot's inboard corner at out ${b.o0.toFixed(4)} 3.9902 cm from the nearest bore axis against SPEC.block.boreRadius ${SPEC.block.boreRadius} and its sole plane 7.4713 cm above the 23.9000 piston TDC limit, while issue #69 measured the same corner lowered to the chimney base face ${SPEC.block.deckA.toFixed(2)} + SPEC.head.gasketT ${H.gasketT} inside the bore circle by 1.1098 cm`);
       for (const side of valves) {
         const row = L.sides[side];
         let wall = Infinity, wallAt = null;
@@ -609,3 +609,4 @@ test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore a
   assert.ok(measured === pairs.L.length + pairs.R.length && reached.length,
     `this law read ${measured} boss(es) of the ${pairs.L.length + pairs.R.length} journal pairs ohvRockerLayout() publishes, and the nearest part it named was ${[...who].join(', ')}: it has to measure every boss against drawn valvetrain iron, or it gates nothing`);
 });
+
