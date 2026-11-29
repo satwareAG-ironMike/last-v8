@@ -24,6 +24,7 @@
 //    which is exactly what a service manual draws, and what makes an exploded
 //    view legible rather than a pile.
 import { SPEC, bankOut, bankUp } from './spec.js';
+import { ohvRockerLayout } from './layout.js';
 import { shellDatums } from './variant.js';
 
 const V = SPEC.view;
@@ -351,6 +352,19 @@ export function partLabel(name) {
   }
   const cam = /^cam-([LR])-(intake|exhaust)$/.exec(name);
   if (cam) return `Camshaft - ${cam[1] === 'L' ? 'left' : 'right'} bank ${cam[2]} (half crank speed)`;
+  // Slice 8M-d (issue #69): the four OHV rocker shafts and the oil volume drilled inside them.
+  // Without this branch partLabel() answers with the name itself, which src/ui/viewControls.js
+  // reads as "unlabelled" and keeps off the PART INSPECTION menu (slice 8L-a, issue #46).
+  const shaft = /^shaft-([LR])-(intake|exhaust)(-oil)?$/.exec(name);
+  if (shaft) {
+    const bank = shaft[1] === 'L' ? 'left' : 'right';
+    const row = ohvRockerLayout().shafts.find((s) => s.bank === shaft[1] && s.valve === shaft[2]);
+    const K = SPEC.variants.ohv.rocker;
+    if (shaft[3]) {
+      return `Rocker shaft oil way - ${bank} bank ${shaft[2]} line: a ${SPEC.oil.feedDrillR.toFixed(4)} cm drilling bored along the shaft from end to end, opening at the ${row.journals.length} journals on the deck-ward side (SPEC.cam.bearing.oilAz.cradle); its supply drilling is owed - SPEC.oil.pending names the lifter gallery feed on #16 and issue #75 owns the route to these bores`;
+    }
+    return `Rocker shaft - ${bank} bank ${shaft[2]} line: a ${row.r.toFixed(4)} cm turned journal running in a ${row.boreR.toFixed(4)} cm line bore bored through ${row.journals.length} bearing lands at x ${row.x0.toFixed(4)}..${row.x1.toFixed(4)}, ${K.shaftClear.toFixed(4)} cm of running clearance against its bore`;
+  }
   const plug = /^plug-cyl(\d+)$/.exec(name);
   if (plug) {
     const c = SPEC.cylinders.find((k) => k.num === Number(plug[1]));
