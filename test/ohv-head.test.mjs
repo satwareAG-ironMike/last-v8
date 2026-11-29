@@ -507,6 +507,32 @@ test(`${LAW}: the OHV head casts one rocker-shaft boss per journal pair, standin
         }
         assert.ok(wall >= room - EPS,
           `${b.name} leaves ${wall.toFixed(4)} cm between the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}) and its nearest drawn face at along ${wallAt.along.toFixed(4)} out ${wallAt.out.toFixed(4)}, under the ${room.toFixed(4)} cm a ${L.shaftBoreR} cm bore plus the published ${iron.castWall} cm cast wall needs: the bore would break out of the boss`);
+        // And the bore has to turn in iron on every side of its circle, not just on average.
+        // This casting's faces are planes parallel to the deck or to the bank's out axis, so
+        // the enclosure test reads the nearest iron standing in the bore's own band on each of
+        // the four sides of the circle in the (along, out) plane: a vertex of a face that runs
+        // past the bore sideways is not iron under the bore, which is why the band matters.
+        // A bore that runs out of the boss reads here as the missing wall it is
+        // (tmp/nc-8mc.py nc11), not as a wall nobody measured.
+        const r = L.shaftBoreR;
+        const bandA = [row.along - r, row.along + r];
+        const bandO = [row.pivotOut - r, row.pivotOut + r];
+        const sides4 = [
+          ['deck-ward', (p) => p.out > bandO[0] && p.out < bandO[1] && p.along < bandA[0], (p) => row.along - p.along],
+          ['crown-ward', (p) => p.out > bandO[0] && p.out < bandO[1] && p.along > bandA[1], (p) => p.along - row.along],
+          ['inboard of', (p) => p.along > bandA[0] && p.along < bandA[1] && p.out < bandO[0], (p) => row.pivotOut - p.out],
+          ['outboard of', (p) => p.along > bandA[0] && p.along < bandA[1] && p.out > bandO[1], (p) => p.out - row.pivotOut],
+        ];
+        for (const [where, picks, gap] of sides4) {
+          let best = Infinity;
+          for (const p of b.verts) {
+            if (Math.abs(Math.hypot(p.along - row.along, p.out - row.pivotOut) - L.shaftBoreR) <= 1e-2) continue;
+            if (!picks(p)) continue;
+            best = Math.min(best, gap(p));
+          }
+          assert.ok(Number.isFinite(best) && best >= room - EPS,
+            `${b.name} presents ${Number.isFinite(best) ? best.toFixed(4) + ' cm of drawn face' : 'no drawn face at all'} ${where} the ${side} shaft line at ${best === Infinity ? 'any' : best.toFixed(4)} cm, where the ${room.toFixed(4)} cm room (a ${L.shaftBoreR} cm bore plus ${iron.castWall} cm wall) needs iron: the ${side} shaft bore breaks out of the boss on that side, so there is no bearing surface for the ${side} journal to turn in`);
+        }
       }
       // the footing: this boss has to touch a drawn solid that presents its top face there
       const stands = others.filter((s) => Math.abs(s.a1 - b.a0) < EPS
@@ -533,12 +559,22 @@ test(`${LAW}: both rocker shaft bores come out of every boss they pass as bored 
         const row = L.sides[side];
         const r = L.shaftBoreR;
         const onBore = b.verts.filter((p) => Math.abs(Math.hypot(p.along - row.along, p.out - row.pivotOut) - r) <= 1e-2);
-        const low = onBore.filter((p) => Math.abs(p.x - b.x0) <= 1e-2).length;
-        const high = onBore.filter((p) => Math.abs(p.x - b.x1) <= 1e-2).length;
+        // A bore is inspected as a circle: each mouth of the tunnel has to present the whole
+        // circumference, so the gate counts the angular positions the drawn wall carries at the
+        // two x faces instead of a raw vertex tally (a coarse 8-segment bore still draws ~90
+        // vertices per face, tmp/nc-8mc.py nc7 measured).
+        const mouth = (faceX) => {
+          const at = new Set();
+          for (const p of onBore)
+            if (Math.abs(p.x - faceX) <= 1e-2)
+              at.add(Math.round(Math.atan2(p.out - row.pivotOut, p.along - row.along) * 1e2));
+          return at;
+        };
+        const inMouth = mouth(b.x0), outMouth = mouth(b.x1);
         assert.ok(onBore.length >= 24,
           `${b.name} carries ${onBore.length} drawn vertices on a ${r} cm circle about the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}): the boss shows no machined bore at the published line, so there is nothing the shaft is line-bored into`);
-        assert.ok(low >= 12 && high >= 12,
-          `${b.name} has ${low} bore-wall vertices on its inboard x face at ${b.x0.toFixed(4)} and ${high} on its outboard face at ${b.x1.toFixed(4)}: the ${side} bore is a blind pocket, not a tunnel along the crank axis a line-boring bar can reach`);
+        assert.ok(inMouth.size >= 12 && outMouth.size >= 12,
+          `${b.name} shows ${inMouth.size} angular positions on the ${side} bore's inboard mouth at x ${b.x0.toFixed(4)} and ${outMouth.size} on its outboard mouth at x ${b.x1.toFixed(4)}: under 12 around a circle this is a slot or a blind pocket, not the full-circumference tunnel a line-boring bar machines along the crank axis`);
         const bushing = b.verts.filter((p) => Math.hypot(p.along - row.along, p.out - row.pivotOut) < r - 1e-4);
         assert.equal(bushing.length, 0,
           `${bushing.length} drawn vertices of ${b.name} stand inside its own ${side} bore of radius ${r}: iron inside a machined bore is a bushing cast integral with its housing, not a bearing the shaft turns in`);
