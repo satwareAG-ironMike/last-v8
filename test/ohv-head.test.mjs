@@ -245,6 +245,17 @@ test(`${LAW}: SPEC publishes the rocker iron contract and src/engine/layout.js d
 
 const BOSS = (bank) => new RegExp(`^shaft-boss-${bank}-[0-9]+$`);
 
+/** Which bank a drawn head solid belongs to. A trailing bank letter lands in the regex's
+ *  SECOND capture group (pushrod-gallery-L), a mid-name one in the first (chimney-L-mid1), so
+ *  reading only group 1 silently drops every solid named `...-L` - which is how the pushrod
+ *  gallery escaped the shaft-room law until this slice measured it. */
+function bankOf(n) {
+  const cm = /cyl(\d+)/.exec(n);
+  if (cm) return SPEC.cylinders.find((c) => c.num === Number(cm[1]))?.bank ?? null;
+  const m = /-(L|R)-|-(L|R)$/.exec(n);
+  return m ? (m[1] ?? m[2] ?? null) : null;
+}
+
 /** The journal pair bands the published layout implies, derived rather than typed: a boss
  *  spans an intake journal and the exhaust journal cast with it, each journal half-width
  *  wide, so the band is the two supports plus their half widths. */
@@ -267,7 +278,7 @@ function journalPairs(L, iron) {
 /** One drawn head solid in the bank frame: its box and its own vertices. */
 function solidEnv(o, bank) {
   const g = o.geometry.attributes.position, v = new THREE.Vector3();
-  const b = { name: String(o.name), mesh: o, x0: Infinity, x1: -Infinity, a0: Infinity, a1: Infinity, o0: Infinity, o1: Infinity, verts: [] };
+  const b = { name: String(o.name), mesh: o, x0: Infinity, x1: -Infinity, a0: Infinity, a1: -Infinity, o0: Infinity, o1: -Infinity, verts: [] };
   for (let i = 0; i < g.count; i++) {
     v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
     const p = local(bank, v);
@@ -290,8 +301,7 @@ const headSolidsOf = (group, bank) => {
     if (!o.isMesh) return;
     const n = String(o.name);
     if (isCarrier(n) || isCover(n) || /^gasket-/.test(n)) return;
-    const cm = /cyl(\d+)/.exec(n);
-    const b = cm ? SPEC.cylinders.find((c) => c.num === Number(cm[1])).bank : (/-(L|R)-|-(L|R)$/.exec(n)?.[1] ?? null);
+    const b = bankOf(n);
     if (b !== bank) return;
     list.push(solidEnv(o, bank));
   });
@@ -318,12 +328,11 @@ test(`${LAW}: the OHV head's own casting leaves the published rocker shaft lines
     if (!o.isMesh) return;
     const n = String(o.name);
     if (isCarrier(n) || isCover(n)) return; // measured by the two laws above
-    const cm = /cyl(\d+)/.exec(n);
-    const bank = cm ? SPEC.cylinders.find((c) => c.num === Number(cm[1])).bank : (/-(L|R)-|-(L|R)$/.exec(n)?.[1] ?? null);
+    const bank = bankOf(n);
     if (!banks.includes(bank)) return;
     const g = o.geometry.attributes.position;
     const v = new THREE.Vector3();
-    const inPairBand = (x) => pairs[bank].some((pr) => x > pr.x0 + 1e-4 && x < pr.x1 - 1e-4);
+    const inPairBand = (x) => pairs[bank].some((pr) => x > pr.x0 - 1e-4 && x < pr.x1 + 1e-4);
     const isBoss = BOSS(bank).test(n);
     for (let i = 0; i < g.count; i++) {
       v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
@@ -481,9 +490,14 @@ test(`${LAW}: the OHV head casts one rocker-shaft boss per journal pair, standin
         `${b.name} stands from along ${b.a0.toFixed(4)}, not from ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)} - the face the pushrod gallery and the fore/aft bulkheads already present at this x, which tmp/v8-69-boss.out measured at all ten journal pairs. Iron rooted anywhere lower is a deck leg, and tmp/8m-overlap5.mjs measured what a deck leg costs: its foot corner 0.2050 cm inside SPEC.block.boreRadius ${SPEC.block.boreRadius}`);
       for (const side of valves) {
         const row = L.sides[side];
-        const wall = Math.min(row.out - b.o0, b.o1 - row.out, row.along - b.a0, b.a1 - row.along);
+        let wall = Infinity, wallAt = null;
+        for (const p of b.verts) {
+          const d = Math.hypot(p.along - row.along, p.out - row.pivotOut);
+          if (Math.abs(d - L.shaftBoreR) <= 1e-2) continue; // the machined bore wall itself
+          if (d < wall) { wall = d; wallAt = p; }
+        }
         assert.ok(wall >= room - EPS,
-          `${b.name} leaves ${wall.toFixed(4)} cm between the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}) and its nearest face, under the ${room.toFixed(4)} cm a ${L.shaftBoreR} cm bore plus the published ${iron.castWall} cm cast wall needs: the bore would break out of the boss`);
+          `${b.name} leaves ${wall.toFixed(4)} cm between the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}) and its nearest drawn face at along ${wallAt.along.toFixed(4)} out ${wallAt.out.toFixed(4)}, under the ${room.toFixed(4)} cm a ${L.shaftBoreR} cm bore plus the published ${iron.castWall} cm cast wall needs: the bore would break out of the boss`);
       }
       // the footing: this boss has to touch a drawn solid that presents its top face there,
       // and neither solid may hold the other's vertices inside itself (issue #68's read)
