@@ -299,6 +299,47 @@ function springRib(bank, side, st) {
     { axial: [st - 1.7, st + 1.7], steps: Math.round(span / PITCH) });
 }
 
+/**
+ * Rocker-shaft boot (slice 8M-c, issue #69): the iron one journal pair turns in. One L in the
+ * (along, out) plane extruded along x, so both shaft bores come out as tunnels along the crank
+ * axis, which is what "line-bored" asks for. The column carries the exhaust line and stands on
+ * ohvRockerLayout().castingTopA - the face the pushrod gallery and the fore/aft bulkheads
+ * already present at every journal pair (tmp/69-boss.mjs -> tmp/v8-69-boss.out read that plane
+ * at all ten). The arm reaches inboard to the intake line and ties both bores into one piece of
+ * iron; a deck leg is not available, because at the deck face the arm would stand inside
+ * SPEC.block.boreRadius (tmp/8m-overlap5.mjs measured a foot corner 0.2050 cm inside it).
+ * Every face stands `room` = shaftBoreR + castWall off its own bore, so each bore is machined
+ * in iron rather than out of it. The outline carries the same 0.25 cm edge pitch `springRib`
+ * samples at: test/screenshots.mjs measures a head's planes vertex to vertex, and a
+ * corner-only face reads a gap the iron does not have.
+ */
+function shaftBoot(bank, x0, x1, L, room) {
+  const PITCH = 0.25;
+  const edge = (p0, q0, p1, q1) => {
+    const n = Math.max(1, Math.round(Math.hypot(p1 - p0, q1 - q0) / PITCH));
+    const out = [];
+    for (let i = 0; i < n; i++) out.push([p0 + ((p1 - p0) * i) / n, q0 + ((q1 - q0) * i) / n]);
+    return out;
+  };
+  const ie = L.sides.intake, ex = L.sides.exhaust;
+  const sole = L.castingTopA; // the machined face this boot stands on
+  const notch = ex.along + room; // crown-ward of this plane only the column reaches
+  const top = ie.along + room;
+  const [exIn, exOut] = [ex.pivotOut - room, ex.pivotOut + room];
+  const inIn = ie.pivotOut - room;
+  const pts = [
+    ...edge(sole, exIn, notch, exIn),
+    ...edge(notch, exIn, notch, inIn),
+    ...edge(notch, inIn, top, inIn),
+    ...edge(top, inIn, top, exOut),
+    ...edge(top, exOut, sole, exOut),
+    ...edge(sole, exOut, sole, exIn),
+  ];
+  const holes = [[ie.along, ie.pivotOut, L.shaftBoreR], [ex.along, ex.pivotOut, L.shaftBoreR]];
+  return machined(bank, bankUpV(bank), bankOutV(bank), XHAT(), pts, holes,
+    { axial: [x0, x1], steps: Math.max(1, Math.round((x1 - x0) / PITCH)) }, 24);
+}
+
 function headCasting(bank, materials, camCarrier) {
   const head = new THREE.Group();
   head.name = `head-${bank}`;
@@ -394,6 +435,24 @@ function headCasting(bank, materials, camCarrier) {
       parts.push(boxInBank(bank, bandA0, bandA1, i0, i1, x0, x1, 0).toNonIndexed());
     add(`pushrod-gallery-${bank}`, mergeGeometries(parts, false), rib, 'gallery',
       { bandA0, bandA1, bored: own.length, bossR });
+
+    // 3c. the rocker-shaft bearing boots (slice 8M-c, issue #69): one boot per journal pair,
+    //     the pair being the intake journal and the exhaust journal cast with it. Both journal
+    //     bands come off ohvRockerLayout().sides[side].supports plus the published
+    //     supportHalfWidth, so the boot's x band is the iron the layout's own supports need and
+    //     nothing else; every band lands in the gap between two spring x bands, which is why no
+    //     spring, valve, lifter, rocker or pushrod stands in one (tmp/69-bridge2.mjs counted 0
+    //     of the 27472 drawn valvetrain vertices per bank inside any band).
+    const K = variantEntry('ohv').rocker;
+    const L = ohvRockerLayout();
+    const room = L.shaftBoreR + K.castWall;
+    const by = (side) => L.sides[side].supports.filter((s) => s.bank === bank).sort((a, b) => a.x - b.x);
+    const is = by('intake'), es = by('exhaust');
+    is.forEach((s, i) => {
+      const [x0, x1] = [Math.min(s.x, es[i].x) - K.supportHalfWidth, Math.max(s.x, es[i].x) + K.supportHalfWidth];
+      add(`shaft-boss-${bank}-${i + 1}`, shaftBoot(bank, x0, x1, L, room), rib, 'shaftBoss',
+        { intakeX: s.x, exhaustX: es[i].x, room, boreR: L.shaftBoreR, soleA: L.castingTopA });
+    });
   }
 
   // 4. the 14 cam bearing columns per bank: a split, line-bored tunnel machined to
