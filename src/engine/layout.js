@@ -607,6 +607,25 @@ export function ohvRockerLayout(id = 'ohv') {
     const pivotOut = (R * G.banks.L.axisOut + tipOut) / (R + 1);
     sides[valve] = { valve, along, pivotOut, tipOut, lifterOut: G.banks.L.axisOut, rockers, supports };
   }
+  const shafts = [];
+  for (const valve of ['intake', 'exhaust']) {
+    for (const bank of ['L', 'R']) {
+      const xs = sides[valve].supports.filter((s) => s.bank === bank).map((s) => s.x).sort((a, b) => a - b);
+      shafts.push({
+        bank, valve,
+        r: iron.shaftR, // the machined journal: the bore less the published running clearance
+        boreR: iron.shaftR + iron.shaftClear,
+        along: sides[valve].along, pivotOut: sides[valve].pivotOut,
+        journals: xs,
+        // The shaft ends flush with the outermost bearing lands: the land IS the bore band,
+        // so a shaft that stops short leaves that land's bore empty and one that runs past it
+        // sticks out of the last bore into the cover volume with no journal behind it.
+        x0: xs[0] - iron.supportHalfWidth,
+        x1: xs.at(-1) + iron.supportHalfWidth,
+        oilR: SPEC.oil.feedDrillR, // the internal way, at the published radial-feed radius
+      });
+    }
+  }
   return {
     stagger: iron.stagger,
     pad: iron.pad,
@@ -620,6 +639,9 @@ export function ohvRockerLayout(id = 'ohv') {
     // shaft bore and its wall need (issue #46: the DOHC port plane does not clear it)
     castingTopA: Math.min(...Object.values(sides).map((r) => r.along)) - (iron.shaftR + iron.shaftClear + iron.castWall),
     sides,
+    // slice 8M-d (issue #69): one turned shaft per line per bank, the solid that turns in
+    // the ten boots slice 8M-c bored. Derived from the supports the head casts a land at.
+    shafts,
     supports: Object.values(sides).flatMap((r) => r.supports),
   };
 }

@@ -610,3 +610,57 @@ test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore a
     `this law read ${measured} boss(es) of the ${pairs.L.length + pairs.R.length} journal pairs ohvRockerLayout() publishes, and the nearest part it named was ${[...who].join(', ')}: it has to measure every boss against drawn valvetrain iron, or it gates nothing`);
 });
 
+// ---- slice 8M-d (issue #69): the shafts that turn in the boots slice 8M-c cast -------------
+//
+// Written RED first: ohvRockerLayout() derives the shaft LINES (along, pivotOut, shaftBoreR)
+// and the support stations, but it publishes no shaft SOLID - no band, no journal list, no
+// section - so a build could draw a shaft of any length beside the boots it is bored into.
+// The sizing this slice draws is measured, not chosen:
+//   tmp/8md-shaft4.mjs -> tmp/v8-8md-shaft4.out (output-sha256
+//   f85e5e247404f812fb7460e7d00247887e7f3e0ce9b8d52945a0a40edc335c49) reads shaftR 0.4500 +
+//   shaftClear 0.0300 = 0.4800 = ohvRockerLayout().shaftBoreR, and 11232 / 11160 / 11169 /
+//   11151 drawn head vertices stand on that 0.4800 circle in the four shaft bands with a
+//   running gap of exactly 0.0300 cm to a machined 0.4500 shaft - the published stack IS the
+//   bearing interface. Lining the same bore with a shell at the published cam stack
+//   (SPEC.cam.bearing.shellWall 0.2600 + oilFilm 0.0400) would leave a 0.1800 cm journal,
+//   39.06 times less stiff, so there is no bushing here.
+//   Each line carries 5 journals at 11.0000 cm spacing, a land 0.9000 wide (2 x
+//   supportHalfWidth) and a free span of 10.1000, and a one-piece shaft would run 44.9000 cm.
+
+test(`${LAW}: ohvRockerLayout() publishes the four rocker shafts the boots it casts are bored for`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  assert.ok(Array.isArray(L.shafts) && L.shafts.length === banks.length * valves.length,
+    `ohvRockerLayout() publishes ${Array.isArray(L.shafts) ? L.shafts.length : 'no'} shaft(s). It derives both shaft LINES and every support station, and slice 8M-c cast a bearing boot for each journal pair, so the solid that turns in those bores - its band along x, its journal stations and its section - has to come from the same layout or a build can draw a shaft of any length beside the bores it is bored into`);
+  for (const bank of banks) {
+    for (const side of valves) {
+      const row = L.sides[side];
+      const journals = row.supports.filter((s) => s.bank === bank).map((s) => s.x).sort((a, b) => a - b);
+      const shaft = L.shafts.find((s) => s.bank === bank && s.valve === side);
+      assert.ok(shaft, `ohvRockerLayout() publishes no shaft for bank ${bank} ${side}, which is one of the ${banks.length * valves.length} lines this variant's head bores`);
+      assert.ok(Math.abs(shaft.r - iron.shaftR) < EPS,
+        `the ${bank} ${side} shaft is published with r ${shaft.r}: SPEC.variants.ohv.rocker.shaftR is ${iron.shaftR}, and tmp/v8-8md-shaft4.out measured the drawn bore face standing exactly ${L.shaftBoreR} off the line, so the machined shaft is that radius less the ${iron.shaftClear} cm running clearance`)
+      assert.ok(Math.abs(shaft.boreR - L.shaftBoreR) < EPS,
+        `the ${bank} ${side} shaft's bore is published as ${shaft.boreR} while ohvRockerLayout().shaftBoreR is ${L.shaftBoreR}: the shaft and the bore it turns in would be machined against two different numbers`);
+      assert.ok(shaft.boreR > shaft.r + EPS,
+        `the ${bank} ${side} shaft's bore ${shaft.boreR} is not larger than its ${shaft.r} cm body: a bore equal to the shaft is a bushing, and a shell at the published cam stack in this bore would leave a 0.1800 cm journal - 39.06 times less stiff than the turned shaft (tmp/v8-8md-shaft4.out)`);
+      assert.deepEqual(shaft.journals, journals,
+        `the ${bank} ${side} shaft carries journals at [${shaft.journals?.join(', ')}] while ohvRockerLayout() places its ${journals.length} supports for this bank at [${journals.join(', ')}]: a journal must stand where the head cast a bearing land`);
+      assert.equal(shaft.journals.length, row.supports.filter((s) => s.bank === bank).length,
+        `the ${bank} ${side} shaft carries ${shaft.journals.length} journals against ${row.supports.filter((s) => s.bank === bank).length} supports: every support of this line needs a journal to turn in`);
+      const spans = shaft.journals.slice(1).map((x, i) => x - shaft.journals[i]);
+      assert.ok(spans.every((s) => s > 2 * iron.supportHalfWidth + EPS),
+        `the ${bank} ${side} shaft's journals are ${Math.min(...spans).toFixed(4)} cm apart at their closest, under the ${2 * iron.supportHalfWidth} cm two bearing lands need: the lands would be machined on top of each other and there would be no free span for the oil film`);
+      assert.ok(Math.abs(shaft.x0 - (shaft.journals[0] - iron.supportHalfWidth)) < EPS
+        && Math.abs(shaft.x1 - (shaft.journals.at(-1) + iron.supportHalfWidth)) < EPS,
+        `the ${bank} ${side} shaft spans x ${shaft.x0?.toFixed(4)}..${shaft.x1?.toFixed(4)}, not the outermost bearing lands ${shaft.journals ? (shaft.journals[0] - iron.supportHalfWidth).toFixed(4) : '?'}..${shaft.journals ? (shaft.journals.at(-1) + iron.supportHalfWidth).toFixed(4) : '?'}: a shaft ending short of a land leaves that land's bore empty, and a shaft standing past it sticks out of the last bore into the cover volume for no bearing gain`);
+      assert.ok(Math.abs((shaft.x1 - shaft.x0) - (shaft.journals.at(-1) - shaft.journals[0] + 2 * iron.supportHalfWidth)) < EPS,
+        `the ${bank} ${side} shaft is ${shaft.x1 && shaft.x0 ? (shaft.x1 - shaft.x0).toFixed(4) : '?'} cm long, not the ${((shaft.journals.at(-1) - shaft.journals[0] + 2 * iron.supportHalfWidth)).toFixed(4)} cm its own journal band implies`);
+      assert.ok(shaft.oilR > 0 && shaft.oilR < shaft.r - iron.castWall + EPS,
+        `the ${bank} ${side} shaft's internal oil way is published with r ${shaft.oilR}: SPEC.oil.feedDrillR is ${SPEC.oil.feedDrillR} and tmp/v8-8md-shaft4.out measured that a way of that radius leaves ${iron.shaftR - SPEC.oil.feedDrillR} cm of shaft wall, which has to stay past the published ${iron.castWall} cm cast wall contract`);
+    }
+  }
+  const byLine = new Map(L.shafts.map((s) => [`${s.bank}-${s.valve}`, s]));
+  assert.equal(byLine.size, banks.length * valves.length,
+    `ohvRockerLayout() publishes ${byLine.size} distinct bank/side shaft lines of the ${banks.length * valves.length} it bores: two shafts on one line would turn in the same bore`);
+});
