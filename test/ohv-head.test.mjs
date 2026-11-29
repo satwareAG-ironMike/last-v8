@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { readFileSync, readdirSync } from 'node:fs';
 import { SPEC, valveSide, bankUp, bankOut } from '../src/engine/spec.js';
 import { createHeads } from '../src/render/heads.js';
+import { engineTriangles, boxTriangleWorst } from './support/engine-triangles.mjs';
 
 const H = SPEC.head;
 const V = SPEC.valves;
@@ -227,12 +228,92 @@ test(`${LAW}: SPEC publishes the rocker iron contract and src/engine/layout.js d
   }
 });
 
+// ---- slice 8M-c (issue #69): the iron both rocker shafts turn in -------------------------
+//
+// The #69 body decided the intake line as a per-bank "rocker bridge": legs standing on the
+// deck face 24.2500 carrying a plate over the cylinders. tmp/69-boss.mjs -> tmp/v8-69-boss.out
+// (output-sha256 d9b81cb1373e14b72570ea053875d47a5ac08e74df6a4c6d0a081087e3dcc0e5) measured
+// the plane this casting already presents at every journal pair it has: 31.3713 at all ten,
+// the pushrod gallery's top face at the three middle pairs (a 1.8900 x 0.5849 cm patch) and
+// the fore/aft chimney top face at the end pairs (1.8900 x 1.5600). Iron standing there needs
+// no deck leg, so the shaft iron is one boot per journal pair and the bridge is dropped. Each
+// boot is one L in the (along, out) plane extruded along x, so both shaft bores come out as
+// tunnels along the crank axis, which is what "line-bored" asks for:
+//   column along castingTopA .. intake.along+room,  out exhaust.pivotOut-room .. +room
+//   arm    along exhaust.along+room .. intake.along+room, out intake.pivotOut-room .. exhaust.pivotOut+room
+// with room = ohvRockerLayout().shaftBoreR + SPEC.variants.ohv.rocker.castWall = 0.7800.
+
+const BOSS = (bank) => new RegExp(`^shaft-boss-${bank}-[0-9]+$`);
+
+/** The journal pair bands the published layout implies, derived rather than typed: a boss
+ *  spans an intake journal and the exhaust journal cast with it, each journal half-width
+ *  wide, so the band is the two supports plus their half widths. */
+function journalPairs(L, iron) {
+  const out = {};
+  for (const bank of banks) {
+    const by = (side) => L.sides[side].supports.filter((s) => s.bank === bank).sort((a, b) => a.x - b.x);
+    const is = by('intake'), es = by('exhaust');
+    assert.equal(is.length, es.length,
+      `ohvRockerLayout() publishes ${is.length} intake and ${es.length} exhaust journals for bank ${bank}: a boss is only derivable from a pair if both lines carry the same number of journals`);
+    out[bank] = is.map((s, i) => ({
+      inX: s.x, exX: es[i].x,
+      x0: Math.min(s.x, es[i].x) - iron.supportHalfWidth,
+      x1: Math.max(s.x, es[i].x) + iron.supportHalfWidth,
+    }));
+  }
+  return out;
+}
+
+/** One drawn head solid in the bank frame: its box and its own vertices. */
+function solidEnv(o, bank) {
+  const g = o.geometry.attributes.position, v = new THREE.Vector3();
+  const b = { name: String(o.name), mesh: o, x0: Infinity, x1: -Infinity, a0: Infinity, a1: Infinity, o0: Infinity, o1: Infinity, verts: [] };
+  for (let i = 0; i < g.count; i++) {
+    v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
+    const p = local(bank, v);
+    b.verts.push(p);
+    b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x);
+    b.a0 = Math.min(b.a0, p.along); b.a1 = Math.max(b.a1, p.along);
+    b.o0 = Math.min(b.o0, p.out); b.o1 = Math.max(b.o1, p.out);
+  }
+  return b;
+}
+
+/** A shared machined face is not interpenetration: a vertex counts only when it sits inside
+ *  the other solid's box by more than a rounding of its planes (the read issue #68 files). */
+const deeper = (p, b) => p.x > b.x0 + 1e-4 && p.x < b.x1 - 1e-4 && p.along > b.a0 + 1e-4
+  && p.along < b.a1 - 1e-4 && p.out > b.o0 + 1e-4 && p.out < b.o1 - 1e-4;
+
+const headSolidsOf = (group, bank) => {
+  const list = [];
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = String(o.name);
+    if (isCarrier(n) || isCover(n) || /^gasket-/.test(n)) return;
+    const cm = /cyl(\d+)/.exec(n);
+    const b = cm ? SPEC.cylinders.find((c) => c.num === Number(cm[1])).bank : (/-(L|R)-|-(L|R)$/.exec(n)?.[1] ?? null);
+    if (b !== bank) return;
+    list.push(solidEnv(o, bank));
+  });
+  return list;
+};
+
 test(`${LAW}: the OHV head's own casting leaves the published rocker shaft lines free`, async () => {
   const L = await layoutOf();
   const iron = SPEC.variants.ohv.rocker;
   const group = headsFor('ohv');
   const clear = L.shaftBoreR + iron.castWall;
-  const worst = { shaft: Infinity, shaftAt: '', lever: Infinity, leverAt: '' };
+  const pairs = journalPairs(L, iron);
+  // Superseded, by the slice this section documents: "the OHV casting has to be machined to
+  // the rocker clearance plane, not left at the DOHC port plane" (tmp/8k-free.mjs measured
+  // the centre webs at -0.3181 cm and the fore/aft bulkheads at 0.6162 cm). A bearing cannot
+  // be machined with 0.7800 cm of iron around its own bore, so the room a shaft line is owed
+  // is now owed to it by the iron OUTSIDE the bearing iron: a vertex may stand inside the
+  // room only where a boss carries that bore, inside the band the layout derives. The
+  // boundary itself is unchanged and still measured, tmp/v8-69-boss.out having read no drawn
+  // head vertex inside 0.7800 before any boss existed (closest 0.8040 to the exhaust line).
+  const worst = { shaft: Infinity, shaftAt: '' };
+  let banded = 0;
   group.traverse((o) => {
     if (!o.isMesh) return;
     const n = String(o.name);
@@ -242,19 +323,24 @@ test(`${LAW}: the OHV head's own casting leaves the published rocker shaft lines
     if (!banks.includes(bank)) return;
     const g = o.geometry.attributes.position;
     const v = new THREE.Vector3();
+    const inPairBand = (x) => pairs[bank].some((pr) => x > pr.x0 + 1e-4 && x < pr.x1 - 1e-4);
+    const isBoss = BOSS(bank).test(n);
     for (let i = 0; i < g.count; i++) {
       v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
       const p = local(bank, v);
       for (const side of valves) {
         const row = L.sides[side];
         const d = Math.hypot(p.along - row.along, p.out - row.pivotOut) - clear;
+        if (d >= -EPS) continue;
+        if (isBoss && inPairBand(p.x)) { banded++; continue; } // the bearing iron itself
         if (d < worst.shaft) { worst.shaft = d; worst.shaftAt = `${n} against the ${side} shaft`; }
       }
     }
   });
   assert.ok(worst.shaft >= -EPS,
-    `${worst.shaftAt}: the casting stands ${(-worst.shaft).toFixed(4)} cm inside the room the shaft needs (${L.shaftBoreR} cm bore plus a ${iron.castWall} cm wall). tmp/8k-free.mjs measured the centre webs at -0.3181 cm and the fore/aft bulkheads at 0.6162 cm against the exhaust shaft line: the OHV casting has to be machined to the rocker clearance plane, not left at the DOHC port plane.`);
+    `${worst.shaftAt}: the casting stands ${(-worst.shaft).toFixed(4)} cm inside the room the shaft needs (${L.shaftBoreR} cm bore plus a ${iron.castWall} cm wall) without carrying a bore there. tmp/8k-free.mjs measured the centre webs at -0.3181 cm and the fore/aft bulkheads at 0.6162 cm against the exhaust shaft line: iron that is not bearing iron stays out of the shaft's room.`);
 });
+
 
 // issue #67: slice 8L-a bores the OHV head's two centre exhaust webs through the web
 // itself (`boredWeb` in src/render/heads.js). tmp/65-web.mjs -> tmp/v8-65-web.out
@@ -370,4 +456,104 @@ test(`${LAW}: every bulkhead stands on the deck face its casting names, and the 
       }
     }
   }
+});
+
+test(`${LAW}: the OHV head casts one rocker-shaft boss per journal pair, standing on the face this casting already presents`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const group = headsFor('ohv');
+  const pairs = journalPairs(L, iron);
+  const room = L.shaftBoreR + iron.castWall;
+  let measured = 0;
+  for (const bank of banks) {
+    const bosses = headSolidsOf(group, bank).filter((s) => BOSS(bank).test(s.name));
+    assert.equal(bosses.length, pairs[bank].length,
+      `head-${bank} casts ${bosses.length} rocker-shaft boss(es); ohvRockerLayout() publishes ${pairs[bank].length} intake journals and ${pairs[bank].length} exhaust journals for this bank and a boss is the iron a journal pair turns in (SPEC.variants.ohv.rocker.supportHalfWidth ${iron.supportHalfWidth} each side of the published support x). An OHV head whose shafts have no support iron has nothing to line-bore.`);
+    bosses.sort((a, b) => a.x0 - b.x0);
+    const want = pairs[bank].map((p) => p).sort((a, b) => a.x0 - b.x0);
+    const others = headSolidsOf(group, bank).filter((s) => !BOSS(bank).test(s.name));
+    for (const [i, b] of bosses.entries()) {
+      const pr = want[i];
+      measured += 1;
+      assert.ok(Math.abs(b.x0 - pr.x0) < EPS && Math.abs(b.x1 - pr.x1) < EPS,
+        `${b.name} spans x ${b.x0.toFixed(4)}..${b.x1.toFixed(4)}, not the journal pair band ${pr.x0.toFixed(4)}..${pr.x1.toFixed(4)} the layout derives from its intake journal at x ${pr.inX.toFixed(4)} and its exhaust journal at x ${pr.exX.toFixed(4)}: a boss off the published band would hold a shaft beside the rockers it cannot reach`);
+      assert.ok(Math.abs(b.a0 - L.castingTopA) < EPS,
+        `${b.name} stands from along ${b.a0.toFixed(4)}, not from ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)} - the face the pushrod gallery and the fore/aft bulkheads already present at this x, which tmp/v8-69-boss.out measured at all ten journal pairs. Iron rooted anywhere lower is a deck leg, and tmp/8m-overlap5.mjs measured what a deck leg costs: its foot corner 0.2050 cm inside SPEC.block.boreRadius ${SPEC.block.boreRadius}`);
+      for (const side of valves) {
+        const row = L.sides[side];
+        const wall = Math.min(row.out - b.o0, b.o1 - row.out, row.along - b.a0, b.a1 - row.along);
+        assert.ok(wall >= room - EPS,
+          `${b.name} leaves ${wall.toFixed(4)} cm between the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}) and its nearest face, under the ${room.toFixed(4)} cm a ${L.shaftBoreR} cm bore plus the published ${iron.castWall} cm cast wall needs: the bore would break out of the boss`);
+      }
+      // the footing: this boss has to touch a drawn solid that presents its top face there,
+      // and neither solid may hold the other's vertices inside itself (issue #68's read)
+      const stands = others.filter((s) => Math.abs(s.a1 - b.a0) < EPS
+        && Math.min(s.x1, b.x1) - Math.max(s.x0, b.x0) > 1e-3
+        && Math.min(s.o1, b.o1) - Math.max(s.o0, b.o0) > 1e-3);
+      assert.ok(stands.length,
+        `${b.name} (x ${b.x0.toFixed(4)}..${b.x1.toFixed(4)} along ${b.a0.toFixed(4)}..${b.a1.toFixed(4)} out ${b.o0.toFixed(4)}..${b.o1.toFixed(4)}) stands on nothing: no drawn head solid of bank ${bank} presents a top face at ${b.a0.toFixed(4)} under its footprint, so the shaft iron hangs in the air`);
+      for (const s of others) {
+        const inBoss = s.verts.filter((p) => deeper(p, b)).length;
+        const inOther = b.verts.filter((p) => deeper(p, s)).length;
+        assert.equal(inBoss, 0, `${inBoss} drawn vertices of ${s.name} stand inside ${b.name}: the boss is cast into the rib it is machined from`);
+        assert.equal(inOther, 0, `${inOther} drawn vertices of ${b.name} stand inside ${s.name}: the shaft iron sinks into the casting it stands on instead of being machined onto it`);
+      }
+    }
+  }
+  assert.ok(measured === pairs.L.length + pairs.R.length,
+    `this law measured ${measured} boss(es) of the ${pairs.L.length + pairs.R.length} journal pairs the layout publishes, so it is not gating the casting it names`);
+});
+
+test(`${LAW}: both rocker shaft bores come out of every boss they pass as bored tunnels, and no boss holds iron inside its own bore`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const group = headsFor('ohv');
+  const pairs = journalPairs(L, iron);
+  let measured = 0;
+  for (const bank of banks) {
+    for (const b of headSolidsOf(group, bank).filter((s) => BOSS(bank).test(s.name))) {
+      measured += 1;
+      for (const side of valves) {
+        const row = L.sides[side];
+        const r = L.shaftBoreR;
+        const onBore = b.verts.filter((p) => Math.abs(Math.hypot(p.along - row.along, p.out - row.pivotOut) - r) <= 1e-2);
+        const low = onBore.filter((p) => Math.abs(p.x - b.x0) <= 1e-2).length;
+        const high = onBore.filter((p) => Math.abs(p.x - b.x1) <= 1e-2).length;
+        assert.ok(onBore.length >= 24,
+          `${b.name} carries ${onBore.length} drawn vertices on a ${r} cm circle about the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}): the boss shows no machined bore at the published line, so there is nothing the shaft is line-bored into`);
+        assert.ok(low >= 12 && high >= 12,
+          `${b.name} has ${low} bore-wall vertices on its inboard x face at ${b.x0.toFixed(4)} and ${high} on its outboard face at ${b.x1.toFixed(4)}: the ${side} bore is a blind pocket, not a tunnel along the crank axis a line-boring bar can reach`);
+        const bushing = b.verts.filter((p) => Math.hypot(p.along - row.along, p.out - row.pivotOut) < r - 1e-4);
+        assert.equal(bushing.length, 0,
+          `${bushing.length} drawn vertices of ${b.name} stand inside its own ${side} bore of radius ${r}: iron inside a machined bore is a bushing cast integral with its housing, not a bearing the shaft turns in`);
+      }
+    }
+  }
+  assert.equal(measured, pairs.L.length + pairs.R.length,
+    `this law bored-checks ${measured} solid(s) while ohvRockerLayout() publishes ${pairs.L.length} journal pairs for bank L and ${pairs.R.length} for bank R: a law that reads no bored boss accepts a head whose shafts have no bore at all`);
+});
+
+test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore and the valvetrain it guides past`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const group = headsFor('ohv');
+  const pairs = journalPairs(L, iron);
+  const vt = engineTriangles(mats(), { variant: 'ohv', units: ['valvetrain'] });
+  assert.ok(vt.stats.tris > 1000,
+    `the valvetrain this law measures against drew only ${vt.stats.tris} triangles for the ohv build, so the clearance check is measuring an empty tree`);
+  const who = new Set();
+  let measured = 0;
+  for (const bank of banks) {
+    for (const s of headSolidsOf(group, bank).filter((x) => BOSS(bank).test(x.name))) {
+      const bb = new THREE.Box3().setFromObject(s.mesh);
+      const r = boxTriangleWorst(vt, [bb.min.x, bb.max.x, bb.min.y, bb.max.y, bb.min.z, bb.max.z], { pad: 3.0 });
+      measured += 1;
+      who.add(r.who);
+      assert.ok(r.worst >= iron.castWall,
+        `${r.who} stands ${r.worst.toFixed(4)} cm from ${s.name}, inside the ${iron.castWall} cm SPEC.variants.ohv.rocker.castWall this casting owes every moving part it houses (tmp/v8-69-boss.out measured the closest drawn part of the whole engine to be a valve spring at 1.9954 cm): the boot is cast onto the train it is machined around`);
+    }
+  }
+  const reached = [...who].filter((n) => /^(pushrod-|spring-|lifter-|valve-|rocker-)/.test(String(n)));
+  assert.ok(measured === pairs.L.length + pairs.R.length && reached.length,
+    `this law read ${measured} boss(es) of the ${pairs.L.length + pairs.R.length} journal pairs ohvRockerLayout() publishes, and the nearest part it named was ${[...who].join(', ')}: it has to measure every boss against drawn valvetrain iron, or it gates nothing`);
 });
