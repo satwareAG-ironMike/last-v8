@@ -20,7 +20,8 @@ import * as THREE from 'three';
 import { readFileSync, readdirSync } from 'node:fs';
 import { SPEC, valveSide, bankUp, bankOut } from '../src/engine/spec.js';
 import { createHeads } from '../src/render/heads.js';
-import { engineTriangles, boxTriangleWorst } from './support/engine-triangles.mjs';
+import { partLabel } from '../src/engine/view.js';
+import { engineTriangles, boxTriangleWorst, triDistance } from './support/engine-triangles.mjs';
 
 const H = SPEC.head;
 const V = SPEC.valves;
@@ -590,7 +591,11 @@ test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore a
   const iron = SPEC.variants.ohv.rocker;
   const group = headsFor('ohv');
   const pairs = journalPairs(L, iron);
-  const vt = engineTriangles(mats(), { variant: 'ohv', units: ['valvetrain'] });
+  // Superseded by slice 8M-d (issue #69): this law used to read the whole valvetrain, which
+  // was right while nothing stood in a shaft bore. The turned shaft IS the bearing each bore
+  // carries, so the shell measures the train the boot guides PAST and skips the shaft family;
+  // the clearance the shaft keeps to its own bore is gated by the journal clause below it.
+  const vt = engineTriangles(mats(), { variant: 'ohv', units: ['valvetrain'], skip: SHAFTFAM });
   assert.ok(vt.stats.tris > 1000,
     `the valvetrain this law measures against drew only ${vt.stats.tris} triangles for the ohv build, so the clearance check is measuring an empty tree`);
   const who = new Set();
@@ -612,9 +617,12 @@ test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore a
 
 // ---- slice 8M-d (issue #69): the shafts that turn in the boots slice 8M-c cast -------------
 //
-// Written RED first: ohvRockerLayout() derives the shaft LINES (along, pivotOut, shaftBoreR)
-// and the support stations, but it publishes no shaft SOLID - no band, no journal list, no
-// section - so a build could draw a shaft of any length beside the boots it is bored into.
+// Written RED first for this clause: tmp/v8-8md-layout-red.out (output-sha256
+// de8f956cd33bd5ff415f2a6b65c45dca1278d83f937122145f616d4ca7783a50, exit=1 tests=10 pass=9
+// fail=1) read "ohvRockerLayout() publishes no shaft(s)". The law then failed on all four
+// drawn clauses too - tmp/v8-8md-shafts-red3.out (output-sha256
+// 382d3ac9294de24e60793c04afc48a529d70396e9e579f1896048c1d54783c6f, exit=1 tests=15 pass=11
+// fail=4) - before src/render/valvetrain.js drew anything.
 // The sizing this slice draws is measured, not chosen:
 //   tmp/8md-shaft4.mjs -> tmp/v8-8md-shaft4.out (output-sha256
 //   f85e5e247404f812fb7460e7d00247887e7f3e0ce9b8d52945a0a40edc335c49) reads shaftR 0.4500 +
@@ -660,7 +668,269 @@ test(`${LAW}: ohvRockerLayout() publishes the four rocker shafts the boots it ca
         `the ${bank} ${side} shaft's internal oil way is published with r ${shaft.oilR}: SPEC.oil.feedDrillR is ${SPEC.oil.feedDrillR} and tmp/v8-8md-shaft4.out measured that a way of that radius leaves ${iron.shaftR - SPEC.oil.feedDrillR} cm of shaft wall, which has to stay past the published ${iron.castWall} cm cast wall contract`);
     }
   }
+  // A drawn part the inspection menu cannot name is uninspectable: src/ui/viewControls.js
+  // drops a member src/engine/view.js partLabel() returns unchanged (slice 8L-a, issue #46,
+  // which added the pushrod family for exactly this reason).
+  for (const s of L.shafts) {
+    for (const name of [`shaft-${s.bank}-${s.valve}`, `shaft-${s.bank}-${s.valve}-oil`]) {
+      assert.notEqual(partLabel(name), name,
+        `partLabel() answers "${name}" with its own name, so src/ui/viewControls.js keeps it off the PART INSPECTION menu: slice 8M-d draws the ${s.valve} rocker shaft of the ${s.bank} bank and its internal feeding as engine hardware a reader has to be able to select`);
+    }
+  }
   const byLine = new Map(L.shafts.map((s) => [`${s.bank}-${s.valve}`, s]));
   assert.equal(byLine.size, banks.length * valves.length,
     `ohvRockerLayout() publishes ${byLine.size} distinct bank/side shaft lines of the ${banks.length * valves.length} it bores: two shafts on one line would turn in the same bore`);
+});
+
+// The four shafts themselves: what those ten bores are machined FOR. The targeted RED for
+// these clauses is tmp/v8-8md-shafts-red3.out, recorded with the laws in the tree and no shaft
+// drawn; it reads "the ohv valvetrain draws 0 rocker shaft solid(s) []", "shaft-L-intake shows
+// 0 vertices over 0 angular positions in its journal land x -21.9550..-21.0550" and "the ohv
+// valvetrain draws 0 rocker-shaft oil way(s) []".
+// The name is deliberately NOT "rocker-shaft-*": SPEC.variants.ohv.pendingHardware still
+// names the family "rockers" owed, and test/ohv-cam.test.mjs refuses any drawn valvetrain name
+// containing "rocker" while that row is open, test/ohv-valve.test.mjs counts drawn rockers
+// against it and test/screenshots.mjs census does the same. The shaft is the bearing the rockers
+// will ride, not one of them.
+const SHAFTFAM = /^shaft-[LR]-(intake|exhaust)/;
+const SHAFT = /^shaft-[LR]-(intake|exhaust)$/;
+
+/** Every drawn ohv-valvetrain mesh's vertices, in the bank frame its name implies. */
+async function ohvTrain(bank, match) {
+  const mod = await import('../src/render/valvetrain.js');
+  const built = mod.createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  const out = [];
+  const hit = (n) => (match instanceof RegExp ? match.test(n) : match(n));
+  built.group.traverse((o) => {
+    if (!o.isMesh || !hit(String(o.name))) return;
+    o.updateWorldMatrix(true, false);
+    const g = o.geometry.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < g.count; i++) {
+      const w = v.fromBufferAttribute(g, i).applyMatrix4(o.matrixWorld);
+      out.push({ name: String(o.name), mesh: o, ...local(bank, w) });
+    }
+  });
+  return out;
+}
+
+/** Angular positions a set of vertices covers around one shaft line (the read
+ *  slice 8M-c's bore-mouth clause introduced: a raw vertex tally accepts a coarse
+ *  8-segment circle, an angular census does not). */
+function ringAt(list, shaft, r, tol = 1e-2, band = null) {
+  const at = new Set();
+  let n = 0;
+  for (const p of list) {
+    if (band && (p.x < band[0] - 1e-4 || p.x > band[1] + 1e-4)) continue;
+    const d = Math.hypot(p.along - shaft.along, p.out - shaft.pivotOut);
+    if (Math.abs(d - r) > tol) continue;
+    n++;
+    at.add(Math.round(Math.atan2(p.out - shaft.pivotOut, p.along - shaft.along) * 1e2));
+  }
+  return { n, angles: at.size };
+}
+
+test(`${LAW}: the OHV valvetrain draws one rocker shaft per line the head bores, standing on the published band`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const train = new Map();
+  for (const bank of banks) train.set(bank, await ohvTrain(bank, SHAFT));
+  const names = new Set(banks.flatMap((b) => train.get(b)).map((p) => p.name));
+  assert.equal(names.size, banks.length * valves.length,
+    `the ohv valvetrain draws ${names.size} rocker shaft solid(s) [${[...names].join(', ')}]; ohvRockerLayout() publishes ${banks.length * valves.length} bored shaft lines and slice 8M-c machined a bearing boot with both bores at every one of the ${journalPairs(L, iron).L.length + journalPairs(L, iron).R.length} journal pairs, so a head whose bores hold no shaft is a head with 10 empty holes`);
+  let measured = 0;
+  for (const s of L.shafts) {
+    const list = train.get(s.bank).filter((p) => p.name === `shaft-${s.bank}-${s.valve}`);
+    assert.ok(list.length, `shaft-${s.bank}-${s.valve} is not drawn: ohvRockerLayout() publishes this line with ${s.journals.length} journals and the head bores it at ${s.boreR}`);
+    measured += 1;
+    const xs = list.map((p) => p.x);
+    assert.ok(Math.abs(Math.min(...xs) - s.x0) < EPS && Math.abs(Math.max(...xs) - s.x1) < EPS,
+      `shaft-${s.bank}-${s.valve} spans x ${Math.min(...xs).toFixed(4)}..${Math.max(...xs).toFixed(4)}, not the published band ${s.x0.toFixed(4)}..${s.x1.toFixed(4)} (journals at ${s.journals[0].toFixed(4)}..${s.journals.at(-1).toFixed(4)} plus the ${iron.supportHalfWidth} cm land each side): the shaft does not cover the bores it is line-bored into`);
+    const onShaft = ringAt(list, s, iron.shaftR);
+    assert.ok(onShaft.n >= 24 && onShaft.angles >= 12,
+      `shaft-${s.bank}-${s.valve} carries ${onShaft.n} vertices over ${onShaft.angles} angular positions on a ${iron.shaftR} cm circle about its line (along ${s.along.toFixed(4)} out ${s.pivotOut.toFixed(4)}): it is not a turned journal, and a journal that is not a full circle cannot run in a ${s.boreR} cm line bore`);
+    const offLine = list.filter((p) => Math.hypot(p.along - s.along, p.out - s.pivotOut) > iron.shaftR + 1e-2);
+    assert.equal(offLine.length, 0,
+      `${offLine.length} vertices of shaft-${s.bank}-${s.valve} stand past its ${iron.shaftR} cm turned radius off the line: the solid is wider than the ${s.boreR} cm bore it is machined into, which is interpenetration of the bearing iron it turns in`);
+  }
+  assert.equal(measured, banks.length * valves.length,
+    `this law gated ${measured} of the ${banks.length * valves.length} published shaft lines, so it is not gating the shafts the layout names`);
+});
+
+test(`${LAW}: every drawn rocker shaft turns in its bores at the published running clearance, journal by journal`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const heads = headsFor('ohv');
+  const train = new Map();
+  for (const bank of banks) train.set(bank, await ohvTrain(bank, SHAFT));
+  let measured = 0, contacts = 0;
+  const who = new Set();
+  for (const s of L.shafts) {
+    const shaft = train.get(s.bank).filter((p) => p.name === `shaft-${s.bank}-${s.valve}`);
+    const solids = headSolidsOf(heads, s.bank);
+    const ironV = solids.flatMap((b) => b.verts);
+    const band = [s.x0 - 1e-4, s.x1 + 1e-4];
+    const inBand = ironV.filter((p) => p.x >= s.x0 - 1e-4 && p.x <= s.x1 + 1e-4);
+    const onBore = inBand.filter((p) => Math.abs(Math.hypot(p.along - s.along, p.out - s.pivotOut) - s.boreR) <= 1e-2);
+    const boreRing = ringAt(inBand, s, s.boreR);
+    assert.ok(onBore.length >= 24 && boreRing.angles >= 12,
+      `the head iron of bank ${s.bank} carries ${onBore.length} vertices over ${boreRing.angles} angular positions on the ${s.boreR} cm ${s.valve} bore in the shaft's own band x ${s.x0.toFixed(4)}..${s.x1.toFixed(4)}: the shaft runs against machined iron that is not a bore circle, so this is not a line-bored bearing`);
+    // The journal lands the layout publishes: the shaft has to fill each one, and the
+    // shaft's own circle has to be sampled at least as finely as the bore it rides.
+    for (const jx of s.journals) {
+      const jb = [jx - iron.supportHalfWidth, jx + iron.supportHalfWidth];
+      const onLand = ringAt(shaft, s, iron.shaftR, 1e-2, jb);
+      const boreLand = ringAt(inBand, s, s.boreR, 1e-2, jb);
+      measured += 1;
+      who.add(`${s.bank}-${s.valve}@${jx.toFixed(2)}`);
+      contacts += 1;
+      const lx = shaft.filter((p) => p.x >= jb[0] - 1e-4 && p.x <= jb[1] + 1e-4);
+      assert.ok(onLand.n >= 16 && onLand.angles >= 12,
+        `shaft-${s.bank}-${s.valve} shows ${onLand.n} vertices over ${onLand.angles} angular positions in its journal land x ${jb[0].toFixed(4)}..${jb[1].toFixed(4)} (the ${iron.supportHalfWidth} cm land ohvRockerLayout() places at x ${jx.toFixed(4)}): the land this head cast a bore at is not carried by a turned journal`);
+      assert.ok(boreLand.n >= 16 && boreLand.angles >= 12,
+        `the ${s.boreR} cm ${s.valve} bore of bank ${s.bank} shows ${boreLand.n} vertices over ${boreLand.angles} angular positions at the journal land x ${jb[0].toFixed(4)}..${jb[1].toFixed(4)}: the bore the shaft turns in is not machined where the support stands`);
+      assert.ok(onLand.angles >= boreLand.angles,
+        `shaft-${s.bank}-${s.valve} is turned at ${onLand.angles} angular positions against a bore bored at ${boreLand.angles} in the same land: an unmatched pair reads a running clearance the machined faces do not have (slice 8C-1 measured 0.0065 cm of a 0.0400 cm film eaten that way between a 40-facet journal and a 48-facet bore)`);
+      const gap = s.boreR - iron.shaftR;
+      assert.ok(Math.abs(gap - iron.shaftClear) < EPS,
+        `the ${s.bank} ${s.valve} journal pair leaves ${gap.toFixed(4)} cm between the machined shaft (r ${iron.shaftR}) and its bore (r ${s.boreR}), not SPEC.variants.ohv.rocker.shaftClear ${iron.shaftClear}: tmp/v8-8md-shaft4.out measured the drawn bore face at exactly ${s.boreR} in all four bands, which is the published stack and the bearing's whole oil film`);
+    }
+    // And the wall: iron that is NOT the bore face has to stand clear of the turned body.
+    let nearest = { d: Infinity, name: 'none' };
+    for (const p of inBand) {
+      const d = Math.hypot(p.along - s.along, p.out - s.pivotOut);
+      if (Math.abs(d - s.boreR) <= 1e-2) continue; // the machined bore wall itself
+      if (d < nearest.d) nearest = { d, name: p.name };
+    }
+    assert.ok(nearest.d >= iron.shaftR + iron.shaftClear - EPS,
+      `${nearest.name} stands ${nearest.d.toFixed(4)} cm from the ${s.bank} ${s.valve} shaft line inside the shaft's own band, inside the ${iron.shaftR} cm body plus the ${iron.shaftClear} cm running clearance: head iron inside the bore envelope is casting the shaft has to turn through`);
+  }
+  assert.ok(measured === L.shafts.reduce((n, s) => n + s.journals.length, 0) && who.size >= measured,
+    `this law measured ${measured} journal contacts against ${L.shafts.reduce((n, s) => n + s.journals.length, 0)} published journals, so it is not gating the bearings it names`);
+});
+
+test(`${LAW}: a drawn rocker shaft slides into its bores along the crank axis through a corridor no drawn part occupies`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const heads = headsFor('ohv');
+  // One-piece shafts are inserted along x, which is the only axis its bores share:
+  // tmp/8md-shaft4.mjs -> tmp/v8-8md-shaft4.out read NONE for every drawn solid inside
+  // the 0.4500 envelope of each line over x -40..40, at the bore radius and at the
+  // machined shaft radius. This law is that measurement turned into a gate.
+  const SLIDE = [-40, 40];
+  const ironV = banks.flatMap((b) => headSolidsOf(heads, b).flatMap((x) => x.verts));
+  const ownTrain = new Map(banks.map((b) => [b, null]));
+  for (const bank of banks) ownTrain.set(bank, await ohvTrain(bank, (n) => !SHAFTFAM.test(n)));
+  for (const s of L.shafts) {
+    const train = ownTrain.get(s.bank);
+    const blockedIron = ironV.filter((p) => p.x >= SLIDE[0] && p.x <= SLIDE[1]
+      && Math.hypot(p.along - s.along, p.out - s.pivotOut) <= iron.shaftR);
+    assert.equal(blockedIron.length, 0,
+      `${blockedIron.length} drawn head vertices (first: ${blockedIron[0]?.name}) stand inside the ${iron.shaftR} cm swept envelope of the ${s.bank} ${s.valve} shaft line between x ${SLIDE[0]} and ${SLIDE[1]}: a one-piece ${s.valve} shaft is inserted along x, because its ${s.journals.length} bores are only collinear along the crank axis, so iron inside that corridor is a shaft that cannot be assembled`);
+    const blockedTrain = train.filter((p) => p.x >= SLIDE[0] && p.x <= SLIDE[1]
+      && Math.hypot(p.along - s.along, p.out - s.pivotOut) <= s.boreR);
+    assert.equal(blockedTrain.length, 0,
+      `${blockedTrain.length} drawn valvetrain vertices (first: ${blockedTrain[0]?.name}) stand inside the ${s.boreR} cm bore envelope of the ${s.bank} ${s.valve} line over the whole insertion path: the part it names is in the way of a shaft that has to travel ${s.x1.toFixed(4)} cm past its last journal on its way in`);
+  }
+});
+
+test(`${LAW}: every drawn rocker shaft carries the published internal oil way and opens it at each of its journals`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const oilR = SPEC.oil.feedDrillR;
+  const AZ = (SPEC.cam.bearing.oilAz.cradle[0] + SPEC.cam.bearing.oilAz.cradle[1]) / 2; // psi 0 crown-ward, 180 deck-ward
+  const ways = new Map();
+  for (const bank of banks) ways.set(bank, await ohvTrain(bank, (n) => new RegExp(`^shaft-${bank}-(intake|exhaust)-oil$`).test(n)));
+  const names = new Set(banks.flatMap((b) => ways.get(b)).map((p) => p.name));
+  assert.equal(names.size, banks.length * valves.length,
+    `the ohv valvetrain draws ${names.size} rocker-shaft oil way(s) [${[...names].join(', ')}]; ohvRockerLayout() publishes an oilR ${oilR} (= SPEC.oil.feedDrillR) inside every one of the ${banks.length * valves.length} shafts, and GATES row A1-G4 asks every bearing for a visible oil hole on a connected path - a shaft with no internal feeding is a dry bearing`);
+  let outlets = 0;
+  for (const s of L.shafts) {
+    const way = ways.get(s.bank).filter((p) => p.name === `shaft-${s.bank}-${s.valve}-oil`);
+    assert.ok(way.length, `shaft-${s.bank}-${s.valve}-oil is not drawn for the published oilR ${oilR} way of this line`);
+    const at = (r) => ringAt(way, s, r, 1e-2);
+    assert.ok(at(oilR).n >= 24 && at(oilR).angles >= 12,
+      `shaft-${s.bank}-${s.valve}-oil shows ${at(oilR).n} vertices over ${at(oilR).angles} angular positions on a ${oilR} cm circle about its line: the published internal feeding is not a bored way along the shaft`);
+    const xs = way.map((p) => p.x);
+    assert.ok(Math.min(...xs) <= s.x0 + 1e-3 && Math.max(...xs) >= s.x1 - 1e-3,
+      `shaft-${s.bank}-${s.valve}-oil runs x ${Math.min(...xs).toFixed(4)}..${Math.max(...xs).toFixed(4)}, not to the shaft ends ${s.x0.toFixed(4)}..${s.x1.toFixed(4)}: a way that stops inside the body has no mouth for the oil to enter, i.e. a pocket, not a drilling`);
+    const outer = way.filter((p) => Math.hypot(p.along - s.along, p.out - s.pivotOut) > iron.shaftR - 1e-2);
+    for (const jx of s.journals) {
+      const jb = [jx - iron.supportHalfWidth, jx + iron.supportHalfWidth];
+      const here = outer.filter((p) => p.x >= jb[0] - 1e-4 && p.x <= jb[1] + 1e-4);
+      outlets += 1;
+      assert.ok(here.length >= 8,
+        `shaft-${s.bank}-${s.valve}-oil reaches the shaft surface ${here.length} times in the journal land x ${jb[0].toFixed(4)}..${jb[1].toFixed(4)}: the internal way never opens at this journal, so the bearing the head cast at x ${jx.toFixed(4)} gets no oil`);
+      // SPEC.cam.bearing.oilBandDeg is the half-width of the published radial band measured
+      // to the drilling's AXIS; the rim of a SPEC.oil.feedDrillR hole on a 0.4500 journal
+      // spans atan2(0.1000, 0.4500) = 12.53 deg of its own on each side of that axis.
+      const RIM = Math.atan2(oilR, iron.shaftR) * 180 / Math.PI;
+      for (const p of here) {
+        const psi = Math.atan2(p.out - s.pivotOut, p.along - s.along) * 180 / Math.PI;
+        const raw = (((psi - AZ) % 360) + 360) % 360; // a signed angle is not a JS modulo
+        const delta = Math.abs(raw > 180 ? raw - 360 : raw);
+        assert.ok(delta <= SPEC.cam.bearing.oilBandDeg + RIM + EPS,
+          `a shaft-${s.bank}-${s.valve}-oil outlet stands at psi ${psi.toFixed(2)} deg (psi 0 crown-ward, 180 deck-ward, the SPEC.cam.bearing.oilAz convention), ${delta.toFixed(2)} deg off the ${AZ} deg deck-ward supply side the published SPEC.cam.bearing.oilAz.cradle [${SPEC.cam.bearing.oilAz.cradle.join(', ')}] drills its radial band at, past its own ${RIM.toFixed(2)} deg of rim: the feeding would open on the wrong half of the journal`);
+      }
+    }
+    for (const p of way) {
+      const d = Math.hypot(p.along - s.along, p.out - s.pivotOut);
+      assert.ok(d <= s.boreR + EPS,
+        `a vertex of shaft-${s.bank}-${s.valve}-oil stands ${d.toFixed(4)} cm off the line, past the ${s.boreR} cm bore its journal turns in: the drilling is drilled in its own shaft, and an outlet that reaches past the bore wall is drilled into the bearing iron instead of opening at the journal`);
+    }
+  }
+  assert.ok(outlets === L.shafts.reduce((n, s) => n + s.journals.length, 0),
+    `this law found oil at ${outlets} journal(s) of the ${L.shafts.reduce((n, s) => n + s.journals.length, 0)} the layout publishes, so it is not gating every bearing it names`);
+});
+
+test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's bearing envelope`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const vt = engineTriangles(mats(), { variant: 'ohv', units: ['block', 'cranktrain', 'oil', 'coolant'] });
+  assert.ok(vt.stats.tris > 5000,
+    `the castings this law measures the shafts against drew only ${vt.stats.tris} triangles for the ohv build, so the clearance check is measuring an empty tree`);
+  let measured = 0;
+  const who = new Set();
+  const trainOf = new Map();
+  for (const bank of banks) trainOf.set(bank, await ohvTrain(bank, (n) => !SHAFTFAM.test(n)));
+  for (const s of L.shafts) {
+    const train = trainOf.get(s.bank);
+    const hits = new Map();
+    for (const p of train) {
+      if (p.x < s.x0 - 1e-4 || p.x > s.x1 + 1e-4) continue;
+      const d = Math.hypot(p.along - s.along, p.out - s.pivotOut);
+      if (d > s.boreR || Math.abs(d - s.boreR) <= 1e-2) continue; // the machined bore face itself
+      hits.set(p.name, (hits.get(p.name) ?? 0) + 1);
+    }
+    assert.equal(hits.size, 0,
+      `${[...hits.keys()].join(', ')} stand inside the ${s.boreR} cm bearing envelope of the ${s.bank} ${s.valve} rocker shaft in its own band x ${s.x0.toFixed(4)}..${s.x1.toFixed(4)}: the train the shaft carries is travelling through the bearing it turns in`);
+    const parts = new Set(train.map((p) => p.name));
+    assert.ok([...parts].some((n) => /^(pushrod-|spring-|lifter-|valve-|cam-)/.test(n)) && parts.size >= 20,
+      `this law read only ${parts.size} valvetrain solids around the ${s.bank} ${s.valve} shaft, so the envelope check is measuring almost nothing`);
+    // The turned surface is probed directly, not its axis-aligned box: a box corner
+    // stands r*sqrt(2) = 0.6360 cm off the line, so probing box faces measures gaps
+    // at points the machined shaft does not have (the first run of this law read
+    // "liner-cyl7 at 0.0005 cm" from a probe sitting 0.19 cm outside the journal).
+    const up = new THREE.Vector3().fromArray(bankUp(s.bank));
+    const out = new THREE.Vector3().fromArray(bankOut(s.bank));
+    const centre = up.clone().multiplyScalar(s.along).addScaledVector(out, s.pivotOut);
+    const nX = Math.max(2, Math.round((s.x1 - s.x0) / 2.5));
+    let r = { d: Infinity, who: 'nothing drawn' };
+    for (let i = 0; i <= nX; i++) {
+      const x = s.x0 + ((s.x1 - s.x0) * i) / nX;
+      for (const psi of [0, 45, 90, 135, 180, 225, 270, 315]) {
+        const w = centre.clone().setX(x)
+          .addScaledVector(up, Math.cos(psi * DEG) * iron.shaftR)
+          .addScaledVector(out, Math.sin(psi * DEG) * iron.shaftR);
+        const q = triDistance(vt, [w.x, w.y, w.z]);
+        if (q.d < r.d) r = { ...q, at: [x, psi] };
+      }
+    }
+    measured += 1;
+    who.add(r.who);
+    assert.ok(r.d >= iron.castWall - EPS,
+      `${r.who} stands ${r.d.toFixed(4)} cm from a probed point on the ${s.bank} ${s.valve} shaft's turned surface (x ${r.at[0].toFixed(4)}, psi ${r.at[1]} deg), inside the ${iron.castWall} cm SPEC.variants.ohv.rocker.castWall this engine owes any moving part it houses: the block, the crank or a drilled way is where the shaft has to turn. tmp/8md-clear.mjs -> tmp/v8-8md-clear.out measured the whole turned surface of all four lines against this same triangle shell: the closest drawn part of the block, crank, oil or coolant network is a coolant port at 6.3013 cm`);
+  }
+  assert.ok(measured === banks.length * valves.length && who.size,
+    `this law measured ${measured} shafts of ${banks.length * valves.length} against the drawn castings, nearest parts named: ${[...who].join(', ')}`);
 });
