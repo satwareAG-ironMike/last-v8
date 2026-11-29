@@ -486,6 +486,15 @@ test(`${LAW}: the OHV head casts one rocker-shaft boss per journal pair, standin
       measured += 1;
       assert.ok(Math.abs(b.x0 - pr.x0) < EPS && Math.abs(b.x1 - pr.x1) < EPS,
         `${b.name} spans x ${b.x0.toFixed(4)}..${b.x1.toFixed(4)}, not the journal pair band ${pr.x0.toFixed(4)}..${pr.x1.toFixed(4)} the layout derives from its intake journal at x ${pr.inX.toFixed(4)} and its exhaust journal at x ${pr.exX.toFixed(4)}: a boss off the published band would hold a shaft beside the rockers it cannot reach`);
+      // read in this order on purpose: embedding is checked before the sole plane, so a boot
+      // sunk into the iron under it reports as the embedding it is (issue #68's read), and a
+      // boot merely standing at the wrong height reports as its plane
+      for (const s of others) {
+        const inBoss = s.verts.filter((p) => deeper(p, b)).length;
+        const inOther = b.verts.filter((p) => deeper(p, s)).length;
+        assert.equal(inBoss, 0, `${inBoss} drawn vertices of ${s.name} stand inside ${b.name}: the boss is cast into the rib it is machined from`);
+        assert.equal(inOther, 0, `${inOther} drawn vertices of ${b.name} stand inside ${s.name}: the shaft iron sinks into the casting it stands on instead of being machined onto it`);
+      }
       assert.ok(Math.abs(b.a0 - L.castingTopA) < EPS,
         `${b.name} stands from along ${b.a0.toFixed(4)}, not from ohvRockerLayout().castingTopA ${L.castingTopA.toFixed(4)} - the face the pushrod gallery and the fore/aft bulkheads already present at this x, which tmp/v8-69-boss.out measured at all ten journal pairs. Iron rooted anywhere lower is a deck leg, and tmp/8m-overlap5.mjs measured what a deck leg costs: its foot corner 0.2050 cm inside SPEC.block.boreRadius ${SPEC.block.boreRadius}`);
       for (const side of valves) {
@@ -499,19 +508,12 @@ test(`${LAW}: the OHV head casts one rocker-shaft boss per journal pair, standin
         assert.ok(wall >= room - EPS,
           `${b.name} leaves ${wall.toFixed(4)} cm between the ${side} shaft line (along ${row.along.toFixed(4)} out ${row.pivotOut.toFixed(4)}) and its nearest drawn face at along ${wallAt.along.toFixed(4)} out ${wallAt.out.toFixed(4)}, under the ${room.toFixed(4)} cm a ${L.shaftBoreR} cm bore plus the published ${iron.castWall} cm cast wall needs: the bore would break out of the boss`);
       }
-      // the footing: this boss has to touch a drawn solid that presents its top face there,
-      // and neither solid may hold the other's vertices inside itself (issue #68's read)
+      // the footing: this boss has to touch a drawn solid that presents its top face there
       const stands = others.filter((s) => Math.abs(s.a1 - b.a0) < EPS
         && Math.min(s.x1, b.x1) - Math.max(s.x0, b.x0) > 1e-3
         && Math.min(s.o1, b.o1) - Math.max(s.o0, b.o0) > 1e-3);
       assert.ok(stands.length,
         `${b.name} (x ${b.x0.toFixed(4)}..${b.x1.toFixed(4)} along ${b.a0.toFixed(4)}..${b.a1.toFixed(4)} out ${b.o0.toFixed(4)}..${b.o1.toFixed(4)}) stands on nothing: no drawn head solid of bank ${bank} presents a top face at ${b.a0.toFixed(4)} under its footprint, so the shaft iron hangs in the air`);
-      for (const s of others) {
-        const inBoss = s.verts.filter((p) => deeper(p, b)).length;
-        const inOther = b.verts.filter((p) => deeper(p, s)).length;
-        assert.equal(inBoss, 0, `${inBoss} drawn vertices of ${s.name} stand inside ${b.name}: the boss is cast into the rib it is machined from`);
-        assert.equal(inOther, 0, `${inOther} drawn vertices of ${b.name} stand inside ${s.name}: the shaft iron sinks into the casting it stands on instead of being machined onto it`);
-      }
     }
   }
   assert.ok(measured === pairs.L.length + pairs.R.length,
