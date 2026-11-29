@@ -19,6 +19,7 @@ import assert from 'assert/strict';
 import * as THREE from 'three';
 import { readFileSync, readdirSync } from 'node:fs';
 import { SPEC, valveSide, bankUp, bankOut } from '../src/engine/spec.js';
+import { valveSeatPoint, valveAxisDir, camLiftCm } from '../src/engine/timing.js';
 import { createHeads } from '../src/render/heads.js';
 import { partLabel } from '../src/engine/view.js';
 import { engineTriangles, boxTriangleWorst, triDistance } from './support/engine-triangles.mjs';
@@ -90,6 +91,38 @@ function leverLaw() {
 }
 
 /** The constants test/ohv-valve.test.mjs measures its interface law with. */
+/**
+ * Slice 8M-e (issue #16, decision on issue #77 option B): the line the lever turns on is the
+ * one whose in-plane perpendicular moment arms to the two followers it presses ARE
+ * SPEC.variants.ohv.rockerRatio. The valve arm's arm is the distance from the line to the
+ * valve axis, a line tilted SPEC.head.valveAngle off the bore axis; the pushrod arm's is the
+ * distance to the lifter bore axis, a line parallel to the bore axis, which in the bank frame
+ * is the out offset alone. That is why the out-only clause slice 8J shipped could read the
+ * ratio off out coordinates and still only be exact in the "out" projection:
+ * tmp/8me-pivot.mjs -> tmp/v8-8me-pivot.out (output-sha256
+ * 3a209da7b97190456a5e40149bf7ac6aede1adc4f68bbbbf1b1599e8b4a8c051) measured the arms of the
+ * line that clause published as intake 7.8391 / 5.0643 = 1.5479 and exhaust 1.5304 / 1.0451 =
+ * 1.4644, and tmp/8me-solve.mjs -> tmp/v8-8me-solve.out (output-sha256
+ * 2e62b6f1801f28b54dcbe9e4def2ef84a593216ce61d6da50d3634056efd3039) re-derived this closed
+ * form from SPEC.head alone: m = (R*rowOut - c) / (dirAlong + R) with
+ * c = (seatAlong - plane)*dirOut - seatOut*dirAlong, which puts both rows at 1.500000.
+ */
+function rockerLine(side, plane, lifterOut, bank) {
+  const C = SPEC.cylinders.find((c) => c.bank === bank);
+  const seat = valveSeatPoint(C, side);
+  const dir = valveAxisDir(C, side);
+  const u = bankUp(bank), p = bankOut(bank);
+  const d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const dA = d3(dir, u), dO = d3(dir, p);
+  const c = (seat.along - plane) * dO - seat.out * dA;
+  const pivotOut = (R * lifterOut - c) / (dA + R);
+  return {
+    pivotOut,
+    armValve: Math.abs((plane - seat.along) * dO - (pivotOut - seat.out) * dA),
+    armPushrod: Math.abs(lifterOut - pivotOut),
+  };
+}
+
 function interfaceConstants() {
   const src = readFileSync('test/ohv-valve.test.mjs', 'utf8');
   const num = (name) => Number(new RegExp(`const ${name} = ([0-9.]+);`).exec(src)?.[1]);
@@ -207,13 +240,24 @@ test(`${LAW}: SPEC publishes the rocker iron contract and src/engine/layout.js d
     const row = L.sides[side];
     assert.ok(row, `the rocker layout publishes no row for the "${side}" side`);
     const lifterOut = Math.abs(row.lifterOut);
-    const pivot = (R * lifterOut + law[side].tipOut) / (R + 1);
-    assert.ok(Math.abs(row.pivotOut - pivot) < EPS,
-      `${side}: the layout puts the shaft at out ${row.pivotOut?.toFixed(4)} while the published lever (ratio ${R}, lifter out ${lifterOut.toFixed(4)}, tip out ${law[side].tipOut.toFixed(4)}) puts it at ${pivot.toFixed(4)} - the number slice 8J measured and refused`);
-    const arms = Math.abs(row.pivotOut - law[side].tipOut) / Math.abs(lifterOut - row.pivotOut);
-    assert.ok(Math.abs(arms - R) < 1e-9, `${side}: the layout's arms read a lever of ${arms.toFixed(4)}, not the published ${R}`);
     const floor = law[side].tipAlongMax + iron.pad + iron.shaftR;
-    assert.ok(Math.abs(row.along - floor - (side === 'intake' ? L.stagger : 0)) < EPS,
+    const plane = floor + (side === 'intake' ? L.stagger : 0);
+    // Superseded here by slice 8M-e (issue #16, the decision posted on issue #77): "the layout
+    // puts the shaft at out ... while the published lever (ratio R, lifter out, tip out) puts it
+    // at (R*lifterOut + tipOut)/(R+1)". That line is exact in the out projection only; measured
+    // against the axes the lever really presses (tmp/v8-8me-pivot.out) it carries 1.5479 intake
+    // and 1.4644 exhaust, so the ratio this variant publishes is now solved for directly.
+    for (const bank of banks) {
+      const want = rockerLine(side, plane, lifterOut, bank);
+      assert.ok(Math.abs(row.pivotOut - want.pivotOut) < EPS,
+        `${side} ${bank}: the layout puts the shaft at out ${row.pivotOut?.toFixed(4)} while the closed form of the lever this variant publishes (ratio ${R}, lifter bore axis out ${lifterOut.toFixed(4)}, valve axis crossing out ${law[side].tipOut.toFixed(4)} at the plane along ${plane.toFixed(4)}) solves to ${want.pivotOut.toFixed(4)}: rockerLine() above names the runs that decided it`);
+      const arms = want.armValve / want.armPushrod;
+      assert.ok(Math.abs(arms - R) < 1e-9,
+        `${side} ${bank}: the lever line at out ${want.pivotOut.toFixed(4)} carries ${want.armValve.toFixed(4)} cm to its valve axis and ${want.armPushrod.toFixed(4)} cm to its lifter bore axis, a lever of ${arms.toFixed(4)}, not the published ${R}`);
+      assert.ok(Math.abs((row.armValve ?? NaN) - want.armValve) < EPS && Math.abs((row.armPushrod ?? NaN) - want.armPushrod) < EPS,
+        `${side}: ohvRockerLayout() publishes arms ${row.armValve}/${row.armPushrod} for this row; the line its own shaft stands on carries ${want.armValve.toFixed(4)}/${want.armPushrod.toFixed(4)}, and src/engine/timing.js camLiftCm grinds the lobe off that arm, so a row that does not publish it is a row the grind cannot derive from`);
+    }
+    assert.ok(Math.abs(row.along - plane) < EPS,
       `${side}: the layout stands the shaft at along ${row.along?.toFixed(4)}; the slice 8J interface plane is ${floor.toFixed(4)}${side === 'intake' ? ` plus the ${L.stagger} cm stagger` : ''}`);
     for (const bank of banks) {
       const perBank = SPEC.cylinders.filter((c) => c.bank === bank).length;
@@ -595,7 +639,9 @@ test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore a
   // was right while nothing stood in a shaft bore. The turned shaft IS the bearing each bore
   // carries, so the shell measures the train the boot guides PAST and skips the shaft family;
   // the clearance the shaft keeps to its own bore is gated by the journal clause below it.
-  const vt = engineTriangles(mats(), { variant: 'ohv', units: ['valvetrain'], skip: SHAFTFAM });
+  // Slice 8M-e (issue #16) adds the rocker family to the same skip for the same reason: a
+  // rocker hub is a bore riding the shaft, so it stands in the boot's bore envelope by design.
+  const vt = engineTriangles(mats(), { variant: 'ohv', units: ['valvetrain'], skip: BOREBORNE });
   assert.ok(vt.stats.tris > 1000,
     `the valvetrain this law measures against drew only ${vt.stats.tris} triangles for the ohv build, so the clearance check is measuring an empty tree`);
   const who = new Set();
@@ -694,6 +740,18 @@ test(`${LAW}: ohvRockerLayout() publishes the four rocker shafts the boots it ca
 // will ride, not one of them.
 const SHAFTFAM = /^shaft-[LR]-(intake|exhaust)/;
 const SHAFT = /^shaft-[LR]-(intake|exhaust)$/;
+// Slice 8M-e (issue #16): the 16 rockers. A rocker hub is a bore that rides the shaft, so its
+// vertices stand inside the shaft's bearing envelope BY DESIGN - the shaft goes into the head's
+// line bore before a rocker can go onto the shaft, which is why the slide-corridor and
+// bearing-envelope laws below read the train the shaft guides PAST and skip this family. What
+// the rockers owe the iron is gated by the slice's own laws at the end of this file, which
+// measure every drawn lever against the drawn head iron and the drawn plugs.
+const ROCKFAM = /^rocker-cyl\d+-(intake|exhaust)$/;
+// BOREBORNE is the exclusion set a triangle shell is built with (engineTriangles' `skip`
+// refuses the names it returns true for); PASTTHEBORES is the same set read the other way for
+// ohvTrain(), whose second argument is the names it KEEPS.
+const BOREBORNE = (n) => SHAFTFAM.test(n) || ROCKFAM.test(n);
+const PASTTHEBORES = (n) => !BOREBORNE(n);
 
 /** Every drawn ohv-valvetrain mesh's vertices, in the bank frame its name implies. */
 async function ohvTrain(bank, match) {
@@ -820,7 +878,7 @@ test(`${LAW}: a drawn rocker shaft slides into its bores along the crank axis th
   const SLIDE = [-40, 40];
   const ironV = banks.flatMap((b) => headSolidsOf(heads, b).flatMap((x) => x.verts));
   const ownTrain = new Map(banks.map((b) => [b, null]));
-  for (const bank of banks) ownTrain.set(bank, await ohvTrain(bank, (n) => !SHAFTFAM.test(n)));
+  for (const bank of banks) ownTrain.set(bank, await ohvTrain(bank, PASTTHEBORES));
   for (const s of L.shafts) {
     const train = ownTrain.get(s.bank);
     const blockedIron = ironV.filter((p) => p.x >= SLIDE[0] && p.x <= SLIDE[1]
@@ -892,7 +950,7 @@ test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's 
   let measured = 0;
   const who = new Set();
   const trainOf = new Map();
-  for (const bank of banks) trainOf.set(bank, await ohvTrain(bank, (n) => !SHAFTFAM.test(n)));
+  for (const bank of banks) trainOf.set(bank, await ohvTrain(bank, PASTTHEBORES));
   for (const s of L.shafts) {
     const train = trainOf.get(s.bank);
     const hits = new Map();
@@ -933,4 +991,344 @@ test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's 
   }
   assert.ok(measured === banks.length * valves.length && who.size,
     `this law measured ${measured} shafts of ${banks.length * valves.length} against the drawn castings, nearest parts named: ${[...who].join(', ')}`);
+});
+
+// ---- slice 8M-e (issue #16): the 16 rockers riding the four shafts slice 8M-d turned --------
+//
+// Written RED first. The laws below measure a drawn lever against the iron and the plugs it has
+// to live between, and they rest on these runs:
+//   tmp/8me-elbow.mjs -> tmp/v8-8me-elbow.out - a straight valve arm from the line option B
+//     solves crosses out 0 at along 32.18, 0.3310 cm (left bank) and 0.9761 cm (right bank) off
+//     its own cylinder's plug axis, i.e. through the plug boot. Walking the arm around the plug
+//     axis on a keep circle of 2.6500 cm and taking the SHORTER of the two tangent arcs leaves
+//     1.2012 cm (left) and 1.2425 cm (right) of surface air against the drawn plug shell at rest
+//     and 1.3201 / 1.3516 cm at full lift; the longer arc on the other side comes 0.7912 cm
+//     against a shaft bearing boot instead. The exhaust arms never approach a plug: their
+//     straight route's closest approach to the plug axis is 5.0241 cm.
+//   tmp/8me-pad.mjs -> tmp/v8-8me-pad.out (output-sha256
+//     1285b252a3469a990ae913dc2260bec3760f11c2732d25439f44fa51f80b9f90) - the hub x law puts the
+//     pad 0.3300 cm fore of the hub on the left bank and 0.9900 cm aft on the right, the hub
+//     outer radius is the bore plus the cast wall (0.7800 cm), and the follower side at rest
+//     leaves 1.5360 cm (intake) but only 0.2596 cm (exhaust) against the drawn pushrod gallery
+//     iron: the exhaust pad stands inside the 0.30 cm SPEC.variants.ohv.rocker.castWall this
+//     casting owes the parts it guides, which is why src/render/heads.js machines the gallery
+//     crown down to the pad plane less that wall.
+
+/** A point in the bank frame put back into the scene's coordinates. */
+const bankPoint = (bank, x, along, out) => new THREE.Vector3(x, 0, 0)
+  .addScaledVector(new THREE.Vector3().fromArray(bankUp(bank)), along)
+  .addScaledVector(new THREE.Vector3().fromArray(bankOut(bank)), out);
+
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** A valve tip at zero lift: the seat plus SPEC.head.stemToTip along that valve's own axis.
+ *  timing.js valveAxisPoint() is the same point at rest, but it subtracts the lift the crank
+ *  angle gives the variant SPEC.build.variant names, and these laws measure rest poses. */
+function restTip(cyl, valve) {
+  const seat = valveSeatPoint(cyl, valve);
+  const dir = valveAxisDir(cyl, valve);
+  const p = new THREE.Vector3(seat.x, seat.y, seat.z)
+    .addScaledVector(new THREE.Vector3().fromArray(dir), H.stemToTip);
+  return { p, dir, seat };
+}
+
+/** The published plug silhouette radius at a bank `along` - the same column
+ *  test/ohv-valve.test.mjs measures its shaft law with, read off SPEC.plug here. */
+function plugRadiusAt(along) {
+  const P = SPEC.plug;
+  const up = along - (H.stayTopA + P.bossOff);
+  const segs = [
+    ['thread', P.thread.r, 0, P.thread.len],
+    ['hex', P.hex.r, P.hex.len, P.hex.len],
+    ['boot', P.boot.r, P.hex.len + P.boot.len, P.boot.len],
+    ['terminal', P.terminal.r, P.hex.len + 2 * P.boot.len, P.terminal.len],
+  ];
+  let hit = { tag: 'above the terminal', r: 0 };
+  for (const [tag, r, from, len] of segs) if (up >= from && up < from + len) hit = { tag, r };
+  return hit;
+}
+
+/** A built mesh's axis in the bank frame it belongs to: for a turned solid the bounding box
+ *  midpoints ARE the axis, and its bore is the radius it publishes in userData. */
+function axisOf(group, name, bank) {
+  let mesh = null;
+  group.traverse((o) => { if (o.isMesh && String(o.name) === name) mesh = o; });
+  assert.ok(mesh, `the drawn tree has no "${name}" to measure against`);
+  mesh.updateWorldMatrix(true, false);
+  const bb = new THREE.Box3().setFromObject(mesh);
+  const lo = local(bank, bb.min), hi = local(bank, bb.max);
+  return {
+    name, mesh, bank,
+    along: (lo.along + hi.along) / 2, out: (lo.out + hi.out) / 2, x: (lo.x + hi.x) / 2,
+    a1: hi.along,
+  };
+}
+
+/** Every drawn rocker lever of one bank and one shaft line, in that bank's frame. */
+function leversOf(group, bank, valve) {
+  const out = new Map();
+  group.traverse((o) => {
+    if (!o.isMesh || !ROCKFAM.test(String(o.name))) return;
+    const m = /rocker-cyl(\d+)-(intake|exhaust)/.exec(String(o.name));
+    const cyl = SPEC.cylinders.find((c) => c.num === Number(m[1]));
+    if (!cyl || cyl.bank !== bank || m[2] !== valve) return;
+    o.updateWorldMatrix(true, false);
+    const p = o.geometry.attributes.position, v = new THREE.Vector3(), verts = [];
+    for (let i = 0; i < p.count; i++) verts.push(local(bank, v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld)));
+    out.set(String(o.name), { name: String(o.name), mesh: o, cyl, valve, verts });
+  });
+  return [...out.values()];
+}
+
+test(`${LAW}: the OHV valvetrain draws one rocker lever per valve and every hub is machined with a bore for the shaft it rides`, async () => {
+  const K = SPEC.variants.ohv.rocker;
+  const L = await layoutOf();
+  assert.ok(K.plugAir > 0, 'SPEC.variants.ohv.rocker publishes no plugAir: the intake arm has to cross its own cylinder\'s plug, and without a published air there is nothing to hold it to');
+  assert.ok(!SPEC.variants.ohv.pendingHardware.some((p) => /rocker/i.test(p.family)),
+    'SPEC.variants.ohv.pendingHardware still names the rocker family while this law requires it drawn: test/ohv-valve.test.mjs counts that row against the drawn tree and a family cannot be both owed and drawn');
+  const built = (await import('../src/render/valvetrain.js')).createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  const names = new Set();
+  built.group.traverse((o) => { if (o.isMesh && ROCKFAM.test(String(o.name))) names.add(String(o.name)); });
+  const owed = SPEC.cylinders.flatMap((c) => valves.map((v) => `rocker-cyl${c.num}-${v}`)).sort();
+  assert.deepEqual([...names].sort(), owed,
+    `the OHV valvetrain draws ${names.size} rocker meshes (${[...names].slice(0, 3).join(', ') || 'none'}); the build has ${owed.length} valves and every one of them needs its own lever on the shaft slice 8M-d turned`);
+  const unlabelled = owed.filter((n) => !partLabel(n).startsWith('Rocker'));
+  assert.equal(unlabelled.length, 0,
+    `${unlabelled.length} of the ${owed.length} drawn rockers answer partLabel() with the name itself, which src/ui/viewControls.js reads as unlabelled and keeps off the PART INSPECTION menu`);
+
+  const hubR = L.shaftBoreR + K.castWall;
+  let checked = 0;
+  for (const s of L.shafts) {
+    const axis = axisOf(built.group, `shaft-${s.bank}-${s.valve}`, s.bank);
+    const levers = leversOf(built.group, s.bank, s.valve);
+    const perBank = SPEC.cylinders.filter((c) => c.bank === s.bank).length;
+    assert.equal(levers.length, perBank, `${s.bank} ${s.valve}: ${levers.length} levers ride the drawn shaft that carries ${perBank} of them`);
+    for (const lv of levers) {
+      const d = (p) => Math.hypot(p.along - axis.along, p.out - axis.out);
+      const bore = lv.verts.filter((p) => Math.abs(d(p) - s.boreR) <= 1e-2);
+      const outer = lv.verts.filter((p) => Math.abs(d(p) - hubR) <= 1e-2);
+      assert.ok(bore.length >= 24 && outer.length >= 24,
+        `${lv.name}: ${bore.length} vertices sit on a ${s.boreR.toFixed(4)} cm bore about the shaft line and ${outer.length} on a ${hubR.toFixed(4)} cm hub face (bore ${s.boreR.toFixed(4)} = the shaft's line bore, hub = that plus the ${K.castWall} cm SPEC.variants.ohv.rocker.castWall): a hub with no bore about its journal is a weld, not a bearing`);
+      const ring = [...bore, ...outer];
+      const mAlong = ring.reduce((n, p) => n + p.along, 0) / ring.length;
+      const mOut = ring.reduce((n, p) => n + p.out, 0) / ring.length;
+      assert.ok(Math.abs(mAlong - axis.along) < 1e-2 && Math.abs(mOut - axis.out) / s.boreR < 1e-2,
+        `${lv.name}: the ${ring.length} vertices of its hub bore and hub face are centred at along ${mAlong.toFixed(4)} out ${mOut.toFixed(4)} while the drawn ${s.bank} ${s.valve} shaft turns at along ${axis.along.toFixed(4)} out ${axis.out.toFixed(4)} - an eccentric hub binds the journal it rides on`);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, owed.length, `this law measured the hub of ${checked} levers of the ${owed.length} the build owes, so it is not gating the train it names`);
+});
+
+test(`${LAW}: every drawn rocker lever reads the published lever ratio between the two followers its ends press`, async () => {
+  const L = await layoutOf();
+  const built = (await import('../src/render/valvetrain.js')).createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  let checked = 0;
+  const printed = [];
+  for (const s of L.shafts) {
+    const axis = axisOf(built.group, `shaft-${s.bank}-${s.valve}`, s.bank);
+    for (const lv of leversOf(built.group, s.bank, s.valve)) {
+      const dir = valveAxisDir(lv.cyl, lv.valve);
+      const seat = valveSeatPoint(lv.cyl, lv.valve);
+      const dA = dot3(dir, bankUp(lv.cyl.bank)), dO = dot3(dir, bankOut(lv.cyl.bank));
+      const armValve = Math.abs((axis.along - seat.along) * dO - (axis.out - seat.out) * dA);
+      const rod = axisOf(built.group, `pushrod-cyl${lv.cyl.num}-${lv.valve}`, lv.cyl.bank);
+      const armPushrod = Math.abs(rod.out - axis.out);
+      const ratio = armValve / armPushrod;
+      assert.ok(Math.abs(ratio - R) < 1e-4,
+        `${lv.name}: its hub turns on the drawn ${lv.cyl.bank} ${lv.valve} shaft line at along ${axis.along.toFixed(4)} out ${axis.out.toFixed(4)}, which stands ${armValve.toFixed(4)} cm off cylinder ${lv.cyl.num}'s ${lv.valve} axis and ${armPushrod.toFixed(4)} cm off that cylinder's drawn pushrod axis - the lever measures ${ratio.toFixed(4)}, not the published SPEC.variants.ohv.rockerRatio ${R}`);
+      assert.ok(Math.abs((lv.mesh.userData.armValve ?? NaN) - armValve) < 1e-3 && Math.abs((lv.mesh.userData.armPushrod ?? NaN) - armPushrod) < 1e-3,
+        `${lv.name}: the drawn lever reports arms ${lv.mesh.userData.armValve}/${lv.mesh.userData.armPushrod} while measuring the tree reads ${armValve.toFixed(4)}/${armPushrod.toFixed(4)}; src/engine/timing.js camLiftCm grinds the lobe off those arms, so the row the layout publishes and the lever the renderer draws have to be the same pair`);
+      printed.push(`${lv.valve} ${lv.cyl.bank} ${armValve.toFixed(4)}/${armPushrod.toFixed(4)}`);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, SPEC.cylinders.length * valves.length,
+    `this law measured ${checked} levers of the ${SPEC.cylinders.length * valves.length} the build owes, so it gates a fraction of the train it names`);
+  console.log(`${LAW} lever: ${printed.join(', ')} - every drawn lever reads ${R}`);
+});
+
+test(`${LAW}: every drawn rocker stands on its own pushrod's top end and presses its own valve tip`, async () => {
+  const K = SPEC.variants.ohv.rocker;
+  const shell = engineTriangles(mats(), { variant: 'ohv', units: ['valvetrain'], skip: (n) => !ROCKFAM.test(n) });
+  assert.ok(shell.stats.meshes === SPEC.cylinders.length * valves.length,
+    `the rocker-only triangle shell this law measures drew ${shell.stats.meshes} meshes, expected ${SPEC.cylinders.length * valves.length}: the contact check is measuring a train it did not build`);
+  const built = (await import('../src/render/valvetrain.js')).createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  let worstTip = { d: Infinity, who: '' }, worstPad = { d: Infinity, who: '' }, checked = 0;
+  for (const cyl of SPEC.cylinders) {
+    for (const valve of valves) {
+      const name = `rocker-cyl${cyl.num}-${valve}`;
+      const tip = restTip(cyl, valve).p;
+      const q = triDistance(shell, [tip.x, tip.y, tip.z]);
+      if (q.d < worstTip.d) { worstTip = { d: q.d, who: q.who }; }
+      assert.ok(q.who === name && q.d <= 1e-2,
+        `${name}: the closest drawn rocker surface to cylinder ${cyl.num}'s ${valve} tip is ${q.who} at ${q.d.toFixed(4)} cm - the lever that drives this valve has to end on its tip, and a tip nothing presses is a valve that never opens`);
+      const rod = axisOf(built.group, `pushrod-cyl${cyl.num}-${valve}`, cyl.bank);
+      const padAt = bankPoint(cyl.bank, rod.x, rod.a1, rod.out); // the drawn pushrod's top end
+      const r = triDistance(shell, [padAt.x, padAt.y, padAt.z]);
+      if (r.d < worstPad.d) { worstPad = { d: r.d, who: r.who }; }
+      assert.ok(r.who === name && r.d <= 1e-2,
+        `${name}: the closest drawn rocker surface to the top end of cylinder ${cyl.num}'s ${valve} pushrod is ${r.who} at ${r.d.toFixed(4)} cm - the pad that lifts this valve has to stand on that rod (SPEC.variants.ohv.rocker.pad ${K.pad} cm below the shaft plane)`);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, SPEC.cylinders.length * valves.length, `this law checked the contact of ${checked} levers of ${SPEC.cylinders.length * valves.length}`);
+  console.log(`${LAW} contact: worst tip air ${worstTip.d.toFixed(4)} (${worstTip.who}), worst pad air ${worstPad.d.toFixed(4)} (${worstPad.who})`);
+});
+
+test(`${LAW}: no drawn rocker arm crosses a spark plug, and every lever keeps the published plug air`, async () => {
+  const K = SPEC.variants.ohv.rocker;
+  assert.ok(K.plugAir > 0, 'SPEC.variants.ohv.rocker publishes no plugAir: tmp/v8-8me-elbow.out measured that an intake valve arm straight from the shaft line crosses its own cylinder\'s plug axis at 0.3310 cm (left bank) and 0.9761 cm (right bank), so the arm has to route around the plug and the air it keeps has to be published, not remembered');
+  const L = await layoutOf();
+  const built = (await import('../src/render/valvetrain.js')).createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  let checked = 0;
+  const worst = { air: Infinity, at: '', who: '' };
+  for (const s of L.shafts) {
+    for (const lv of leversOf(built.group, s.bank, s.valve)) {
+      const plugs = SPEC.cylinders.filter((c) => c.bank === s.bank);
+      for (const p of lv.verts) {
+        for (const c of plugs) {
+          const axisX = SPEC.block.stations[c.station];
+          const perp = Math.hypot(p.x - axisX, p.out);
+          if (perp > 12) continue;
+          const seg = plugRadiusAt(p.along);
+          if (seg.r <= 0) continue;
+          const air = perp - seg.r;
+          if (air < worst.air) { worst = { air, at: `${lv.name} at along ${p.along.toFixed(4)} out ${p.out.toFixed(4)} x ${p.x.toFixed(4)}`, who: `plug-cyl${c.num}-${seg.tag}` }; }
+        }
+      }
+      checked += 1;
+    }
+  }
+  assert.ok(worst.air >= K.plugAir,
+    `${worst.at} stands ${worst.air.toFixed(4)} cm off ${worst.who}, inside the ${K.plugAir} cm SPEC.variants.ohv.rocker.plugAir this variant publishes. tmp/v8-8me-elbow.out measured why: a straight intake valve arm crosses the plug axis at 0.3310 cm, so the arm walks around the plug on a keep circle of SPEC.plug.hex.r + armHalfWidth + plugAir = ${(SPEC.plug.hex.r + K.armHalfWidth + K.plugAir).toFixed(4)} cm and leaves 1.2012 cm (left) / 1.2425 cm (right) of surface air against the drawn plug shell`);
+  assert.equal(checked, SPEC.cylinders.length * valves.length, `this law read ${checked} levers of ${SPEC.cylinders.length * valves.length}`);
+  console.log(`${LAW} plug: worst lever air ${worst.air.toFixed(4)} against ${worst.who} at ${worst.at} (floor ${K.plugAir})`);
+});
+
+test(`${LAW}: every drawn rocker turns the way its own valve opens, and its arms deliver the published ratio at the angles the cam drives`, async () => {
+  const K = SPEC.variants.ohv.rocker;
+  const L = await layoutOf();
+  const built = (await import('../src/render/valvetrain.js')).createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  const camLift = camLiftCm('ohv');
+  let checked = 0;
+  const full = [];
+  for (const s of L.shafts) {
+    const axis = axisOf(built.group, `shaft-${s.bank}-${s.valve}`, s.bank);
+    const pivot = bankPoint(s.bank, axis.x, axis.along, axis.out);
+    for (const lv of leversOf(built.group, s.bank, s.valve)) {
+      const { p: tip0, dir, seat } = restTip(lv.cyl, lv.valve);
+      const rod = axisOf(built.group, `pushrod-cyl${lv.cyl.num}-${lv.valve}`, lv.cyl.bank);
+      const armPushrod = Math.abs(rod.out - axis.out);
+      const armValve = Math.abs((axis.along - seat.along) * dot3(dir, bankUp(s.bank)) - (axis.out - seat.out) * dot3(dir, bankOut(s.bank)));
+      assert.ok(armPushrod > 1e-4 && armValve > 1e-4, `${lv.name}: the drawn shaft line and the drawn ${lv.valve} pushrod give arms ${armPushrod.toFixed(4)}/${armValve.toFixed(4)} - no lever to derive a swing angle from`);
+      const mag = camLift / armPushrod;
+      const rot = (sgn, frac) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), sgn * mag * frac);
+      const moved = (p, sgn, frac) => new THREE.Vector3(p.x, p.y, p.z).sub(pivot).applyQuaternion(rot(sgn, frac)).add(pivot).sub(new THREE.Vector3(p.x, p.y, p.z));
+      // Derived swing sign: the lever turns the way its own cam drives it, so its valve tip
+      // travels down its own valve axis. No bank or row sign is typed here - both turns are
+      // tried and the one that opens this valve is the one this engine's cam can produce.
+      const sgn = dot3([moved(tip0, 1, 1).x, moved(tip0, 1, 1).y, moved(tip0, 1, 1).z], dir) < 0 ? 1 : -1;
+      const at = (frac) => {
+        const d = moved(tip0, sgn, frac);
+        const pad = moved(new THREE.Vector3().copy(bankPoint(s.bank, rod.x, rod.a1, rod.out)), sgn, frac);
+        return {
+          tip: -dot3([d.x, d.y, d.z], dir),
+          rod: dot3([pad.x, pad.y, pad.z], bankUp(s.bank)),
+        };
+      };
+      for (const frac of [0.25, 0.5]) {
+        const m = at(frac);
+        const wantTip = SPEC.valves.maxLift * frac;
+        const wantRod = camLift * frac;
+        assert.ok(Math.abs(m.tip - wantTip) <= 0.01 * wantTip && Math.abs(m.rod - wantRod) <= 0.01 * wantRod,
+          `${lv.name}: turning ${((mag * frac * 180) / Math.PI).toFixed(4)} deg about the drawn ${s.bank} ${s.valve} shaft line carries its valve tip ${m.tip.toFixed(4)} cm down its own axis and its pushrod ${m.rod.toFixed(4)} cm up the bore axis. The published law is ${SPEC.valves.maxLift} cm of valve lift for ${camLift.toFixed(4)} cm of follower travel at SPEC.variants.ohv.rockerRatio ${R}; at a quarter and a half of the drive angle a rigid lever is straight enough for that law to be exact, so a row whose arms do not give it has its arms in the wrong places`);
+        assert.ok(m.tip > 0 && m.rod > 0, `${lv.name}: at ${frac} of the drive angle the tip moved ${m.tip.toFixed(4)} cm along its valve axis and the pad ${m.rod.toFixed(4)} cm up the bore axis - one of those is the wrong turn, and the sign has to come from the geometry (tmp/8me-arm.mjs measured a typed sign missing 2.1973 cm on one bank)`);
+      }
+      const m1 = at(1);
+      full.push(`${lv.valve} ${lv.cyl.bank} ${m1.tip.toFixed(4)}/${m1.rod.toFixed(4)} at ${((mag * 180) / Math.PI).toFixed(2)} deg`);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, SPEC.cylinders.length * valves.length, `this law swung ${checked} levers of the ${SPEC.cylinders.length * valves.length} the build owes, so it gates a fraction of the train it names`);
+  // Full lift is printed, not gated, on purpose: at the exhaust row's 40.79 deg the tip's
+  // circular path is no longer parallel to the valve axis, so the chord it draws is short of
+  // SPEC.valves.maxLift even though the arms carry the published ratio. Issue #78 owns that
+  // difference between the ratio the row publishes and the lift the row delivers at full angle.
+  console.log(`${LAW} swing: cam travel ${camLift.toFixed(4)} cm at the drive angle | full-lift tip/rod travel ${full.join(', ')}`);
+});
+
+test(`${LAW}: every drawn rocker arm keeps the published cast wall to its head casting and the published air to every plug it passes, at rest and through its swing`, async () => {
+  const K = SPEC.variants.ohv.rocker;
+  const L = await layoutOf();
+  const iron = engineTriangles(mats(), { variant: 'ohv', units: ['heads'] });
+  assert.ok(iron.stats.tris > 20000, `the head shell this law measures drew only ${iron.stats.tris} triangles, so the clearance check is measuring an empty casting`);
+  const built = (await import('../src/render/valvetrain.js')).createValvetrain(mats(), 'ohv');
+  built.group.updateMatrixWorld(true);
+  const camLift = camLiftCm('ohv');
+  let checked = 0, swept = 0;
+  const worstIron = { d: Infinity, at: '' }, worstPlug = { d: Infinity, at: '' };
+  let worstHubGap = { g: Infinity, at: '' };
+  for (const s of L.shafts) {
+    const hubR = s.boreR + K.castWall;
+    const axis = axisOf(built.group, `shaft-${s.bank}-${s.valve}`, s.bank);
+    const pivot = bankPoint(s.bank, axis.x, axis.along, axis.out);
+    const levers = leversOf(built.group, s.bank, s.valve);
+    // The hub is a bore riding the shaft and is measured by the hub clause above; what this
+    // law holds to the casting is the arm, which starts outside the hub face.
+    for (const lv of levers) {
+      const bars = lv.verts.filter((p) => Math.hypot(p.along - axis.along, p.out - axis.out) > hubR + 1e-3);
+      assert.ok(bars.length >= 40, `${lv.name}: only ${bars.length} of its ${lv.verts.length} vertices stand outside the ${hubR.toFixed(4)} cm hub face, so this law would measure a hub and not the arm that has to clear the iron`);
+      const rod = axisOf(built.group, `pushrod-cyl${lv.cyl.num}-${lv.valve}`, lv.cyl.bank);
+      const mag = camLift / Math.abs(rod.out - axis.out);
+      const { p: tip0, dir } = restTip(lv.cyl, lv.valve);
+      const turn = (sg) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), sg * mag);
+      const tipMove = (sg) => new THREE.Vector3(tip0.x, tip0.y, tip0.z).sub(pivot).applyQuaternion(turn(sg)).add(pivot).sub(tip0);
+      const a1 = tipMove(1);
+      const sgn = dot3([a1.x, a1.y, a1.z], dir) < 0 ? 1 : -1;
+      for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), sgn * mag * frac);
+        for (let i = 0; i < bars.length; i += 4) {
+          const p = bars[i];
+          const w = bankPoint(s.bank, p.x, p.along, p.out).sub(pivot).applyQuaternion(q).add(pivot);
+          const f = local(s.bank, w);
+          const t = triDistance(iron, [w.x, w.y, w.z]);
+          if (t.d < worstIron.d) worstIron = { d: t.d, at: `${lv.name} at ${frac} of its drive angle against ${t.who}` };
+          for (const c of SPEC.cylinders.filter((k) => k.bank === s.bank)) {
+            const perp = Math.hypot(f.x - SPEC.block.stations[c.station], f.out);
+            if (perp > 12) continue;
+            const seg = plugRadiusAt(f.along);
+            if (seg.r <= 0) continue;
+            if (perp - seg.r < worstPlug.d) worstPlug = { d: perp - seg.r, at: `${lv.name} at ${frac} of its drive angle against plug-cyl${c.num}-${seg.tag}` };
+          }
+          swept += 1;
+        }
+      }
+      // The hub stands between two bearing boots on its own shaft line: its face has to keep
+      // the cast wall to the boot it is not riding, or the lever cannot turn.
+      const hw = K.supportHalfWidth; // the hub is as wide as the journal land it rides
+      const hub = lv.verts.filter((p) => Math.hypot(p.along - axis.along, p.out - axis.out) <= hubR + 1e-3);
+      assert.ok(hub.length >= 24, `${lv.name}: only ${hub.length} vertices stand inside the ${hubR.toFixed(4)} cm hub face, so its axial position cannot be measured off the drawn lever`);
+      const h0 = hub.reduce((n, p) => n + p.x, 0) / hub.length;
+      for (const sup of s.journals) {
+        const gap = Math.abs(h0 - sup) - hw - hw;
+        if (gap < worstHubGap.g) worstHubGap = { g: gap, at: `${lv.name} hub face vs the ${s.bank} ${s.valve} journal land at x ${sup.toFixed(4)}` };
+      }
+      checked += 1;
+    }
+  }
+  assert.equal(checked, SPEC.cylinders.length * valves.length, `this law cleared ${checked} levers of the ${SPEC.cylinders.length * valves.length} the build owes`);
+  assert.ok(swept > 4000, `this law probed only ${swept} drawn arm positions through the swing, so it is measuring a sample too thin to gate the cast`);
+  assert.ok(worstIron.d >= K.castWall - 1e-3,
+    `${worstIron.at} stands ${worstIron.d.toFixed(4)} cm from the drawn head iron, inside the ${K.castWall} cm SPEC.variants.ohv.rocker.castWall this casting owes the train it houses. tmp/v8-8me-pad.out (output-sha256 1285b252a3469a990ae913dc2260bec3760f11c2732d25439f44fa51f80b9f90) measured why this is the tight one: the exhaust follower side leaves only 0.2596 cm (left bank) / 0.2851 cm (right bank) against the pushrod gallery crown as cast, which is why src/render/heads.js machines that crown down to the pad plane less the cast wall`);
+  assert.ok(worstPlug.d >= K.plugAir - 1e-3,
+    `${worstPlug.at} stands ${worstPlug.d.toFixed(4)} cm off a drawn plug, inside the ${K.plugAir} cm SPEC.variants.ohv.rocker.plugAir: tmp/v8-8me-elbow.out measured 1.2012 cm (left) / 1.2425 cm (right) for an intake arm walked around the plug on the shorter tangent arc at keep radius SPEC.plug.hex.r + armHalfWidth + plugAir = ${(SPEC.plug.hex.r + K.armHalfWidth + K.plugAir).toFixed(4)} cm`);
+  assert.ok(worstHubGap.g >= K.castWall - 1e-3,
+    `${worstHubGap.at}: the hub face comes ${worstHubGap.g.toFixed(4)} cm to a bearing boot it does not ride, inside the ${K.castWall} cm cast wall - a lever whose hub binds a boot cannot swing. tmp/8me-hubx.mjs measured the tightest of these at 4.6000 cm for the published support stations`);
+  console.log(`${LAW} clearance: worst arm air ${worstIron.d.toFixed(4)} (${worstIron.at}) | worst plug air ${worstPlug.d.toFixed(4)} (${worstPlug.at}) | worst hub-to-boot gap ${worstHubGap.g.toFixed(4)} over ${swept} probed positions`);
 });
