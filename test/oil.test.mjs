@@ -1312,6 +1312,19 @@ test('oil 8O-b: the OHV oracle maps the pushrod gallery iron the OHV head bores 
         if (e.test(world(axisOut + P.boreRadius + K.castWall / 2, a, r.x))) wrong.push(`${tag}: iron at along ${a.toFixed(4)} outside its own band ${a0.toFixed(4)}..${a1.toFixed(4)}`);
       }
     }
+    // the hubs are one casting, not sixteen islands: in the x gap between two
+    // neighbouring hubs the only iron is the spine bar standing on the bores' own
+    // tangent planes (src/render/heads.js: two bars from boreR to bossR each side)
+    const ordered = [...own].sort((x, y) => x.x - y.x);
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const gap = (ordered[i].x + ordered[i + 1].x) / 2;
+      if (ordered[i + 1].x - ordered[i].x <= 2 * bossR) continue; // hubs already overlap
+      for (const [o, what] of [[axisOut + P.boreRadius + K.castWall / 2, 'outboard'], [axisOut - P.boreRadius - K.castWall / 2, 'inboard']]) {
+        if (!e.test(world(o, a0 + 0.01, gap)) || !e.test(world(o, a1 - 0.01, gap))) {
+          wrong.push(`${tag}: no iron at x ${gap.toFixed(4)} between its hubs ${ordered[i].x.toFixed(4)} and ${ordered[i + 1].x.toFixed(4)} on the ${what} spine - the gallery would be ${ordered.length} separate hubs with nothing carrying them`);
+        }
+      }
+    }
   }
   const drawn = [];
   createHeads(mats(), SPEC.variants.ohv.id).group.traverse((o) => { if (o.isMesh && /^pushrod-gallery-[LR]$/.test(o.name)) drawn.push(o.name); });
