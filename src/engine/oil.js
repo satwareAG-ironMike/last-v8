@@ -13,14 +13,18 @@
 // What is NOT here yet, and each clause is named rather than hidden:
 //   SPEC.oil.pending.drawnHoles (#8)  - the drilled oil holes in the iron: 8D-2b
 //     machined them into the 5 main shells and the 5 OHV tunnel bushings
-//     (src/render/block.js, gated in test/block.test.mjs); the gasket oil hole and
-//     the rod's internal bore are the two clauses that file names as still open.
+//     (src/render/block.js, gated in test/block.test.mjs); the bushings' grid
+//     collision and the rod's internal bore are the two clauses that file names as
+//     still open. Slice 8O-d removed the third clause it used to carry: each OHV head
+//     now drills its own way through the deck rail band (oil-link-ohv-head-L/R).
 //   SPEC.oil.pending.ohvMains (#28) - the OHV fore and aft mains: the drawn carriers
 //     stand 4.70 cm off the wall band and no iron corridor reaches them.
 //   Slice 8O-a landed what used to be pending beside those: the inboard crown gallery
 //     (issue #28, bored over the crown of the wall band at its own end disc) and the
 //     16 lifter ways that fill the follower bores the cluster ribs machine (issue #16,
-//     issue #75, row A1-G4).
+//     issue #75, row A1-G4). Slice 8O-c named the 20 tunnels the OHV rocker shafts turn
+//     in and the 20 lands a fed bore has to fill; slice 8O-d drills the corridor that
+//     feeds all 20 (issue #75).
 import {
   BANKS,
   MAIN_CAPS_X,
@@ -31,7 +35,16 @@ import {
   endDiscFaceX,
 } from './spec.js';
 import { bearingStack } from './bearings.js';
-import { camGroupNames, ohvBearings, ohvHousing, ohvLifterGallery, panPlanes } from './layout.js';
+import {
+  camGroupNames,
+  ohvBearings,
+  ohvCoverLayout,
+  ohvHousing,
+  ohvLifterGallery,
+  ohvPushrods,
+  ohvRockerLayout,
+  panPlanes,
+} from './layout.js';
 
 const B = SPEC.block;
 const HEAD = SPEC.head;
@@ -40,6 +53,7 @@ const CAM = SPEC.cam;
 const OIL = SPEC.oil;
 const ST = bearingStack();
 const DEG = Math.PI / 180;
+const EPS = 1e-9; // a published station counts as inside the window that names it
 
 const MID_R = OIL.galleryMidR; // 10.5 the crankcase wall band mid radius
 const GAL_R = OIL.galleryR; // 0.5 the gallery bored in it
@@ -387,6 +401,174 @@ function ohvCamFeeds(gallery, H, G, galY, crownZ) {
   });
 }
 
+/** Slice 8O-d (issue #75): the corridor one OHV head drills for its own valvetrain.
+ * It starts on the axis of the flank gallery the pump already fills, walks the crankcase
+ * drum at the wall band mid radius in the published arc step to one bearing boot's centre
+ * line, breaks through that bank's outboard gasket passage into the head, stands up into
+ * the deck rail band the head machines, bores a gallery along that band, risers up the
+ * same column to the machined pushrod band plane and runs a way along the band. Every
+ * station is derived: the column is the centre line of the boot fore of the middle one,
+ * the rail station is SPEC.oil.railBand/railOut, the band plane and its column come from
+ * ohvPushrods() and stand SPEC.oil.shaftFeed.guideClrCm clear of the nearest guide bore.
+ * Proved against the drawn iron at these radii before being published:
+ * tmp/8od-corridor.mjs -> tmp/v8-8od-corridor.out (28 bores, 28 clean, and each allow
+ * list reduced to the entries the route actually needs). */
+function ohvHeadCorridor(bank, flank, RL, C, P) {
+  const F = OIL.shaftFeed;
+  const bands = C.banks[bank].bootBands;
+  const mid = Math.floor(bands.length / 2); // the boot in the middle of the shaft line
+  const col = mid + 1; // and the one fore of it: the column this corridor bores
+  const colX = (bands[col].x0 + bands[col].x1) / 2;
+  const up = bankUp(bank), ou = bankOut(bank);
+  const frame = (p) => ({ a: p[1] * up[1] + p[2] * up[2], o: p[1] * ou[1] + p[2] * ou[2] });
+  const journalsIn = (b) => RL.shafts.filter((s) => s.bank === bank)
+    .flatMap((s) => s.journals.filter((jx) => jx >= b.x0 - EPS && jx <= b.x1 + EPS));
+  const bandJournals = [mid, col].flatMap((i) => journalsIn(bands[i]));
+  const railJournals = bands.flatMap((b, i) => (i === mid || i === col ? [] : journalsIn(b)));
+  // the row the band way is bored in: inboard of the nearest machined guide bore by its
+  // own radius plus this way's drilling plus the published clearance
+  const guideOut = Math.min(...P.rods.filter((r) => r.bank === bank).map((r) => r.out));
+  const spineOut = guideOut - P.boreRadius - FEED_R - F.guideClrCm;
+  const bandAlong = (P.bandA0 + P.bandA1) / 2; // the machined pushrod band's mid plane
+  const mouth = bp(bank, colX, RAIL_BAND, RAIL_OUT);
+  const start = [colX, flank.y, flank.z];
+  const t0 = Math.atan2(frame(start).a, frame(start).o);
+  const t1 = Math.atan2(Math.sqrt(Math.max(0, MID_R * MID_R - RAIL_OUT * RAIL_OUT)), RAIL_OUT);
+  const n = Math.max(2, Math.ceil(Math.abs(t1 - t0) / (OIL.crownLinkStepDeg * DEG)));
+  const arc = [];
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + (t1 - t0) * (i / n);
+    arc.push(bp(bank, colX, MID_R * Math.sin(t), MID_R * Math.cos(t)));
+  }
+  const link = {
+    id: `oil-link-ohv-head-${bank}`,
+    kind: 'link',
+    part: `oil-link-ohv-head-${bank}`,
+    bank,
+    gallery: flank.id,
+    from: flank.id,
+    x: colX,
+    x0: colX,
+    x1: colX,
+    drillR: PUMP_R,
+    path: [start, ...arc.slice(1),
+      bp(bank, colX, B.deckA + OIL.deckFaceClrCm, RAIL_OUT),
+      bp(bank, colX, B.deckA + OIL.deckRiseCm, RAIL_OUT),
+      mouth],
+    // the only cavity its leg crosses is this bank's outboard gasket passage
+    allow: { oil: [`oil-deck-passage-${bank}-out`] },
+  };
+  // the head's own gallery, bored at the feed radius: the deck rail band is 1.45 cm of
+  // iron on this line, which leaves a wall for the 0.1 cm drilling and not for the
+  // block's 0.5 cm gallery radius (tmp/8od-rail.mjs -> tmp/v8-8od-rail.out)
+  const gallery = {
+    id: `oil-gallery-head-${bank}`,
+    kind: 'gallery',
+    part: `oil-gallery-head-${bank}`,
+    bank,
+    from: link.id,
+    x0: Math.min(...railJournals) - FEED_R,
+    x1: Math.max(...railJournals) + FEED_R,
+    drillR: FEED_R,
+    path: [bp(bank, Math.min(...railJournals) - FEED_R, RAIL_BAND, RAIL_OUT),
+      bp(bank, Math.max(...railJournals) + FEED_R, RAIL_BAND, RAIL_OUT)],
+    allow: {},
+  };
+  const riser = {
+    id: `oil-riser-ohv-head-${bank}`,
+    kind: 'link',
+    part: `oil-riser-ohv-head-${bank}`,
+    bank,
+    gallery: gallery.id,
+    from: gallery.id,
+    x: colX,
+    x0: colX,
+    x1: colX,
+    drillR: FEED_R,
+    path: [mouth, bp(bank, colX, RAIL_BAND, spineOut), bp(bank, colX, bandAlong, spineOut)],
+    allow: {},
+  };
+  const band = {
+    id: `oil-band-ohv-head-${bank}`,
+    kind: 'gallery',
+    part: `oil-band-ohv-head-${bank}`,
+    bank,
+    from: riser.id,
+    x0: Math.min(...bandJournals) - FEED_R,
+    x1: Math.max(...bandJournals) + FEED_R,
+    drillR: FEED_R,
+    path: [bp(bank, Math.min(...bandJournals) - FEED_R, bandAlong, spineOut),
+      bp(bank, Math.max(...bandJournals) + FEED_R, bandAlong, spineOut)],
+    allow: {},
+  };
+  return {
+    link,
+    gallery,
+    riser,
+    band,
+    // the stations every way above is measured from, published so the outlets and the
+    // laws read the same numbers instead of re-deriving them
+    stations: { midBoot: mid, riserBoot: col, colX, spineOut, bandAlong },
+  };
+}
+
+/** Slice 8O-d: the outlet into one bearing land. It stays in its journal's column plane,
+ * stands SPEC.oil.shaftFeed.bossClearCm above the plane the shaft bores are machined to,
+ * turns inboard on a column SPEC.oil.shaftFeed.inboardRunCm clear of the outboard shaft
+ * line's own bore, comes over the exhaust line's cast wall for the intake row and ends
+ * SPEC.oil.shaftFeed.standOffCm into the land - the half-in stand off every other feed
+ * in this build publishes. The boots fore and aft of the corridor column are bored off
+ * the head gallery; the two columns it stands between come off the band way, because a
+ * riser at their own columns reads open air (tmp/8od-mid.mjs). */
+function ohvShaftFeeds(RL, C, corridor) {
+  const F = OIL.shaftFeed;
+  const K = SPEC.variants.ohv.rocker;
+  const soleUp = RL.machinedTopA + F.bossClearCm; // clear of the plane the shaft bores are machined to
+  const inRun = RL.sides.exhaust.pivotOut - RL.shaftBoreR - F.inboardRunCm;
+  const notch = RL.sides.exhaust.along + RL.shaftBoreR + K.castWall; // the exhaust line's own wall
+  const feeds = [];
+  for (const bank of Object.keys(C.banks)) {
+    const way = corridor[bank];
+    const S = way.stations;
+    const bands = C.banks[bank].bootBands;
+    for (const s of RL.shafts.filter((x) => x.bank === bank)) {
+      s.journals.forEach((jx, i) => {
+        const n = bands.findIndex((b) => jx >= b.x0 && jx <= b.x1);
+        if (n < 0) return; // its journal stands in no boot this head casts
+        const onBand = n === S.midBoot || n === S.riserBoot;
+        const feeder = onBand ? way.band : way.gallery;
+        const path = onBand
+          ? [bp(bank, jx, S.bandAlong, S.spineOut), bp(bank, jx, soleUp, S.spineOut)]
+          : [bp(bank, jx, RAIL_BAND, RAIL_OUT), bp(bank, jx, RAIL_BAND, S.spineOut), bp(bank, jx, soleUp, S.spineOut)];
+        path.push(bp(bank, jx, soleUp, inRun));
+        if (s.valve === 'intake') path.push(bp(bank, jx, notch + F.notchLeadCm, inRun));
+        const last = path.at(-1);
+        const la = last[1] * bankUp(bank)[1] + last[2] * bankUp(bank)[2];
+        const lo = last[1] * bankOut(bank)[1] + last[2] * bankOut(bank)[2];
+        const da = s.along - la, doo = s.pivotOut - lo, dl = Math.hypot(da, doo);
+        const tip = RL.shaftBoreR + F.standOffCm;
+        path.push(bp(bank, jx, s.along - da * (tip / dl), s.pivotOut - doo * (tip / dl)));
+        feeds.push({
+          id: `oil-feed-shaft-${bank}-${s.valve}-${i + 1}`,
+          kind: 'shaft',
+          bank,
+          valve: s.valve,
+          x: jx,
+          journal: i + 1,
+          part: bands[n].name,
+          gallery: feeder.id,
+          from: feeder.id,
+          drillR: FEED_R,
+          path,
+          // the machined bore its drilling breaks into, and nothing else
+          allow: { oil: [`oil-land-${bank}-${s.valve}-${i + 1}`] },
+        });
+      });
+    }
+  }
+  return feeds;
+}
+
 /** One variant's whole oil network, derived from SPEC.oil. */
 export function oilNetwork(id = SPEC.build.variant) {
   const v = variantEntry(id);
@@ -406,12 +588,14 @@ export function oilNetwork(id = SPEC.build.variant) {
   let inboard = null;
   let pendingGalleries = [];
   let camGalleries = [];
+  let headGalleries = [];
   let links = [];
   let bridges = [];
   let camFeeds;
   let mains;
   let lifterGallery = null;
   let lifterFeeds = [];
+  let shaftFeeds = [];
 
   if (v.id === 'dohc') {
     gallery = {
@@ -496,6 +680,20 @@ export function oilNetwork(id = SPEC.build.variant) {
       fedBy: [gallery.id, inboard.id], // each bank's ribs sit beside its own gallery
       feeds: lifterFeeds.map((f) => f.id),
     };
+    // slice 8O-d: the corridor this head drills for its own valvetrain, bank by bank,
+    // each one starting on the axis of the flank gallery that feeds it
+    const RL = ohvRockerLayout();
+    const CV = ohvCoverLayout();
+    const PR = ohvPushrods();
+    const corridor = {};
+    for (const bank of Object.keys(CV.banks)) {
+      // the flank gallery on this bank's own side of the block is the one that feeds it
+      const flank = [gallery, inboard].find((g) => Math.sign(g.y) === Math.sign(bankOut(bank)[1]));
+      corridor[bank] = ohvHeadCorridor(bank, flank, RL, CV, PR);
+      links.push(corridor[bank].link, corridor[bank].riser);
+      headGalleries.push(corridor[bank].gallery, corridor[bank].band);
+    }
+    shaftFeeds = ohvShaftFeeds(RL, CV, corridor);
   }
 
   // the discharge way: out of the pump's inboard face, straight onto its gallery axis
@@ -509,7 +707,7 @@ export function oilNetwork(id = SPEC.build.variant) {
     reads: gallery.id,
     at: [gallery.x0 + 0.5, gallery.y, gallery.z], // taps the gallery it has to read
   };
-  const feeds = mains.concat(rodFeeds(mains), camFeeds, lifterFeeds);
+  const feeds = mains.concat(rodFeeds(mains), camFeeds, lifterFeeds, shaftFeeds);
   const pendingMains = (v.id === 'ohv' ? MAIN_CAPS_X.filter((x) => !OIL.ohvMainStationsX.includes(x)) : [])
     .map((x) => ({
       x,
@@ -528,6 +726,7 @@ export function oilNetwork(id = SPEC.build.variant) {
     galleries: inboard ? [gallery, inboard] : [gallery],
     pendingGalleries,
     camGalleries,
+    headGalleries,
     links,
     bridges,
     feeds,
@@ -540,7 +739,7 @@ export function oilNetwork(id = SPEC.build.variant) {
 /** Trace one bearing's feed back to the pump: the chain of bores oil travels along. */
 export function provenance(id = SPEC.build.variant, ref = null) {
   const net = oilNetwork(id);
-  const ways = [net.supply, ...net.galleries, ...net.camGalleries, ...net.links, ...net.bridges, ...net.feeds];
+  const ways = [net.supply, ...net.galleries, ...net.camGalleries, ...net.headGalleries, ...net.links, ...net.bridges, ...net.feeds];
   const byId = new Map([net.pump, net.pickup, net.gauge, ...ways].map((w) => [w.id, w]));
   const key = new Map();
   for (const f of net.feeds) {
@@ -548,6 +747,7 @@ export function provenance(id = SPEC.build.variant, ref = null) {
     if (f.kind === 'main') key.set(`main@${f.x}`, f);
     if (f.kind === 'rod') key.set(`rod@${f.cyl}`, f);
     if (f.kind === 'cam') key.set(f.group ? `cam@${f.group}@${f.x}` : `cam@${f.x}`, f);
+    if (f.kind === 'shaft') key.set(`shaft@${f.bank}@${f.valve}@${f.x}`, f);
   }
   const chain = [];
   let cur = key.get(ref) ?? byId.get(ref);

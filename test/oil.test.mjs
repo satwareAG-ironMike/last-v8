@@ -1720,8 +1720,14 @@ test('oil 8O-d: the OHV head drills its own supply corridor - a link up one bear
     for (const [tag, w] of [['link', link], ['riser', riser], ['gallery', gallery], ['band', band]]) {
       const wantR = tag === 'link' ? SPEC.oil.pumpDrillR : R;
       if (w.drillR !== wantR) bad.push(`${w.id}: bored at ${w.drillR}, not the published ${wantR} cm way`);
-      if (!(w.x0 < w.x1) || Math.abs((w.x1 - w.x0) / 2) < R) bad.push(`${w.id}: spans x ${w.x0}..${w.x1}, no room for its own ${R} cm drilling`);
+      if (w.path.length < 2) bad.push(`${w.id}: a head way with no drilling path`);
     }
+    // the two ways bored straight along the head must span their own drilling; the link
+    // and the riser are bored IN one column and are gated by their legs below
+    for (const [tag, w] of [['gallery', gallery], ['band', band]])
+      if (!(w.x0 < w.x1) || (w.x1 - w.x0) / 2 < R) bad.push(`${w.id}: the ${tag} spans x ${w.x0}..${w.x1}, no room for its own ${R} cm drilling`);
+    if (Math.abs(link.x0 - link.x1) > EPS || Math.abs(link.x0 - link.path[0][0]) > EPS)
+      bad.push(`${link.id}: spans x ${link.x0}..${link.x1}, not the single ${link.path[0][0].toFixed(4)} column plane it is bored in`);
 
     // 4. the link starts on the axis of the gallery it is fed from, walks the drum at the
     //    wall-band mid radius until the deck, then breaks into the deck passage and stands
