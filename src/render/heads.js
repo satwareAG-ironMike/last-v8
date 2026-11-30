@@ -325,7 +325,8 @@ function shaftBoot(bank, x0, x1, L, room) {
     return out;
   };
   const ie = L.sides.intake, ex = L.sides.exhaust;
-  const sole = L.castingTopA; // the machined face this boot stands on
+  const sole = L.machinedTopA; // the machined face this boot stands on (slice 8M-e: one
+  // crown plane with the pushrod guide hubs, which the rocker arms hold the cast wall to)
   const notch = ex.along + room; // crown-ward of this plane only the column reaches
   const top = ie.along + room;
   const [exIn, exOut] = [ex.pivotOut - room, ex.pivotOut + room];
@@ -363,7 +364,17 @@ function headCasting(bank, materials, camCarrier) {
   //    plane its rocker shafts need room in: tmp/8k-free.mjs measured the centre webs
   //    standing 0.3181 cm INSIDE the exhaust shaft line and the end walls 0.6162 cm of
   //    air against it, both under the 0.78 cm a 0.48 cm bore plus a 0.30 cm wall needs.
-  const portTop = camCarrier ? PORT_TOP : ohvRockerLayout().castingTopA;
+  // Slice 8M-e (issue #16) supersedes the face this plane used to be machined to: the OHV
+  // fore/aft walls stood at ohvRockerLayout().castingTopA, the ceiling a shaft bore plus its
+  // cast wall needs, and the comment below claimed nothing was cast inside them. The two
+  // outermost rocker-shaft boots of each bank (left bank x -21.955..-20.065 and
+  // 22.045..23.935, out 1.6940..7.3868) stand wholly inside those walls' x and out footprint,
+  // so they are cast ON them - and tmp/8me-chimney.mjs measured what a wall crowned at
+  // castingTopA 31.3713 does under a boot whose sole the arm law lowers to machinedTopA
+  // 30.7513: 660 vertices of shaft-boss-L-1 sink into chimney-L-aft. The wall is therefore
+  // machined to the same crown the guide hubs and boot soles stand on; castingTopA stays the
+  // ceiling law that derives it, not a face any part of this casting presents.
+  const portTop = camCarrier ? PORT_TOP : ohvRockerLayout().machinedTopA;
   // Slice 8L-a (issue #46): in the OHV head the 16 pushrods stand between the
   // exhaust seats and the outboard stay face (tmp/8l-flange.mjs measured 2764
   // vertices of DOHC runner iron cutting a gallery wall at that plane), so this
@@ -373,8 +384,7 @@ function headCasting(bank, materials, camCarrier) {
   const E = camCarrier ? null : SPEC.variants.ohv.exhaust;
   // Issue #68: the two bored centre webs carry the pushrod gallery on their top face,
   // so they are machined to the gallery's floor - ohvPushrods().bandA0, the crown of
-  // the bore they carry plus the published cast wall - and not to castingTopA. The
-  // fore/aft walls keep castingTopA; nothing is cast inside them.
+  // the bore they carry plus the published cast wall - and not to a ceiling plane.
   const webTop = camCarrier ? PORT_TOP : ohvPushrods().bandA0;
   for (const [name, x0, x1, o0, o1, mergeX] of [
     [`chimney-${bank}-fore`, DECK_X1 - 2.0, EDGE, -H.webOut1, H.webOut1, null],
@@ -399,11 +409,12 @@ function headCasting(bank, materials, camCarrier) {
   // 3b. the pushrod gallery (slice 8L-a, issue #46): the iron the 16 pushrods are
   //     guided in. It stands in the one band of this casting the measured exhaust
   //     runner leaves free - from the runner's crown (SPEC.variants.ohv.exhaust.topA
-  //     plus the port bore and the published cast wall) up to castingTopA, the plane
-  //     the rocker shaft bores are machined to - and is bored at the 16 published
-  //     lifter axes ohvPushrods() derives. Each bore keeps the published cast wall to
-  //     the band's inboard and outboard faces, and no part of the gallery holds
-  //     material inside its own bore: that would be a bushing, not a guide.
+  //     plus the port bore and the published cast wall) up to ohvPushrods().bandA1, the
+  //     crown slice 8M-e machines the guide hubs to (the lower of the shaft-bore plane and
+  //     the exhaust pad plane less the cast wall the rocker arm has to keep to this crown) -
+  //     and is bored at the 16 published lifter axes ohvPushrods() derives. Each bore keeps
+  //     the published cast wall to the band's inboard and outboard faces, and no part of the
+  //     gallery holds material inside its own bore: that would be a bushing, not a guide.
   if (!camCarrier) {
     const P = variantEntry('ohv').pushrod;
     const R = ohvPushrods();
@@ -454,7 +465,7 @@ function headCasting(bank, materials, camCarrier) {
     is.forEach((s, i) => {
       const [x0, x1] = [Math.min(s.x, es[i].x) - K.supportHalfWidth, Math.max(s.x, es[i].x) + K.supportHalfWidth];
       add(`shaft-boss-${bank}-${i + 1}`, shaftBoot(bank, x0, x1, L, room), rib, 'shaftBoss',
-        { intakeX: s.x, exhaustX: es[i].x, room, boreR: L.shaftBoreR, soleA: L.castingTopA });
+        { intakeX: s.x, exhaustX: es[i].x, room, boreR: L.shaftBoreR, soleA: L.machinedTopA });
     });
   }
 

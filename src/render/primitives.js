@@ -74,12 +74,20 @@ export function profileToYZ(u, v) {
   return { x: 0, y: u, z: v };
 }
 
-export function pipe(points, radius, tubular = 48, radial = 18, closed = false) {
+ /**
+ * A round bar of `radius` swept along `points`. `tension` is the curve's corner rounding:
+ * 0.35 rounds the corners, 0 makes the bar follow the polyline exactly (three.js weights the
+ * Catmull-Rom tangent terms by it, so a zero tension leaves every control point a kink). A
+ * bar drawn along a published route a clearance law gates - a rocker arm walking around a
+ * plug - has to be the route it is published as, not a smoothed version that cuts the
+ * corners toward the thing the route exists to keep off.
+ */
+export function pipe(points, radius, tubular = 48, radial = 18, closed = false, tension = 0.35) {
   const curve = new THREE.CatmullRomCurve3(
     points.map((p) => new THREE.Vector3(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2])),
     closed,
     'catmullrom',
-    0.35
+    tension
   );
   return new THREE.TubeGeometry(curve, tubular, radius, radial, closed);
 }

@@ -6,7 +6,7 @@
 // speed and poses buckets/valves/springs (DOHC) or lifters (OHV) from
 // src/engine/timing.js and src/engine/ohv.js - the whole train is a closed
 // kinematic chain cam -> bucket -> shim -> retainer -> spring -> fixed head seat,
-// or cam -> lifter -> (pushrod -> rocker, owed) -> valve.
+// or cam -> lifter -> pushrod -> rocker -> valve.
 // Pinned by test/valvetrain.test.mjs.
 import * as THREE from 'three';
 import { SPEC, DEG, bankOut, bankUp, signedAngle } from '../engine/spec.js';
@@ -15,7 +15,7 @@ import {
   valveSeatPoint, camAxisPoint,
 } from '../engine/timing.js';
 import { latheX } from './parts.js';
-import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry, cylinderBetween, mergeGeometries } from './primitives.js';
+import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry, cylinderBetween, mergeGeometries, pipe, circleHole } from './primitives.js';
 import { chainLayout, gapCutR, tipRadius } from '../engine/drive.js';
 import { ohvPushrods, variantEntry, camGroupNames, ohvLifters, ohvRockerLayout } from '../engine/layout.js';
 import { ohvCamAxis, ohvCamLayout, ohvCamLiftCm, ohvLift, ohvValveLift, ohvValvePoint, TURNED_SEGMENTS } from '../engine/ohv.js';
@@ -26,6 +26,7 @@ const CAM = SPEC.cam;
 const CH = SPEC.chain;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0); // the OHV rocker shafts and cam turn about world x
 const valves = ['intake', 'exhaust'];
 
 /** Closed solid cylinder about the local X axis (the cam axis). */
@@ -443,6 +444,137 @@ function buildOhvRockerShafts(materials) {
   return built;
 }
 
+/**
+ * Slice 8M-e (issue #16): the 16 rocker levers that ride the four shafts slice 8M-d
+ * turned. One lever per valve, nothing typed: the hub is an annulus bored
+ * ohvRockerLayout().shaftBoreR for the journal it rides and machined out to that bore plus
+ * SPEC.variants.ohv.rocker.castWall, as wide as the two bearing lands it sits between; the
+ * valve arm follows the arm route ohvRockerLayout() derives for this cylinder (straight where
+ * it clears the plug, the shorter tangent arc around SPEC.variants.ohv.rocker.plugKeep where it
+ * would cut the plug - the intake row crosses its own cylinder's plug at 0.3310 cm left bank /
+ * 0.9761 cm right bank, tmp/8me-elbow.mjs), starting where that route crosses armRootR and
+ * joined to the hub face by a radial stub; the pushrod arm runs from the same ray on the hub
+ * face down onto the pad top ohvPushrods() publishes for this cylinder's rod. Both arms are
+ * round bars of armHalfWidth, which is the section the clearance laws measure a rocker with,
+ * and the valve arm is drawn along the published polyline exactly (pipe tension 0).
+ *
+ * The lever turns about its own shaft line: the angle is the lift its own lobe gives its own
+ * lifter over this row's published pushrod arm, and the SIGN comes from the geometry - the
+ * turn that carries this lever's valve tip down its own valve axis. A typed sign put one
+ * bank's swing the wrong way by 2.1973 cm (tmp/8me-arm.mjs).
+ */
+function buildOhvRockers(materials) {
+  const L = ohvRockerLayout();
+  const P = ohvPushrods();
+  const K = SPEC.variants.ohv.rocker;
+  const hubR = L.shaftBoreR + K.castWall;
+  const hubW = 2 * K.supportHalfWidth; // as wide as the journal land it rides
+  const built = [];
+  for (const s of L.shafts) {
+    const up = new THREE.Vector3().fromArray(bankUp(s.bank));
+    const out = new THREE.Vector3().fromArray(bankOut(s.bank));
+    const at = (x, along, o) => new THREE.Vector3(x, 0, 0).addScaledVector(up, along).addScaledVector(out, o);
+    for (const rk of L.sides[s.valve].rockers.filter((r) => r.bank === s.bank)) {
+      const hub = at(rk.x, s.along, s.pivotOut);
+      const shape = new THREE.Shape();
+      shape.absarc(0, 0, hubR, 0, Math.PI * 2, false);
+      shape.holes.push(circleHole(0, 0, s.boreR));
+      // extrude() is indexed, TubeGeometry is indexed, and mergeGeometries refuses a
+      // mixed set (it returns null and the Mesh then dies on a null geometry) - so every
+      // part of this one merged lever is converted to the same non-indexed form first,
+      // exactly like src/render/heads.js forMerge does for the machined head solids.
+      const forMerge = (g) => (g.index ? g.toNonIndexed() : g);
+      const hubGeo = forMerge(alignX(extrude(shape, hubW, { bevel: 0, curveSegments: 24 })));
+      hubGeo.translate(hub.x, hub.y, hub.z);
+
+      // Both arms are rooted on one published circle: the arm root radius ohvRockerLayout()
+      // trims the route to, measured about this shaft line. Two facts fix that circle. An arm's
+      // bar is armHalfWidth across, so a centreline starting ON the shaft line carries iron to
+      // shaftBoreR - armHalfWidth = 0.2300 cm inside the 0.4800 cm bore the journal turns in
+      // (tmp/8me-diag.mjs), and that journal is what has to turn there. And a bar whose axis
+      // leaves the line at radius armRootR keeps its iron at armRootR - armHalfWidth =
+      // shaftBoreR at the deepest and never inside it, whatever direction the arm then runs -
+      // the perpendicular section of a bar of radius armHalfWidth reaches at most armHalfWidth
+      // back toward the line, and armRootR is exactly the radius that pays for it. So each arm's
+      // centreline starts at armRootR on the in-plane ray out to its own end point, at this
+      // hub's own x, and the bar from there is what joins it to the hub: its inner section
+      // stands inside the hub's own wall band (shaftBoreR..hubR) and fuses with it, which is
+      // how a cast lever is integral with its hub. tmp/8me-root.mjs -> tmp/v8-8me-root.out
+      // (output-sha256 be1b36a49a7376a2f33171ab5e770bb78571c79d97435245dda70b56397ba851)
+      // measured the drawn iron of all 16 levers: 0.4800 cm - armRootR less armHalfWidth, flush
+      // with the machined bore and never inside it - out to 8.2962 cm (intake rows, tip side)
+      // and 2.1239 cm (exhaust rows).
+      const armRoot = (pt) => {
+        const ray = pt.clone().sub(hub);
+        ray.x = 0; // the root circle is measured about the shaft line, and the line runs along x
+        if (ray.lengthSq() < 1e-9) return hub.clone();
+        return hub.clone().addScaledVector(ray.normalize(), rk.route.rootR);
+      };
+      const armPts = rk.route.arm.map((p) => at(p.x, p.along, p.out));
+      const stub = forMerge(cylinderBetween(armRoot(armPts[0]), armPts[0], K.armHalfWidth, 24, false));
+      // tension 0: the drawn arm has to BE the published route. A CatmullRom tension of 0.35
+      // smooths the arc's tangents, and tmp/8me-dive.mjs measured a tube drawn that way standing
+      // 0.9423 cm off a plug hex where the route it was given keeps 1.2731.
+      const valveArm = forMerge(pipe(armPts, K.armHalfWidth, Math.max(48, armPts.length * 2), 12, false, 0));
+      const rod = P.rods.find((r) => r.cyl === rk.cyl && r.valve === s.valve);
+      const padEnd = at(rod.x, rod.to, rod.out);
+      const padArm = forMerge(cylinderBetween(armRoot(padEnd), padEnd, K.armHalfWidth, 24, false));
+      // A foot at each arm end: TubeGeometry is an open tube, so without a cap the arm's
+      // end is a rim and the point it is supposed to press - this valve's tip on the valve
+      // arm, the top end of this cylinder's drawn pushrod on the follower arm - would stand
+      // armHalfWidth off the nearest drawn surface instead of being pressed by it. Each foot
+      // is a short boss of the arm's own radius standing ON the follower's own axis - the
+      // valve axis at the tip, this bore's bank axis at the pad - with its outer face exactly
+      // at the contact point, so no iron of the foot reaches deck-ward of the plane the
+      // follower is pressed at. That is what a rocker tip pad and a pushrod cup are.
+      const FOOT = K.tipFoot; // published: SPEC.variants.ohv.rocker.tipFoot
+      const foot = (to, axis) =>
+        forMerge(cylinderBetween(to.clone().addScaledVector(axis, FOOT), to, K.armHalfWidth, 24, false));
+
+      const C = SPEC.cylinders.find((k) => k.num === rk.cyl);
+      const valveDir = new THREE.Vector3().fromArray(valveAxisDir(C, s.valve));
+      const mesh = new THREE.Mesh(
+        mergeGeometries([
+          hubGeo, stub, valveArm, foot(armPts.at(-1), valveDir),
+          padArm, foot(padEnd, up),
+        ], false), materials.camShaft);
+      mesh.name = `rocker-cyl${rk.cyl}-${s.valve}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.part = 'rocker lever';
+      mesh.userData.cyl = rk.cyl;
+      mesh.userData.bank = s.bank;
+      mesh.userData.valve = s.valve;
+      mesh.userData.armValve = L.sides[s.valve].armValve;
+      mesh.userData.armPushrod = L.sides[s.valve].armPushrod;
+      mesh.userData.hubBoreR = s.boreR;
+      mesh.userData.hubR = hubR;
+      // the annulus the laws isolate to measure the hub: its axial centre and half width,
+      // both from the layout row and the published bearing land, not typed
+      mesh.userData.hubX = rk.x;
+      mesh.userData.hubHalfW = K.supportHalfWidth;
+      mesh.userData.armRootR = rk.route.rootR;
+      mesh.userData.route = rk.route.kind;
+      mesh.userData.routeArcDeg = rk.route.arcDeg;
+
+      // The derived swing sign: the turn about world x that moves this tip along -its axis.
+      const dir = valveDir;
+      const tip = armPts.at(-1);
+      const off = tip.clone().sub(hub);
+      // A turn of +theta about +x carries the tip with velocity (x x off); the lever has to
+      // open its valve, so the sign is the one making that velocity point down the valve axis.
+      const sgn = dir.dot(new THREE.Vector3(1, 0, 0).cross(off)) > 0 ? -1 : 1;
+      built.push({
+        mesh, hub, sgn, armPushrod: L.sides[s.valve].armPushrod,
+        // the posed records in this file carry the cylinder OBJECT, because that is what
+        // src/engine/ohv.js and src/engine/timing.js take (cyl.bank / cyl.num off it)
+        cyl: C, valve: s.valve, bank: s.bank,
+      });
+    }
+  }
+  return built;
+}
+
 export function createValvetrain(materials, variantId = SPEC.build.variant) {
   const group = new THREE.Group();
   group.name = 'valvetrain';
@@ -454,8 +586,9 @@ export function createValvetrain(materials, variantId = SPEC.build.variant) {
     const pushrods = buildOhvPushrods(materials);
     const valvesRow = buildOhvValves(materials);
     const rockers = buildOhvRockerShafts(materials);
+    const levers = buildOhvRockers(materials);
     group.add(cam, ...lifters.map((l) => l.mesh), ...pushrods.map((p) => p.mesh),
-      ...rockers.map((r) => r.shaft), ...rockers.map((r) => r.oil));
+      ...rockers.map((r) => r.shaft), ...rockers.map((r) => r.oil), ...levers.map((r) => r.mesh));
     for (const f of valvesRow) group.add(f.valveG, f.spring);
     // The same half-crank turn the DOHC cams get; the lobes' baked indices carry
     // this variant's lifter axes, src/engine/ohv.js publishes them. Each lifter
@@ -477,6 +610,17 @@ export function createValvetrain(materials, variantId = SPEC.build.variant) {
         // so its retainer end lands on the retainer underside as the valve drops
         f.spring.position.copy(f.anchor).addScaledVector(f.d, live / 2);
       }
+      // Slice 8M-e (issue #16): every lever turns about its own shaft line through its own
+      // hub. The angle is this lifter's travel over this row's published pushrod arm - the
+      // arm is what converts a follower's cm into a turn - and the geometry then carries the
+      // valve tip down its own axis by that turn times the valve arm, which is the published
+      // ratio. The pose is a rotation about a line that is not the mesh's own origin, so the
+      // position takes the compensating step (p - q*p) the shaft's oil legs are baked with.
+      for (const lv of levers) {
+        const q = new THREE.Quaternion().setFromAxisAngle(X_AXIS, lv.sgn * ohvLift(lv.cyl, lv.valve, theta) / lv.armPushrod);
+        lv.mesh.quaternion.copy(q);
+        lv.mesh.position.copy(lv.hub).addScaledVector(lv.hub.clone().applyQuaternion(q), -1);
+      }
     };
     update(0);
     group.userData.family = 'valvetrain';
@@ -488,6 +632,7 @@ export function createValvetrain(materials, variantId = SPEC.build.variant) {
       shaftOil: rockers.map((r) => r.oil),
       valves: valvesRow.map((f) => f.valveG),
       springs: valvesRow.map((f) => f.spring),
+      rockers: levers.map((l) => l.mesh),
     };
   }
 

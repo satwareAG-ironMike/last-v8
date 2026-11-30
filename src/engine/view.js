@@ -352,6 +352,20 @@ export function partLabel(name) {
   }
   const cam = /^cam-([LR])-(intake|exhaust)$/.exec(name);
   if (cam) return `Camshaft - ${cam[1] === 'L' ? 'left' : 'right'} bank ${cam[2]} (half crank speed)`;
+  // Slice 8M-e (issue #16): the 16 rocker levers riding those shafts. Same reason as the
+  // shaft branch below - an uninspectable part is one partLabel cannot name.
+  const lever = /^rocker-cyl(\d+)-(intake|exhaust)$/.exec(name);
+  if (lever) {
+    const c = SPEC.cylinders.find((k) => k.num === Number(lever[1]));
+    const L = ohvRockerLayout();
+    const row = L.sides[lever[2]];
+    const rk = row.rockers.find((r) => r.cyl === Number(lever[1]));
+    const K = SPEC.variants.ohv.rocker;
+    const route = rk.route.kind === 'walked'
+      ? `walks ${rk.route.arcDeg.toFixed(2)} deg around plug-cyl${c.num} on the ${rk.route.keepR.toFixed(4)} cm keep circle SPEC.variants.ohv.rocker.plugKeep publishes, whose floor is SPEC.plug.hex.r + armHalfWidth + plugAir = ${(SPEC.plug.hex.r + K.armHalfWidth + K.plugAir).toFixed(4)} cm`
+      : `runs straight from its hub to its tip`;
+    return `Rocker lever - cylinder ${c.num} ${lever[2]} (${c.bank === 'L' ? 'left' : 'right'} bank): a ${K.armHalfWidth.toFixed(4)} cm round bar on a ${K.supportHalfWidth.toFixed(4)} cm hub bored ${L.shaftBoreR.toFixed(4)} cm for the ${K.shaftR.toFixed(4)} cm shaft and machined to ${(L.shaftBoreR + K.castWall).toFixed(4)} cm over that bore; arms ${row.armValve.toFixed(4)} cm to this cylinder's valve axis and ${row.armPushrod.toFixed(4)} cm to its pushrod = SPEC.variants.ohv.rockerRatio ${SPEC.variants.ohv.rockerRatio}, and the valve arm ${route}`;
+  }
   // Slice 8M-d (issue #69): the four OHV rocker shafts and the oil volume drilled inside them.
   // Without this branch partLabel() answers with the name itself, which src/ui/viewControls.js
   // reads as "unlabelled" and keeps off the PART INSPECTION menu (slice 8L-a, issue #46).
