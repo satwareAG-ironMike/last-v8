@@ -21,7 +21,9 @@ import {
   SPEC, DEG, MAIN_CAPS_X, bankUp, bankOut, camAxisBank, endDiscFaceX, HEAD_TOP_A,
   idHalfDepth, mainCapLug, supportColumn,
 } from '../../src/engine/spec.js';
-import { ohvBearings, ohvHousing, ohvLifterGallery, panPlanes } from '../../src/engine/layout.js';
+import {
+  ohvBearings, ohvCoverLayout, ohvHousing, ohvLifterGallery, ohvPushrods, ohvRockerLayout, panPlanes,
+} from '../../src/engine/layout.js';
 import { bearingStack } from '../../src/engine/bearings.js';
 import { createBlock } from '../../src/render/block.js';
 import { createCranktrain } from '../../src/render/cranktrain.js';
@@ -526,6 +528,126 @@ function headParts() {
   return out;
 }
 
+/**
+ * Slice 8O-b (issue #75): the OHV head's own casting, as the map has to state it.
+ *
+ * headParts() was one variant-blind list, so an ohv route probe was handed the DOHC
+ * cam carriers this variant does not draw and was told the head's bulkheads stand
+ * 2.33 cm higher than they do (tmp/v8-8ob-red.out). This function states what
+ * src/render/heads.js actually casts for `camCarrier === false`, every extent taken
+ * from the published layout functions and SPEC.head, never typed here:
+ *   - rails and deck stays (springRib's staircase: full width to SPEC.head.springPocket
+ *     .alongA, then inboard of `gasketId + step` up to stayTopA),
+ *   - the fore/aft bulkheads, topped at ohvRockerLayout().machinedTopA - the crown face
+ *     every shaft boot stands on - with their x windows at SPEC.head.bulkheadInset, and
+ *     the two bored centre webs, machined down to ohvPushrods().bandA0 because they carry
+ *     the pushrod gallery's floor (issue #68),
+ *   - the pushrod gallery: sixteen guide hubs bored at ohvPushrods().boreRadius about the
+ *     lifter axes plus the two spine bars standing on those bores' tangent planes,
+ *   - the ten shaft-boots: the L profile src/render/heads.js shaftBoot() extrudes, read as
+ *     its exhaust leg under the column and the column itself, both machined through the two
+ *     0.48 cm shaft bores.
+ * The bores a member machines are excluded from its iron, exactly as the block's gallery
+ * ribs exclude their lifter bores, because a map that calls a bore iron would let a feed
+ * claim it is bored in metal it is not in.
+ */
+function ohvHeadParts() {
+  const out = [];
+  const L = ohvRockerLayout();
+  const C = ohvCoverLayout();
+  const P = ohvPushrods();
+  const K = SPEC.variants.ohv.rocker;
+  const room = L.shaftBoreR + K.castWall; // 0.78: the iron each shaft bore is machined in
+  const bossR = P.boreRadius + K.castWall; // 0.85: the hub wall each guide bore is machined in
+  const crown = L.machinedTopA; // 30.7513: the face the boots and the gallery share
+  const webFloor = Math.min(...P.rods.map((r) => r.bandFrom - r.bandLen / 2)); // 30.25: the webs' top
+  const POK = (p, c) => p.a >= c.a0 - EPS && p.a <= c.a1 + EPS && p.o >= c.o0 - EPS && p.o <= c.o1 - EPS
+    && p.x >= c.x0 - EPS && p.x <= c.x1 + EPS;
+  const outsideBores = (p, bores, r) => bores.every((b) => Math.hypot(p.x - b.x, p.o - b.out) >= r + EPS);
+  // one entry per drawn member: `test` is the casting itself (every hole carved out of
+  // it), `rects` is how the casting decomposes, `claim` is the published bounding box
+  // the drawn tree is measured against.
+  const push = (name, test, bank, rects) => {
+    const box = rects.reduce((b, r) => ({
+      a0: Math.min(b.a0, r.a0), a1: Math.max(b.a1, r.a1),
+      o0: Math.min(b.o0, r.o0), o1: Math.max(b.o1, r.o1),
+      x0: Math.min(b.x0, r.x0), x1: Math.max(b.x1, r.x1),
+    }), { a0: Infinity, a1: -Infinity, o0: Infinity, o1: -Infinity, x0: Infinity, x1: -Infinity });
+    out.push({ name, drawn: name, test, rects, claim: { frame: 'bank', bank, ...box }, group: 'head' });
+  };
+
+  for (const bank of ['L', 'R']) {
+    // 1. the deck rails: the machined clamping band, standing on the compressed gasket
+    for (const side of [1, -1]) {
+      const c = { a0: FACE, a1: RAIL, o0: side > 0 ? HH.gasketId : -HH.gasketOd, o1: side > 0 ? HH.gasketOd : -HH.gasketId, x0: DECK_X0, x1: DECK_X1 };
+      push(`rail-${bank}-${side > 0 ? 'out' : 'in'}`, (q) => POK(F[bank].of(q), c), bank, [c]);
+    }
+    // 2. the fore/aft bulkheads (crowned at the face the shaft boots stand on) and the
+    //    two bored centre webs (machined down to the gallery floor they carry)
+    for (const [tag, x0, x1, o0, o1, top] of [
+      ['fore', DECK_X1 - HH.bulkheadInset, EDGE, -HH.webOut1, HH.webOut1, crown],
+      ['aft', -EDGE, -DECK_X1 + HH.bulkheadInset, -HH.webOut1, HH.webOut1, crown],
+      ['mid1', SPEC.manifold.exMergeX - PORT_SETBACK, SPEC.manifold.exMergeX + PORT_SETBACK, HH.webOut0, HH.webOut1, webFloor],
+      ['mid2', -SPEC.manifold.exMergeX - PORT_SETBACK, -SPEC.manifold.exMergeX + PORT_SETBACK, HH.webOut0, HH.webOut1, webFloor],
+    ]) {
+      const c = { a0: FACE, a1: top, o0, o1, x0, x1 };
+      push(`chimney-${bank}-${tag}`, (q) => POK(F[bank].of(q), c), bank, [c]);
+    }
+    // 3. the deck stays springRib extrudes: a staircase that steps inboard at
+    //    SPEC.head.springPocket.alongA to keep the spring pocket open
+    const PKa = HH.springPocket.alongA;
+    const faceOut = HH.gasketId + HH.springPocket.step;
+    for (const st of B.stations) {
+      for (const side of [1, -1]) {
+        const near = side * HH.gasketId, far = side * HH.gasketOd, face = side * faceOut;
+        const cs = [
+          { a0: FACE, a1: PKa, o0: Math.min(near, face), o1: Math.max(near, face), x0: st - 1.7, x1: st + 1.7 },
+          { a0: PKa, a1: STAY_TOP, o0: Math.min(face, far), o1: Math.max(face, far), x0: st - 1.7, x1: st + 1.7 },
+        ];
+        push(`stay-${bank}-${side > 0 ? 'out' : 'in'}-${st}`,
+          (q) => { const p = F[bank].of(q); return cs.some((c) => POK(p, c)); }, bank, cs);
+      }
+    }
+    // 4. the pushrod gallery: the hubs the 16 guide bores are machined in, plus the two
+    //    spine bars that tie them into one casting standing on the bores' tangent planes
+    const own = P.rods.filter((r) => r.bank === bank);
+    const axisOut = own[0].out;
+    const bandA0 = Math.min(...own.map((r) => r.bandFrom - r.bandLen / 2));
+    const bandA1 = Math.max(...own.map((r) => r.bandFrom + r.bandLen / 2));
+    const hubs = own.map((r) => ({ a0: bandA0, a1: bandA1, o0: axisOut - bossR, o1: axisOut + bossR, x0: r.x - bossR, x1: r.x + bossR }));
+    const bars = [[axisOut - bossR, axisOut - P.boreRadius], [axisOut + P.boreRadius, axisOut + bossR]]
+      .map(([i0, i1]) => ({ a0: bandA0, a1: bandA1, o0: Math.min(i0, i1), o1: Math.max(i0, i1), x0: hubs[0].x0, x1: hubs.at(-1).x1 }));
+    const gallery = [...hubs, ...bars];
+    push(`pushrod-gallery-${bank}`, (q) => {
+      const p = F[bank].of(q);
+      return gallery.some((c) => POK(p, c)) && outsideBores(p, own, P.boreRadius);
+    }, bank, gallery);
+    // 5. the ten shaft boots, one journal pair each, as the L shaftBoot() extrudes it:
+    //    a leg straddling the exhaust line under the column plane, and the full-width
+    //    column above it (tmp/v8-8ob-boot.out read the drawn profile's leg at
+    //    out 5.8268..7.3868 = exhaust pivotOut +/- room, the column at 1.6940..7.3868)
+    const shafts = L.shafts.filter((s) => s.bank === bank);
+    const notch = L.sides.exhaust.along + room;
+    C.banks[bank].bootBands.forEach((band) => {
+      const cs = [
+        { a0: band.along0, a1: notch, o0: L.sides.exhaust.pivotOut - room, o1: L.sides.exhaust.pivotOut + room, x0: band.x0, x1: band.x1 },
+        { a0: notch, a1: band.along1, o0: band.out0, o1: band.out1, x0: band.x0, x1: band.x1 },
+      ];
+      // line boring: the two shaft tunnels are cut through every boot they run
+      // through, so the carve is the line itself - a tunnel about (along, pivotOut)
+      // spanning the shaft's published x band. ohvRockerLayout() publishes a shaft as
+      // (x0..x1 along x, along, pivotOut) and has no `out` field.
+      const tunnels = shafts.filter((sh) => sh.x0 < band.x1 && sh.x1 > band.x0);
+      push(band.name, (q) => {
+        const p = F[bank].of(q);
+        return cs.some((c) => POK(p, c))
+          && tunnels.every((sh) => Math.hypot(p.a - sh.along, p.o - sh.pivotOut) >= L.shaftBoreR + EPS);
+      }, bank, cs);
+    });
+  }
+  return out;
+}
+
 /* ------------------------------------------- drawn solids a drill must miss -- */
 
 function drawnSolids(id) {
@@ -550,42 +672,47 @@ function drawnSolids(id) {
       p[0] >= a - EPS && p[0] <= b + EPS && r2(p[1], p[2] + C) >= OB.shellIdR + FILM
       && r2(p[1], p[2] + C) <= OB.boreR - FILM));
   }
-  for (const bank of ['L', 'R']) {
-    for (const valve of VALVES) {
-      const [A, O] = camAxisBank(bank, valve);
-      const f = F[bank];
-      for (const bx of CAM.bearings) {
-        // the shells are the two halves of the split line bore, named as heads.js names them
-        for (const [tag, psi0, psi1] of [['cap', -90, 90], ['cradle', 90, 270]]) {
-          push(`shell-${bank}-${valve}-${bx}-${tag}`, (p) => {
-            const q = f.of(p);
-            const aRel = q.a - A;
-            const oRel = q.o - O;
-            return Math.hypot(aRel, oRel) >= ST.shellIdR + FILM && Math.hypot(aRel, oRel) <= ST.boreR - FILM
-              && Math.abs(q.x - bx) <= COL_W - FILM && psiIn(psiOf(aRel, oRel), psi0 + FILM, psi1 - FILM);
-          });
-        }
-        for (const crown of [true, false]) {
-          const a0 = crown ? ST.tabInset : -(ST.tabInset + ST.tabH);
-          const a1 = crown ? ST.tabInset + ST.tabH : -ST.tabInset;
-          for (const side of [1, -1]) {
-            const [o0, o1] = span(O + side * ST.boreR, O + side * ST.tabR);
-            push(`tab-${bank}-${valve}-${bx}-${crown ? 'cap' : 'cradle'}-${side > 0 ? 'o' : 'i'}`, (p) => {
+  // Slice 8O-b (issue #75): the cam-carrier shells and their bolt tabs belong to the
+  // variant that casts them. In the OHV build these regions are open air above a head
+  // that carries no cam carrier at all, so naming them here invented 232 solid members
+  // for a casting this variant does not draw (tmp/v8-8ob-filter.out).
+  if (id !== 'ohv')
+    for (const bank of ['L', 'R']) {
+      for (const valve of VALVES) {
+        const [A, O] = camAxisBank(bank, valve);
+        const f = F[bank];
+        for (const bx of CAM.bearings) {
+          // the shells are the two halves of the split line bore, named as heads.js names them
+          for (const [tag, psi0, psi1] of [['cap', -90, 90], ['cradle', 90, 270]]) {
+            push(`shell-${bank}-${valve}-${bx}-${tag}`, (p) => {
               const q = f.of(p);
-              return q.a >= A + a0 - EPS && q.a <= A + a1 + EPS && q.o >= o0 + FILM && q.o <= o1 - FILM
-                && Math.abs(q.x - bx) <= ST.tabHalf - FILM;
+              const aRel = q.a - A;
+              const oRel = q.o - O;
+              return Math.hypot(aRel, oRel) >= ST.shellIdR + FILM && Math.hypot(aRel, oRel) <= ST.boreR - FILM
+                && Math.abs(q.x - bx) <= COL_W - FILM && psiIn(psiOf(aRel, oRel), psi0 + FILM, psi1 - FILM);
             });
-            push(`bolt-hole-${bank}-${valve}-${bx}-${crown ? 'cap' : 'cradle'}-${side > 0 ? 'o' : 'i'}`,
-              (p) => {
+          }
+          for (const crown of [true, false]) {
+            const a0 = crown ? ST.tabInset : -(ST.tabInset + ST.tabH);
+            const a1 = crown ? ST.tabInset + ST.tabH : -ST.tabInset;
+            for (const side of [1, -1]) {
+              const [o0, o1] = span(O + side * ST.boreR, O + side * ST.tabR);
+              push(`tab-${bank}-${valve}-${bx}-${crown ? 'cap' : 'cradle'}-${side > 0 ? 'o' : 'i'}`, (p) => {
                 const q = f.of(p);
-                return r2(q.a - (A + (a0 + a1) / 2), q.o - (O + side * ST.boltOutRel)) <= ST.boltHoleR - FILM
+                return q.a >= A + a0 - EPS && q.a <= A + a1 + EPS && q.o >= o0 + FILM && q.o <= o1 - FILM
                   && Math.abs(q.x - bx) <= ST.tabHalf - FILM;
               });
+              push(`bolt-hole-${bank}-${valve}-${bx}-${crown ? 'cap' : 'cradle'}-${side > 0 ? 'o' : 'i'}`,
+                (p) => {
+                  const q = f.of(p);
+                  return r2(q.a - (A + (a0 + a1) / 2), q.o - (O + side * ST.boltOutRel)) <= ST.boltHoleR - FILM
+                    && Math.abs(q.x - bx) <= ST.tabHalf - FILM;
+                });
+            }
           }
         }
       }
     }
-  }
   return out;
 }
 
@@ -609,17 +736,21 @@ function voids(id) {
       return Math.hypot(q.x - s, q.o) < LINER_IN - EPS && q.a >= B.boreStartA - EPS && q.a <= CAM_A + EPS;
     });
   }
-  for (const bank of ['L', 'R']) {
-    for (const valve of VALVES) {
-      const [A, O] = camAxisBank(bank, valve);
-      for (const bx of CAM.bearings) {
-        push(`cam-bore-${bank}-${valve}-${bx}`, (p) => {
-          const q = F[bank].of(p);
-          return Math.hypot(q.a - A, q.o - O) < ST.boreR - EPS && Math.abs(q.x - bx) <= COL_W + EPS;
-        });
+  // 8O-b: the same clause in the void map - an OHV head has no cam bore, and a map
+  // that names one hides the air a route probe would otherwise see (tmp/v8-8ob-top.out
+  // read `void:cam-bore-L-exhaust-22` at out 9.0 in the ohv oracle, 1 cm off iron).
+  if (id !== 'ohv')
+    for (const bank of ['L', 'R']) {
+      for (const valve of VALVES) {
+        const [A, O] = camAxisBank(bank, valve);
+        for (const bx of CAM.bearings) {
+          push(`cam-bore-${bank}-${valve}-${bx}`, (p) => {
+            const q = F[bank].of(p);
+            return Math.hypot(q.a - A, q.o - O) < ST.boreR - EPS && Math.abs(q.x - bx) <= COL_W + EPS;
+          });
+        }
       }
     }
-  }
   return out;
 }
 
@@ -633,45 +764,49 @@ function oilSpaces(id) {
     push(`film-main-x${c}`, (p) => r2(p[1], p[2]) >= CR.mainRadius - EPS && r2(p[1], p[2]) <= SHELL_IN + EPS
       && Math.abs(p[0] - c) <= SHELL_HALF + EPS);
   }
-  for (const bank of ['L', 'R']) {
-    for (const valve of VALVES) {
-      const [A, O] = camAxisBank(bank, valve);
-      const side = Math.sign(O);
-      // the enclosed channel under the bolt-on cam cover: its floor is the machined
-      // cap plane, its ceiling the cover plate, its sides the cover walls
-      push(`oil-trough-cam-${bank}-${valve}`, (p) => {
-        const q = F[bank].of(p);
-        return q.a >= CAP_TOP - EPS && q.a <= COVER_CEIL + EPS && Math.abs(q.x) <= COVER_X + EPS
-          && q.o >= O - COVER_IN + EPS && q.o <= O + COVER_IN + EPS;
-      });
-      for (const bx of CAM.bearings) {
-        push(`film-cam-${bank}-${valve}-${bx}`, (p) => {
+  // 8O-b: the DOHC cam carriers' oil spaces (trough, film, corner, sump) hang off
+  // bearing columns this variant does not cast; in the OHV map they named 84 spaces the
+  // head does not offer (tmp/v8-8ob-filter.out).
+  if (id !== 'ohv')
+    for (const bank of ['L', 'R']) {
+      for (const valve of VALVES) {
+        const [A, O] = camAxisBank(bank, valve);
+        const side = Math.sign(O);
+        // the enclosed channel under the bolt-on cam cover: its floor is the machined
+        // cap plane, its ceiling the cover plate, its sides the cover walls
+        push(`oil-trough-cam-${bank}-${valve}`, (p) => {
           const q = F[bank].of(p);
-          const rr = Math.hypot(q.a - A, q.o - O);
-          return rr >= ST.journalR - EPS && rr <= ST.shellIdR + EPS && Math.abs(q.x - bx) <= COL_W + EPS;
+          return q.a >= CAP_TOP - EPS && q.a <= COVER_CEIL + EPS && Math.abs(q.x) <= COVER_X + EPS
+            && q.o >= O - COVER_IN + EPS && q.o <= O + COVER_IN + EPS;
         });
-        // the internal corner between a housing top plane and the round column
-        push(`oil-corner-cam-${bank}-${valve}-${bx}`, (p) => {
-          const q = F[bank].of(p);
-          const oRel = (q.o - O) * side;
-          const top = A - Math.sqrt(Math.max(0, ST.castOdR ** 2 - oRel ** 2));
-          return q.a >= HOUSING_TOP - EPS && q.a <= top + EPS && Math.abs(oRel) <= ST.castOdR + EPS
-            && q.x >= bx - HOUSING_W - EPS && q.x <= bx + HOUSING_W + EPS;
-        });
-        // the sump around a bearing column: bounded inboard by the column OD, outboard
-        // by the housing riser leg's inner face, below by the tie rib top plane and
-        // above by CAP_TOP where the cover seats. This is where oil stands around a
-        // shell's own oil way, and it drains up into the cover trough.
-        push(`oil-sump-cam-${bank}-${valve}-${bx}`, (p) => {
-          const q = F[bank].of(p);
-          const oRel = (q.o - O) * side;
-          return q.a >= HOUSING_TOP - EPS && q.a <= CAP_TOP + EPS
-            && Math.abs(oRel) >= ST.castOdR - EPS && Math.abs(oRel) <= ST.housingInRel + EPS
-            && Math.abs(q.x - bx) <= HOUSING_W + EPS;
-        });
+        for (const bx of CAM.bearings) {
+          push(`film-cam-${bank}-${valve}-${bx}`, (p) => {
+            const q = F[bank].of(p);
+            const rr = Math.hypot(q.a - A, q.o - O);
+            return rr >= ST.journalR - EPS && rr <= ST.shellIdR + EPS && Math.abs(q.x - bx) <= COL_W + EPS;
+          });
+          // the internal corner between a housing top plane and the round column
+          push(`oil-corner-cam-${bank}-${valve}-${bx}`, (p) => {
+            const q = F[bank].of(p);
+            const oRel = (q.o - O) * side;
+            const top = A - Math.sqrt(Math.max(0, ST.castOdR ** 2 - oRel ** 2));
+            return q.a >= HOUSING_TOP - EPS && q.a <= top + EPS && Math.abs(oRel) <= ST.castOdR + EPS
+              && q.x >= bx - HOUSING_W - EPS && q.x <= bx + HOUSING_W + EPS;
+          });
+          // the sump around a bearing column: bounded inboard by the column OD, outboard
+          // by the housing riser leg's inner face, below by the tie rib top plane and
+          // above by CAP_TOP where the cover seats. This is where oil stands around a
+          // shell's own oil way, and it drains up into the cover trough.
+          push(`oil-sump-cam-${bank}-${valve}-${bx}`, (p) => {
+            const q = F[bank].of(p);
+            const oRel = (q.o - O) * side;
+            return q.a >= HOUSING_TOP - EPS && q.a <= CAP_TOP + EPS
+              && Math.abs(oRel) >= ST.castOdR - EPS && Math.abs(oRel) <= ST.housingInRel + EPS
+              && Math.abs(q.x - bx) <= HOUSING_W + EPS;
+          });
+        }
       }
     }
-  }
   if (id === 'ohv') {
     OB.stations.forEach((sx, i) => push(`film-ohv-cam-${i + 1}`, (p) => {
       const C = OHV.belowCrankCm;
@@ -763,13 +898,13 @@ function cranktrainParts(id) {
 
 /* ----------------------------------------------------------------- oracle --- */
 
-export function oilOracle(id = SPEC.build.variant) {
-  if (id !== 'dohc' && id !== 'ohv') throw new Error(`oilOracle: no variant ${id}`);
-  const iron = [...blockParts(id), ...headParts()];
-  const solids = drawnSolids(id);
-  const holes = voids(id);
-  const spaces = oilSpaces(id);
-  const crank = cranktrainParts(id);
+export function oilOracle(variant = SPEC.build.variant) {
+  if (variant !== 'dohc' && variant !== 'ohv') throw new Error(`oilOracle: no variant ${variant}`);
+  const iron = [...blockParts(variant), ...(variant === 'ohv' ? ohvHeadParts() : headParts())];
+  const solids = drawnSolids(variant);
+  const holes = voids(variant);
+  const spaces = oilSpaces(variant);
+  const crank = cranktrainParts(variant);
 
   const inAny = (list, p) => {
     for (const e of list) if (e.test(p)) return e;
@@ -802,8 +937,8 @@ export function oilOracle(id = SPEC.build.variant) {
   /* drawn warrant: the map above must be the casting the tree draws. */
   const warrant = () => {
     const problems = [];
-    const block = posedTree(createBlock(treeMats(), id)); // createBlock returns the Group itself
-    const heads = posedTree(createHeads(treeMats(), SPEC.build.variant).group);
+    const block = posedTree(createBlock(treeMats(), variant)); // createBlock returns the Group itself
+    const heads = posedTree(createHeads(treeMats(), variant).group);
     // name -> meshes. A name may legitimately stand for several solids: the OHV
     // block casts one boot leg per side, each cam cover casts its own walls.
     const drawn = new Map();
@@ -823,7 +958,12 @@ export function oilOracle(id = SPEC.build.variant) {
       for (const n of String(e.drawn ?? e.name).split('/')) known.add(n);
     }
     const NOT_CAST_IRON = /^(main-bolt|cam-retainer|pan-plug|pan-lug|oil-pan|gasket|head-bolt|cam-cap-bolt|wall-|plate$|seat-|guide-|springfloor-|springtube-|bucketbore-|cam-cover|cover-|valve|spring|retainer|liftertunnel|lifter)/;
-    const MULTI_OK = /^(main-neck-x|wall-|plate$|shell-|tab-|bolt-hole-)/;
+    // 8O-b (issue #75): the OHV head's bolt-on rocker covers are named
+    // rocker-cover-<bank>-<part>, so an anchored `cover-` alternative never matched
+    // them - the exemption was listed and never applied, and the warrant named all
+    // 14 of them once the oracle started auditing its own variant's head tree.
+    const SHEET_COVER = /[a-z]-cover-/;
+    const MULTI_OK = /^(main-neck-x|wall-|plate$|shell-|tab-|bolt-hole-|shaft-boss|pushrod-gallery)/; // 8O-b: a shaft boot and a guide gallery are each ONE drawn solid decomposed into the rectangles and hubs they are cast from
     for (const [name, meshes] of drawn) {
       const fam = name.replace(/[-+][0-9.+-]+$/, '');
       // Slice 8G (issue #49): this clause used to also skip every name containing a
@@ -831,7 +971,7 @@ export function oilOracle(id = SPEC.build.variant) {
       // what it is called - measured at 3742215 with the exemption out, both variants
       // are clean, so it was hiding nothing today and could not be trusted to keep
       // hiding nothing tomorrow.
-      if (!known.has(name) && !known.has(fam) && !NOT_CAST_IRON.test(name)) {
+      if (!known.has(name) && !known.has(fam) && !NOT_CAST_IRON.test(name) && !SHEET_COVER.test(name)) {
         problems.push(`the map does not know drawn part ${name}`);
       }
       const claimed = iron.filter((e) => (e.drawn ?? e.name) === name).length
@@ -898,7 +1038,7 @@ export function oilOracle(id = SPEC.build.variant) {
   };
 
   return {
-    variant: id,
+    variant: variant,
     wall: oilWall(),
     published: { OD, ID, SHELL_IN, SHELL_OUT, SHELL_TOP, LINER_IN, LINER_OD, CAM_A, CAP_TOP, HOUSING_TOP, HOUSING_RIB0, FACE, RAIL, STAY_TOP, PORT_TOP, EDGE, DECK_X0, DECK_X1, ST, OHV, OB },
     iron, solids, holes, spaces, crank, groups: (bank, valve) => camGroups(bank, valve),
