@@ -1367,15 +1367,17 @@ test('oil 8O-b: the OHV oracle states the head planes this variant actually cast
     }
   }
   // 2. the OHV head casts no cam carrier: no housing, cradle, cap or the shell/tab family
-  //    bolted to them may exist in this variant's map, as iron or as a named space. The
-  //    block's own main shells (main-shell-x*) are a different family and stay.
+  //    bolted to them may exist in this variant's map - not as iron, not as a solid, not
+  //    as a named void and not as a named oil space. A bore the casting does not have is
+  //    as wrong as iron it does not have: a route probe trusts a void to drill through.
+  //    The block's own main shells (main-shell-x*) are a different family and stay.
   const camCarrierMember = (x) => {
     const n = String(x.drawn ?? x.name);
     return /^(housing|cradle|cap)-[LR]-(intake|exhaust)-/.test(n)
       || /^(shell|tab|bolt-hole)-[LR]-(intake|exhaust)-/.test(n)
       || /^(cam-bore|oil-sump-cam|oil-corner-cam|oil-film-cam|film-cam|oil-trough-cam)-[LR]-/.test(n);
   };
-  const invented = [...oracle.iron, ...oracle.solids, ...oracle.spaces].filter(camCarrierMember).map((x) => String(x.drawn ?? x.name));
+  const invented = [...oracle.iron, ...oracle.solids, ...oracle.holes, ...oracle.spaces].filter(camCarrierMember).map((x) => String(x.drawn ?? x.name));
   if (invented.length) bad.push(`the ohv map names ${invented.length} DOHC cam-carrier members this variant does not draw, first: ${invented.slice(0, 6).join(', ')}`);
   // 3. the drawn bulkheads are measured against the published inset, not against a typed
   //    number that happens to equal it today: SPEC.head.bulkheadInset is 2.0000, so a
