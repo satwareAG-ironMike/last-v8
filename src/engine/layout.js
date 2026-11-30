@@ -10,11 +10,11 @@
 // SPEC already publishes. A renderer, the HTML shell or the README may not
 // type any of these facts beside it.
 // ---------------------------------------------------------------------------
-import { SPEC, DEG, valveSide, panFlangeHalfWidth, endDiscFaceX } from './spec.js';
+import { SPEC, DEG, valveSide, panFlangeHalfWidth, endDiscFaceX, bankUp, bankOut } from './spec.js';
 import {
   boreR as lineBoreR, boltCircumR, castOdR, noseR, housingInRel, housingOutRel,
 } from './bearings.js';
-import { camLiftCm, lobeProfileRadius } from './timing.js';
+import { camLiftCm, lobeProfileRadius, valveSeatPoint, valveAxisDir } from './timing.js';
 import { chainPitch } from './drive.js';
 
 /** the variant entry a switch value selects - unpublished names are refused by name */
@@ -604,8 +604,137 @@ export function ohvRockerLayout(id = 'ohv') {
       const at = [...xs.slice(1).map((x, i) => (x + xs[i]) / 2), xs[0] - (xs[1] - xs[0]) / 2, xs.at(-1) + (xs.at(-1) - xs.at(-2)) / 2];
       at.sort((a, b) => a - b).forEach((x, index) => supports.push({ bank, valve, index, x }));
     }
-    const pivotOut = (R * G.banks.L.axisOut + tipOut) / (R + 1);
-    sides[valve] = { valve, along, pivotOut, tipOut, lifterOut: G.banks.L.axisOut, rockers, supports };
+    // Slice 8M-e (issue #16, the option B decision posted on issue #77): the line this row
+    // publishes is the one whose in-plane perpendicular arms to the valve axis and to the
+    // lifter bore axis ARE SPEC.variants.ohv.rockerRatio. The line published here before -
+    // pivotOut = (R * lifterOut + tipOut) / (R + 1), intake out 2.5724 / exhaust 6.5917 -
+    // reads the ratio off out coordinates and is exact only in the "out" projection: measured
+    // against the axes the lever presses, tmp/8me-pivot.mjs -> tmp/v8-8me-pivot.out found it
+    // carrying 7.8391 / 5.0643 = 1.5479 (intake) and 1.5304 / 1.0451 = 1.4644 (exhaust).
+    // Solving armValve = R * armPushrod for the pivot gives the closed form below, and both
+    // rows then read 1.500000 (intake arms 7.7441 / 5.1627, exhaust 1.5450 / 1.0300).
+    // test/support/ohv-lever.mjs re-derives the same form from SPEC.head alone so the laws
+    // never measure against the number they are gating.
+    const leverOf = (bank) => {
+      const C = SPEC.cylinders.find((c) => c.bank === bank);
+      const seat = valveSeatPoint(C, valve);
+      const dir = valveAxisDir(C, valve);
+      const up = bankUp(bank), ou = bankOut(bank);
+      const dirAlong = dir[0] * up[0] + dir[1] * up[1] + dir[2] * up[2];
+      const dirOut = dir[0] * ou[0] + dir[1] * ou[1] + dir[2] * ou[2];
+      const c = (seat.along - along) * dirOut - seat.out * dirAlong;
+      const pivot = (R * G.banks[bank].axisOut - c) / (dirAlong + R);
+      return {
+        pivot,
+        armValve: Math.abs((along - seat.along) * dirOut - (pivot - seat.out) * dirAlong),
+        armPushrod: Math.abs(G.banks[bank].axisOut - pivot),
+        seat, dir, dirAlong, dirOut,
+        tipAlong: seat.along + H.stemToTip * dirAlong,
+        tipOut: seat.out + H.stemToTip * dirOut,
+      };
+    };
+    const leverL = leverOf('L'), leverR = leverOf('R');
+    if (Math.abs(leverL.pivot - leverR.pivot) > 1e-9)
+      throw new Error(`ohvRockerLayout(): the ${valve} row's lever solves to out ${leverL.pivot.toFixed(4)} on bank L and ${leverR.pivot.toFixed(4)} on bank R while this row publishes one shaft line for both banks: the head cannot bore one pair of tunnels for two different lines`);
+    // Slice 8M-e (issue #16): the route of one lever's valve arm, in the plane the plug
+    // stands in. The hub is on the shaft line, the tip is on the cylinder axis at out
+    // tipOut; the plug axis of that same cylinder is the line x = stationX, out = 0 - so an
+    // arm drawn straight between them crosses it (intake 0.3310 cm left bank / 0.9761 cm
+    // right bank, tmp/8me-elbow.mjs). The arm is a round bar of iron.armHalfWidth, so its
+    // centreline has to keep SPEC.plug.hex.r + armHalfWidth + iron.plugAir off that axis -
+    // hex.r because the hex corner is the plug's widest silhouette - and where the straight
+    // line would cut the plug the route walks the shorter tangent arc around that keep
+    // circle: tangents from both ends, then the arc between them. The shorter arc is the
+    // side that also clears the shaft bearing boots; the longer one comes 0.7912 cm against
+    // a boot (same run). `along` walks from the shaft plane down to this valve's tip while
+    // the route turns, which is the way the arm actually leans off the shaft.
+    // The circle is published (SPEC.variants.ohv.rocker.plugKeep), not derived from plugAir
+    // alone: a lever turning about its own shaft line moves the arc relative to the plug axis,
+    // and at hex.r + armHalfWidth + plugAir = 2.6000 cm the rest arm keeps 1.2731 cm of
+    // surface air while its own swing carries it to 0.8883 cm against a plug hex
+    // (tmp/8me-keep.mjs -> tmp/v8-8me-keep.out). plugKeep is the circle whose swept arm still
+    // clears the published air; a smaller one is refused here rather than discovered by a law.
+    const keepR = iron.plugKeep;
+    if (keepR < SPEC.plug.hex.r + iron.armHalfWidth + iron.plugAir)
+      throw new Error(`ohvRockerLayout(): SPEC.variants.ohv.rocker.plugKeep ${keepR} is less than SPEC.plug.hex.r + armHalfWidth + plugAir = ${(SPEC.plug.hex.r + iron.armHalfWidth + iron.plugAir).toFixed(4)}: an arm of that bar radius walking that circle is already inside the air this variant publishes`);
+    const routeOf = (bank, rk, lv) => {
+      const S = { u: rk.x - rk.stationX, v: lv.pivot };
+      const T = { u: 0, v: lv.tipOut };
+      const abx = T.u - S.u, aby = T.v - S.v;
+      const t = Math.max(0, Math.min(1, -(S.u * abx + S.v * aby) / (abx * abx + aby * aby)));
+      const cross = Math.hypot(S.u + abx * t, S.v + aby * t);
+      const lin = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+      let pts, arcDeg = 0;
+      if (cross >= keepR) {
+        pts = lin([S.u, S.v], [T.u, T.v], 32);
+      } else {
+        const dS = Math.hypot(S.u, S.v), dT = Math.hypot(T.u, T.v);
+        const aS = Math.atan2(S.v, S.u), aT = Math.atan2(T.v, T.u);
+        // The tangent half-angle at an end point that already stands inside the keep circle
+        // (the hub does: it is 2.5235 cm off its own plug axis against a 2.6000 cm keep
+        // circle) is 0, so its tangent point is the keep circle in the hub's own direction -
+        // the arm steps outboard from the shaft before it turns. That is the honest route,
+        // not a shortcut through the plug.
+        const alS = Math.acos(Math.min(1, keepR / dS));
+        const alT = Math.acos(Math.min(1, keepR / dT));
+        let best = null;
+        for (const sgn of [1, -1]) {
+          const th1 = aS - sgn * alS, th2 = aT + sgn * alT;
+          let da = th2 - th1;
+          while (da > Math.PI) da -= 2 * Math.PI;
+          while (da < -Math.PI) da += 2 * Math.PI;
+          if (!best || Math.abs(da) < Math.abs(best.da))
+            best = { da, th1, p1: [keepR * Math.cos(th1), keepR * Math.sin(th1)] };
+        }
+        const n = Math.max(2, Math.round((Math.abs(best.da) / (2 * Math.PI)) * 96));
+        const arc = Array.from({ length: n + 1 }, (_, i) => {
+          const th = best.th1 + (best.da * i) / n;
+          return [keepR * Math.cos(th), keepR * Math.sin(th)];
+        });
+        pts = [...lin([S.u, S.v], best.p1, 16).slice(0, -1), ...arc, ...lin(arc.at(-1), [T.u, T.v], 16)];
+        arcDeg = Math.abs(best.da) / DEG;
+      }
+      // Put the (u, v) route back on the lever: `x` off the plug axis, `out`, and `along`
+      // walking from this row's shaft plane down to this valve's tip.
+      const at = pts.map((p, i) => ({
+        x: rk.stationX + p[0],
+        out: p[1],
+        along: along + (lv.tipAlong - along) * (i / (pts.length - 1)),
+      }));
+      // Slice 8M-e (issue #16): the arm's round bar starts where it can stand without crossing
+      // the bore its hub is machined in. An arm whose centreline starts on the shaft line
+      // carries bar iron to shaftBoreR - armHalfWidth = 0.2300 cm inside the 0.4800 cm bore
+      // the journal turns in (tmp/8me-diag.mjs), and that iron is where the shaft has to
+      // turn. So the drawn arm is trimmed to the first point at armRootR = shaftBoreR +
+      // armHalfWidth = 1.0300 cm about the shaft line, and `arm` is the published path from
+      // there on: the bar's iron then stands at armRootR - armHalfWidth = shaftBoreR at the
+      // deepest and never inside it. A radial stub from the hub face closes the gap the
+      // trimmed start would leave (src/render/valvetrain.js).
+      const rootR = iron.shaftR + iron.shaftClear + iron.armHalfWidth;
+      const rho = (p) => Math.hypot(p.along - along, p.out - lv.pivot);
+      let cut = 1;
+      while (cut < at.length && rho(at[cut]) < rootR) cut += 1;
+      if (cut >= at.length)
+        throw new Error(`ohvRockerLayout(): the ${bank} ${valve} arm route stays inside armRootR ${rootR} cm about its shaft line, so this lever has no arm to draw - its tip stands ${rho(at.at(-1)).toFixed(4)} cm off the line`);
+      const c0 = at[cut - 1], c1 = at[cut];
+      const a0 = c0.along - along, o0 = c0.out - lv.pivot;
+      const da = c1.along - c0.along, dv = c1.out - c0.out;
+      const qa = da * da + dv * dv;
+      const qb = 2 * (a0 * da + o0 * dv);
+      const qc = a0 * a0 + o0 * o0 - rootR * rootR;
+      const step = qa < 1e-12 ? 0 : (-qb + Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
+      const root = { x: c0.x + (c1.x - c0.x) * step, along: a0 + da * step + along, out: o0 + dv * step + lv.pivot };
+      return {
+        pts: at, arm: [root, ...at.slice(cut)], root, rootR,
+        kind: cross >= keepR ? 'straight' : 'walked', arcDeg, cross, keepR,
+      };
+    };
+    for (const rk of rockers) rk.route = routeOf(rk.bank, rk, leverOf(rk.bank));
+    sides[valve] = {
+      valve, along, pivotOut: leverL.pivot, tipOut,
+      armValve: leverL.armValve, armPushrod: leverL.armPushrod,
+      lifterOut: G.banks.L.axisOut, rockers, supports,
+    };
   }
   const shafts = [];
   for (const valve of ['intake', 'exhaust']) {
@@ -634,10 +763,45 @@ export function ohvRockerLayout(id = 'ohv') {
     armHalfWidth: iron.armHalfWidth,
     supportHalfWidth: iron.supportHalfWidth,
     castWall: iron.castWall,
+    // the radius a lever's arm bar is trimmed to: the bore it rides plus the bar itself
+    armRootR: iron.shaftR + iron.shaftClear + iron.armHalfWidth,
+    plugKeep: iron.plugKeep,
     plane, // the slice 8J interface plane the exhaust shaft stands on
     // the highest any of this variant's casting may stand without eating the room a
     // shaft bore and its wall need (issue #46: the DOHC port plane does not clear it)
     castingTopA: Math.min(...Object.values(sides).map((r) => r.along)) - (iron.shaftR + iron.shaftClear + iron.castWall),
+    // Slice 8M-e (issue #16): the face this head actually machines its rocker guide hubs
+    // and rocker-shaft boots to. castingTopA is a ceiling, not a face: it is the highest the
+    // iron may stand and still leave a shaft bore and its wall room, and the bores are
+    // machined into it from below.
+    //
+    // The face itself is driven by the rocker arms that pass over this band. A follower arm
+    // is a round bar of iron.armHalfWidth whose centreline ends at the pad plane - the top
+    // of the pushrod it presses - so the bar's iron reaches iron.armHalfWidth below that
+    // plane, and the guide rail it passes over has to keep iron.castWall under that iron:
+    // the crown is the tightest pad plane less the bar radius less the cast wall.
+    // Measured, not remembered - tmp/nc-8me.py control c1 restores exactly the face this
+    // comment supersedes (the pad plane less only the cast wall, 31.3013) and the clearance
+    // law then reports the left-bank cyl7 exhaust follower arm centreline 0.3363 cm off the
+    // drawn pushrod-gallery rail, i.e. 0.2137 cm of bar iron INSIDE that rail, since the bar
+    // reaches iron.armHalfWidth 0.5500 below its own centreline end (tmp/v8-8me-nc-c1.out,
+    // output-sha256 c1ea146d4954e6bd496236032785825703b05d85e8677b987ca6e03d6538e448).
+    // Control c1b restores the face before that - castingTopA used as a face rather than a
+    // ceiling - and the same centreline reads 0.2673 cm (tmp/v8-8me-nc-c1b.out,
+    // output-sha256 62547e22d3ba2a38946b52a01d7d3a7d691ecd6643d84ea453a6371d996e67e1). The
+    // floor both violate is armHalfWidth + castWall = 0.8500 cm, which is exactly what the
+    // face below subtracts. tmp/8me-pad.mjs -> tmp/v8-8me-pad.out (output-sha256
+    // 1285b252a3469a990ae913dc2260bec3760f11c2732d25439f44fa51f80b9f90) read the same
+    // conflict the other way round - pad point to a crown at castingTopA: 0.2596 cm (left
+    // bank) / 0.2851 cm (right bank) of air. The exhaust row (along 32.1513) is the binding
+    // one; the intake pad stands at 33.6013.
+    //
+    // Superseded twice here, in order: one face at castingTopA, then one face at the pad
+    // plane less only the cast wall (31.3013). Neither leaves the arm bar its radius.
+    machinedTopA: Math.min(
+      Math.min(...Object.values(sides).map((r) => r.along)) - (iron.shaftR + iron.shaftClear + iron.castWall),
+      Math.min(...Object.values(sides).map((r) => r.along)) - iron.pad - iron.armHalfWidth - iron.castWall,
+    ),
     sides,
     // slice 8M-d (issue #69): one turned shaft per line per bank, the solid that turns in
     // the ten boots slice 8M-c bored. Derived from the supports the head casts a land at.
@@ -769,7 +933,15 @@ export function ohvPushrods(
   // SPEC.manifold.exNeckR (issue #64's hollow neck), so the crown the gallery has to
   // clear is topA + exNeckR (issue #68).
   const bandA0 = E.topA + SPEC.manifold.exNeckR + P.bandClr; // under the gallery
-  const bandA1 = R.castingTopA; // the top the shaft bores are machined to
+  // Slice 8M-e (issue #16): the crown these guide hubs are machined to is the face
+  // ohvRockerLayout().machinedTopA publishes - the lower of the shaft-bore ceiling and the
+  // exhaust pad plane less SPEC.variants.ohv.rocker.castWall. tmp/8me-pad.mjs ->
+  // tmp/v8-8me-pad.out (output-sha256
+  // 1285b252a3469a990ae913dc2260bec3760f11c2732d25439f44fa51f80b9f90) measured the exhaust
+  // follower arm passing over a crown at ohvRockerLayout().castingTopA with only 0.2596 cm
+  // (left bank) / 0.2851 cm (right bank) of air - inside the 0.30 cm cast wall this casting
+  // owes the train it guides. Superseded here: bandA1 = R.castingTopA.
+  const bandA1 = R.machinedTopA; // the machined gallery crown, one face with the shaft boots
   const rods = F.lifters.map((l) => {
     const to = R.sides[l.valve].along - iron.pad;
     const from = l.axisAlong + F.baseRadius + l.length;

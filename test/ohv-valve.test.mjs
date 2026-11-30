@@ -15,10 +15,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SPEC, valveSide } from '../src/engine/spec.js';
-import { followers, ohvLifterGallery } from '../src/engine/layout.js';
+import { SPEC } from '../src/engine/spec.js';
+import { followers, ohvLifterGallery, ohvRockerLayout } from '../src/engine/layout.js';
 import { valveAxisDir, valveSeatPoint } from '../src/engine/timing.js';
 import { ohvLift, ohvValveLift, ohvValvePoint, ohvCamLiftCm } from '../src/engine/ohv.js';
+import { plugStack, stackSegmentAt } from './support/plug-stack.mjs';
+import { rockerLine, armsAt } from './support/ohv-lever.mjs';
 import { createValvetrain } from '../src/render/valvetrain.js';
 import { partLabel, explodeRules } from '../src/engine/view.js';
 
@@ -91,19 +93,23 @@ const axisRadius = (pt, seat, dir) => {
 /** Signed distance of a world point up the valve axis from its seat plane. */
 const axisAlong = (pt, seat, dir) => new THREE.Vector3().subVectors(pt, seat).dot(dir);
 
-/** The plug silhouette radius at a bank `along` above the machined boss face. */
+/** The plug silhouette radius at a bank `along`, read off the ONE published stack in
+ *  src/engine/plug.js (re-exported by test/support/plug-stack.mjs) rather than a hand-built
+ *  band table.
+ *
+ *  Superseded here by slice 8M-e (issue #16): this function used to stack the bands itself -
+ *  hex after P.hex.len (1.6 cm) instead of after the thread's 4.9, boot after
+ *  P.hex.len + P.boot.len (4.1) instead of P.thread.len + P.hex.len (6.5), terminal after
+ *  P.hex.len + 2 * P.boot.len (6.6) instead of 9.0 - which put the wrong segment at the
+ *  measured heights. At the exhaust shaft plane 32.1513 it named the hex's 1.05 cm where the
+ *  plug src/render/plugs.js draws there is the boot's 0.7 cm, and at 30.75..32.05 it named
+ *  the thread's 0.7 where the drawn plug is the hex's 1.05. Read off the published stack the
+ *  row's figures are intake 1.3240 cm and exhaust 5.4568 cm of shaft-to-plug air; the pair
+ *  this law quoted before the option B decision on issue #77 (intake 1.4224, exhaust 5.0917)
+ *  carried both this band error and the out-projection pivot that decision replaced. */
 function plugAt(along) {
-  const up = along - (H.stayTopA + P.bossOff);
-  if (up < 0) return { tag: 'in the machined boss', r: P.thread.r };
-  const segs = [
-    ['thread', P.thread.r, 0, P.thread.len],
-    ['hex', P.hex.r, P.hex.len, P.hex.len],
-    ['boot', P.boot.r, P.hex.len + P.boot.len, P.boot.len],
-    ['terminal', P.terminal.r, P.hex.len + 2 * P.boot.len, P.terminal.len],
-  ];
-  let hit = { tag: 'above the terminal', r: 0 };
-  for (const [tag, r, from, len] of segs) if (up >= from && up < from + len) hit = { tag, r };
-  return hit;
+  const hit = stackSegmentAt(plugStack().segs, along);
+  return { tag: hit.name, r: hit.r };
 }
 
 test(`${LAW}: the OHV build draws 16 valves in the head iron that already machines their seats`, async () => {
@@ -328,26 +334,37 @@ test(`${LAW}: 16 springs stand on the machined spring seat and are compressed by
 test(`${LAW}: the valve tip publishes a rocker interface the published iron can actually hold`, async () => {
   const G = ohvLifterGallery();
   const LINER = SPEC.block.boreShellRadius;
+  const iron = SPEC.variants.ohv.rocker;
+  const published = ohvRockerLayout();
   const rows = [];
   for (const side of valves) {
-    const s = valveSide(side);
-    const reachZero = H.stemToTip;
     const reachMax = H.stemToTip - V.maxLift;
-    const zeroOut = s * (H.seatOffset + Math.sin(H.valveAngle * DEG) * reachZero);
     const maxAlong = H.seatA + Math.cos(H.valveAngle * DEG) * reachMax;
     for (const bank of ['L', 'R']) {
       const lifterOut = G.banks[bank].axisOut;
-      const pivot = (R * lifterOut + zeroOut) / (R + 1);
-      const armValve = Math.abs(pivot - zeroOut);
-      const armPushrod = Math.abs(lifterOut - pivot);
+      // Superseded here by slice 8M-e (issue #16, the decision posted on issue #77 option B):
+      // this row placed the pivot at (R * lifterOut + zeroOut) / (R + 1) - intake out 2.5724,
+      // exhaust 6.5917 - and read its arms as out differences, which is exact only in the "out"
+      // projection. Measured against the axes the lever presses, tmp/8me-pivot.mjs ->
+      // tmp/v8-8me-pivot.out found those lines carry 7.8391 / 5.0643 = 1.5479 (intake) and
+      // 1.5304 / 1.0451 = 1.4644 (exhaust) against the published 1.5. The pivot below is the
+      // one src/engine/layout.js publishes, measured against the closed form
+      // test/support/ohv-lever.mjs solves from SPEC.head alone.
+      const plane = maxAlong + PAD + SHAFT_R + (side === 'intake' ? iron.stagger : 0);
+      const want = rockerLine(side, plane, lifterOut, bank);
+      const pivot = published.sides[side].pivotOut;
+      assert.ok(Math.abs(published.sides[side].along - plane) < 1e-3,
+        `${side}: ohvRockerLayout() stands its shaft plane at along ${published.sides[side].along?.toFixed(4)} while the tip of this row's own reach gives ${plane.toFixed(4)}${side === 'intake' ? ` (the machined floor plus the ${iron.stagger} cm SPEC.variants.ohv.rocker.stagger)` : ''}`);
+      assert.ok(Math.abs(pivot - want.pivotOut) < 1e-3,
+        `${bank} ${side}: the layout puts the shaft at out ${pivot.toFixed(4)} while the lever this variant publishes solves to ${want.pivotOut.toFixed(4)} at that plane`);
+      const { armValve, armPushrod } = armsAt(side, published.sides[side].along, pivot, lifterOut, bank);
       assert.ok(Math.abs(armPushrod / armValve - 1 / R) < 1e-9,
         `${bank} ${side}: arms ${armValve.toFixed(4)} valve / ${armPushrod.toFixed(4)} pushrod read a lever of ${(armValve / armPushrod).toFixed(4)}, not the published ${R}`);
-      const shaftPlane = maxAlong + PAD + SHAFT_R;
-      const seg = plugAt(shaftPlane);
+      const seg = plugAt(plane);
       const plugAir = Math.abs(pivot) - seg.r - SHAFT_R;
       const linerAir = Math.abs(pivot) - LINER - SHAFT_R;
-      assert.ok(plugAir > 1.0, `${bank} ${side}: a rocker shaft at out ${pivot.toFixed(4)} leaves only ${plugAir.toFixed(4)} cm against the plug's ${seg.tag} at r ${seg.r} (floor 1.0 cm)`);
-      rows.push({ bank, side, pivot, armValve, armPushrod, shaftPlane, seg, plugAir, linerAir });
+      assert.ok(plugAir > iron.plugAir, `${bank} ${side}: a rocker shaft at out ${pivot.toFixed(4)} leaves only ${plugAir.toFixed(4)} cm against the plug's ${seg.tag} at r ${seg.r} (floor SPEC.variants.ohv.rocker.plugAir ${iron.plugAir} cm)`);
+      rows.push({ bank, side, pivot, armValve, armPushrod, shaftPlane: plane, seg, plugAir, linerAir });
     }
   }
   const intake = rows.filter((r) => r.side === 'intake');
