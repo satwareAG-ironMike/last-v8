@@ -36,7 +36,7 @@ import { GLOW_SPECS } from '../src/render/materials.js';
 // The authorities for the second build this gate boots (row A1-G5 "in DOHC and in OHV",
 // row P1-G6 "the OHV valvetrain in CUTAWAY and EXPLODED"). Read from the modules that
 // publish them, so the gate never types a count the engine already owns.
-import { ohvBearings, ohvLifterGallery, ohvLifters, ohvPushrods, standDatums } from '../src/engine/layout.js';
+import { followers, ohvBearings, ohvLifterGallery, ohvLifters, ohvPushrods, standDatums } from '../src/engine/layout.js';
 import { ohvCamLayout } from '../src/engine/ohv.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1218,7 +1218,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
 // address. Every count below is read from the modules that publish it.
 const OHV_READ = `(() => {
   const v = window.__v8, THREE = v.THREE;
-  const names = { lifters: [], journals: [], lobes: [], necks: [], valves: [], springs: [], buckets: [], camshafts: [], gallery: [], chains: [], pushrods: [], rockers: [], covers: [], camCovers: [] };
+  const names = { lifters: [], journals: [], lobes: [], necks: [], valves: [], springs: [], buckets: [], camshafts: [], gallery: [], chains: [], pushrods: [], rockers: [], covers: [], coverIron: [], camCovers: [] };
   const rows = { valves: new Set() };
   let rollers = 0, meshes = 0;
   v.engine.traverse((o) => {
@@ -1241,10 +1241,10 @@ const OHV_READ = `(() => {
     o.traverse((x) => { if (x.isMesh && /-roller-/.test(x.name)) rollers++; });
   }
   // the families this variant still owes are counted over every object, mesh or
-  // group: an owed family drawn as a group is still drawn. "covers" is the rocker
-  // covers pendingHardware names; the four cam covers this build inherits from the
-  // shared head casting are counted separately and named in the record, because the
-  // OHV variant's cams stand in the block and those housings are #16's to replace.
+  // group: an owed family drawn as a group is still drawn. "covers" is the variant's own rocker
+  // closure drawn by src/render/heads.js since slice 8N (issue #16); the DOHC cam covers the
+  // shared head casting would carry are counted apart from it, because the OHV variant's cams
+  // stand in the block's valley tunnel and have no head housing to close.
   v.engine.traverse((o) => {
     const n = String(o.name);
     // The rods are named pushrod-cyl(N)-(valve), the tree's per-valve part
@@ -1253,7 +1253,11 @@ const OHV_READ = `(() => {
     // that counted it measured 18 for a 16-rod train - the first run of this law.
     // This block is injected into the page as a string, so no backticks here.
     if (/^pushrod-cyl/.test(n)) names.pushrods.push(n);
-    if (/rocker-cover|^cover-/.test(n)) names.covers.push(n);
+    // A cover is one member: its walls, feet and roof plate are the iron of that one
+    // part and are counted apart from it (slice 8N, issue #46). Counted together the family read
+    // 16 objects for a 2-cover contract.
+    if (/^rocker-cover-[LR]$/.test(n)) names.covers.push(n);
+    else if (/rocker-cover|^cover-/.test(n)) names.coverIron.push(n);
     else if (/^rocker-/.test(n)) names.rockers.push(n);
     if (/^cam-cover-/.test(n)) names.camCovers.push(n);
   });
@@ -1276,13 +1280,14 @@ const OHV_READ = `(() => {
       lifters: names.lifters.length, journals: names.journals.length, lobes: names.lobes.length,
       necks: names.necks.length, valves: names.valves.length, valveRows: rows.valves.size,
       springs: names.springs.length, pushrods: names.pushrods.length, rockers: names.rockers.length,
-      covers: names.covers.length, camCovers: names.camCovers.length,
+      covers: names.covers.length, coverIron: names.coverIron.length, camCovers: names.camCovers.length,
       buckets: names.buckets.length, camshafts: names.camshafts.length, gallery: names.gallery.length,
       chains: names.chains.length,
     },
     offMenu: names.lifters.filter((n) => !inspectable.has(n)),
     pushrodsOffMenu: names.pushrods.filter((n) => !inspectable.has(n)),
     galleryOffMenu: names.gallery.filter((n) => !inspectable.has(n)),
+    coversOffMenu: names.covers.filter((n) => !inspectable.has(n)),
     rollers,
     inspectables: v.view.inspectables().length,
     lowestEngineZ: +lowest.toFixed(4),
@@ -1299,6 +1304,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
     cam: ohvCamLayout(ohvBearings()),
     ribs: ['L', 'R'].flatMap((b) => ohvLifterGallery().banks[b].clusters).length * 2,
     pushrods: ohvPushrods().rods,
+    covers: followers('ohv').covers,
   };
   const ohv = JSON.parse(await evalJs(`(async () => JSON.stringify(await (${OHV_READ})))()`, { timeoutMs: 180000 }));
   console.log(`ohv build: variant ${ohv.variant}${ohv.rejected ? ` (refused ${ohv.rejected})` : ''}, ${ohv.meshes} drawn engine meshes, ${ohv.counts.lifters} lifters, ${ohv.counts.journals} cam journals, ${ohv.counts.lobes} lobes, ${ohv.counts.necks} necks, ${ohv.counts.valves} valves, ${ohv.counts.buckets} DOHC buckets, ${ohv.counts.camshafts} DOHC camshafts, ${ohv.counts.gallery} cast gallery ribs, ${ohv.counts.chains} cam chain with ${ohv.rollers} rollers, ${ohv.inspectables} inspectables`);
@@ -1334,7 +1340,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
   };
   console.log(`ohv valvetrain: ${ohv.counts.lifters} lifters on ${ohv.counts.gallery} cast gallery ribs under ${ohv.counts.journals} journals / ${ohv.counts.lobes} lobes / ${ohv.counts.necks} necks of one central cam; ${drawnOhv.valves} valves drawn as ${ohv.counts.valves} meshes (disc, stem, retainer) and ${drawnOhv.springs} springs for ${seats} seats; ${drawnOhv.pushrods} pushrods on the ${published.pushrods.length} lines src/engine/layout.js ohvPushrods() publishes`);
   console.log(`ohv pending hardware published by SPEC.variants.ohv.pendingHardware: ${pendingOhv.join(', ')}`);
-  console.log(`ohv cam housings drawn today: ${ohv.counts.camCovers} cam covers inherited from the shared head casting, ${drawnOhv.covers} rocker covers - pendingHardware names the rocker covers owed, and the iron they stand on is #16's`);
+  console.log(`ohv cam housings drawn today: ${ohv.counts.camCovers} cam covers inherited from the shared head casting, ${drawnOhv.covers} rocker covers over ${ohv.counts.coverIron} cover solids - this variant's own closure replaces that variant's cam bosses (issue #16), and the continuous sealing land its feet still lack on that crown is #80`);
   if (drawnOhv.valves !== seats)
     bad.push(`ohv: the OHV build draws ${drawnOhv.valves} valve rows for the ${seats} seats its head machines`);
   if (ohv.counts.valves !== drawnOhv.valves * 3)
@@ -1347,6 +1353,17 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
     if (!pendingOhv.includes(family) && n === 0)
       bad.push(`ohv: the live tree draws no "${family}" and pendingHardware does not name it either: an undeclared gap is invisible in the record`);
   }
+  // Slice 8N (issue #16, #46): the closure this variant owes is gate-measured against its own
+  // contract the way the lifters and the central cam are, and a cover the menu cannot name is
+  // not a part anyone can take off.
+  if (drawnOhv.covers !== published.covers)
+    bad.push(`ohv: the live tree draws ${drawnOhv.covers} rocker covers while src/engine/layout.js followers('ohv') owes ${published.covers} - one closure per bank, in place of this variant's cam bosses`);
+  if (ohv.counts.coverIron !== drawnOhv.covers * 7)
+    bad.push(`ohv: ${drawnOhv.covers} rocker covers carry ${ohv.counts.coverIron} cover solids between them; each cover is a roof plate, four flank walls and two foot pads (7 solids - the fasteners its seats need are #80)`);
+  if (ohv.counts.camCovers !== 0)
+    bad.push(`ohv: the OHV build carries ${ohv.counts.camCovers} DOHC cam covers beside its own rocker covers - this variant's cams turn in the block's valley tunnel, so a head housing over an empty cam boss is neither`);
+  if (ohv.coversOffMenu.length)
+    bad.push(`ohv: ${ohv.coversOffMenu.length} drawn rocker covers are not on the inspection menu (${ohv.coversOffMenu.slice(0, 6).join(', ')}): src/engine/view.js partLabel() has to name a part src/ui/viewControls.js puts it on`);
   // Slice 8L (issue #46): the rods are gate-measured against their own published
   // lines, the same way the lifters and the cam are - the census is not a label.
   if (drawnOhv.pushrods !== published.pushrods.length)

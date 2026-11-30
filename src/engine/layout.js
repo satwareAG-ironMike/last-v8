@@ -811,6 +811,327 @@ export function ohvRockerLayout(id = 'ohv') {
 }
 
 /**
+ * Slice 8N (issue #46): the iron an OHV rocker lever carries through the whole lift its
+ * published ratio allows, boxed per bank in the frame the layout already works in.
+ *
+ * A lever turns about its own shaft line, so the envelope it owes a cover is not the rest pose
+ * plus a guess. Every centreline point ohvRockerLayout() publishes for the valve arm
+ * (`rockers[].route.arm`), plus the pad end that arm's lever presses on (ohvPushrods().rods),
+ * is rotated about that line from 0 to camLift / armPushrod and boxed, each bar point padded by
+ * SPEC.variants.ohv.rocker.armHalfWidth because the route is a centreline and the iron is the
+ * pipe src/render/valvetrain.js buildOhvRockers() draws around it. The hub is the disc that
+ * renderer draws - shaftBoreR + castWall across, 2 * supportHalfWidth wide along x - and a disc
+ * whose axis IS the turn axis is invariant under the turn, so it enters the box unmoved.
+ * camLift = SPEC.valves.maxLift / SPEC.variants.ohv.rockerRatio is the follower-side lift the
+ * published ratio allows (slice 8I, issue #45), and the sign of the turn is the one that carries
+ * this valve's tip down its own published axis, which is how src/render/valvetrain.js poses it.
+ *
+ * MEASURED AGAINST THE SCENE, both banks (tmp/8n-true.mjs -> tmp/v8-8n-true.out, output-sha256
+ * 52c34ea2ec7a4de46ba82d9e009e135665f0a617a5774a13663701af79cbe1b1): every authored vertex of
+ * every drawn lever mesh, turned about its own shaft line in the bank frame through 48 steps by
+ * the renderer's own pose law, reads bank L x -17.0500..19.9446 along 30.6505..34.9313 out
+ * -5.5864..8.3173, bank R x -19.9442..17.0500 along 30.6461..34.9313 out -5.5864..8.2797. The
+ * two banks are not mirror images: the plug-keep arc routeOf() solves per bank, and the arc the
+ * left bank takes swings 0.6051 cm lower and 0.6065 cm higher in `along` than the right bank's
+ * does. An envelope mirrored from one bank onto the other would miss that much swept iron, which
+ * is why the box is solved per bank here. (An earlier probe turned the meshes by their
+ * `matrixWorld` on top of the turn and read bank L along 29.7704..35.5378 out -5.5864..8.3171 -
+ * that record, tmp/v8-8n-fit.out, double-poses the iron and is superseded.)
+ *
+ * AND CHECKED LEVER BY LEVER (tmp/8n-sweepsound.mjs -> tmp/v8-8n-sweepsound.out, output-sha256
+ * 54e0b3b30f9ef46dd49ad57173b207f2b15f1bee3cdee29b4d3b825f13d379e3): the 16 derived boxes contain
+ * the 16 drawn swept boxes at every one of the six faces - 18 of 18 checks read "contains", 0
+ * fail, the tightest margin 0.0049 cm at an intake tip foot and the loosest 0.2398 cm.
+ *
+ * AND MEASURED AGAINST THE HEAD (tmp/8n-pen.mjs -> tmp/v8-8n-pen.out, output-sha256
+ * 5a9ee760dd869ca42110a55e501a819223294116a3111908b8e9714dc1a5f194): 214,113 swept lever points
+ * tested by ray parity against the 95,032 triangles of the head's own iron, 0 of them inside -
+ * the room this sweep needs is machined already (slices 8K and 8M-c), which is what a rocker
+ * cover may be stood on.
+ */
+export function ohvRockerSweep(id = 'ohv', steps = 24) {
+  const v = variantEntry(id);
+  const L = ohvRockerLayout(id);
+  const P = ohvPushrods();
+  const iron = v.rocker;
+  const camLift = SPEC.valves.maxLift / v.rockerRatio;
+  const hubR = L.shaftBoreR + iron.castWall;
+  const hubHalfX = iron.supportHalfWidth;
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const banks = {};
+  const levers = [];
+  for (const valve of ['intake', 'exhaust']) {
+    const s = L.sides[valve];
+    for (const rk of s.rockers) {
+      const bank = rk.bank;
+      const up = bankUp(bank), ou = bankOut(bank);
+      const k = dot3([1, 0, 0], cross3(up, ou)); // +1 or -1: this bank's turn sense in (along, out)
+      const C = SPEC.cylinders.find((c) => c.num === rk.cyl);
+      const rod = P.rods.find((r) => r.cyl === rk.cyl && r.valve === valve);
+      const tip = rk.route.arm.at(-1);
+      const maxTurn = camLift / s.armPushrod;
+      // The turn that OPENS this valve: of the two ways the lever can swing, the one whose tip
+      // displacement has a negative component along this valve's own published axis. src/render/
+      // valvetrain.js buildOhvRockers() picks the same one off the world cross product; picking it
+      // here off the displacement instead of off a hand-derived (along, out) sign keeps the two
+      // in step - a signed (along, out) turn picked from bank handedness alone put the exhaust tip
+      // on the wrong side of its hub and read the swept `out` 0.5429 cm short of the drawn iron.
+      const dir = valveAxisDir(C, valve);
+      const rot = (p, th) => {
+        const a = p.along - s.along, o = p.out - s.pivotOut;
+        const c = Math.cos(th), si = Math.sin(th);
+        return { x: p.x, along: s.along + (a * c - k * o * si), out: s.pivotOut + (k * a * si + o * c) };
+      };
+      const opens = (th) => {
+        const q = rot(tip, th);
+        const da = q.along - tip.along, do2 = q.out - tip.out;
+        return dir[0] * (da * up[0] + do2 * ou[0]) + dir[1] * (da * up[1] + do2 * ou[1]) + dir[2] * (da * up[2] + do2 * ou[2]) < 0;
+      };
+      if (!opens(maxTurn) && !opens(-maxTurn))
+        throw new Error(`ohvRockerSweep(): neither swing moves cyl ${rk.cyl} ${valve} down its valve axis`);
+      const swing = opens(maxTurn) ? maxTurn : -maxTurn;
+      // The two arm ends carry a foot each (SPEC.variants.ohv.rocker.tipFoot): a boss of the
+      // arm's own radius standing ON the follower's axis with its outer face at the contact
+      // point. A foot can reach no further from its end point than its radius plus its height,
+      // so the two end points are padded by armHalfWidth + tipFoot and the interior points by
+      // armHalfWidth - conservative by construction, and it is why the derived box stands
+      // 0.1077 cm of extra air in `out` at the intake tips against the drawn iron measured below.
+      const tipR = iron.armHalfWidth + iron.tipFoot;
+      const pts = [...rk.route.arm.map((p) => ({ ...p, r: iron.armHalfWidth })),
+        { x: rod.x, along: rod.to, out: rod.out, r: tipR }];
+      pts[pts.length - 2] = { ...pts[pts.length - 2], r: tipR }; // this arm's tip
+      const box = { x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: -Infinity };
+      const eat = (aLo, aHi, oLo, oHi, xLo, xHi) => {
+        box.x0 = Math.min(box.x0, xLo); box.x1 = Math.max(box.x1, xHi);
+        box.along0 = Math.min(box.along0, aLo); box.along1 = Math.max(box.along1, aHi);
+        box.out0 = Math.min(box.out0, oLo); box.out1 = Math.max(box.out1, oHi);
+      };
+      // Every bar point is carried through the opening turn at `steps` samples and its iron is
+      // padded by armHalfWidth on all three axes. Sampling the angle - rather than only the ends
+      // of the turn - is what catches an arc that crosses one of the frame's axes: the exhaust
+      // row's tip side crosses the -along axis inside its 40.794 deg turn, and at `steps` the
+      // sag left unmeasured is rho * (1 - cos(swing / 2 / steps)) = 0.0087 cm at this row's
+      // largest rho 7.9342, which is what the drawn meshes are checked against below.
+      for (const p of pts) {
+        for (let i = 0; i <= steps; i++) {
+          const q = rot(p, swing * (i / steps));
+          eat(q.along - p.r, q.along + p.r, q.out - p.r, q.out + p.r, p.x - p.r, p.x + p.r);
+        }
+      }
+      // the hub disc itself: its axis IS the turn axis, so it enters the box unmoved
+      eat(s.along - hubR, s.along + hubR, s.pivotOut - hubR, s.pivotOut + hubR, rk.x - hubHalfX, rk.x + hubHalfX);
+      const b = (banks[bank] ??= { x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: -Infinity });
+      for (const key of ['x0', 'along0', 'out0']) b[key] = Math.min(b[key], box[key]);
+      for (const key of ['x1', 'along1', 'out1']) b[key] = Math.max(b[key], box[key]);
+      levers.push({ cyl: rk.cyl, bank, valve, x: rk.x, maxTurnDeg: maxTurn / DEG, box });
+    }
+  }
+  return { camLift, steps, banks, levers };
+}
+
+/**
+ * Slice 8N (issue #46): the bolt-on rocker cover that closes this variant's rocker train in
+ * place of the cam bosses the DOHC build carries (SPEC.variants.ohv.pendingHardware named the
+ * family; SPEC.variants.ohv.cover publishes the iron and the air).
+ *
+ * WHAT THE COVER HAS TO HOLD is derived, not typed. The cavity is the union of
+ *   - ohvRockerSweep()'s swept lever envelope for this bank,
+ *   - the five rocker-shaft boots the head casts at the published journal pairs (the same
+ *     bands src/render/heads.js draws: support x +/- SPEC.variants.ohv.rocker.supportHalfWidth,
+ *     sole at ohvRockerLayout().machinedTopA, top at the intake shaft plane plus the
+ *     shaftBoreR + castWall room each bore needs), and the four turned shafts riding in them,
+ *   - the plug hex and boot iron above that crown face, standing on SPEC.head.stayTopA +
+ *     SPEC.plug.bossOff and stacked by the published segment lengths,
+ *   - the valve row's own upper iron: the 8 coil tubes this bank's springs stand in, from the
+ *     head's fixed spring seat up to the retainer underside, sized on SPEC.valves.springRadius +
+ *     SPEC.valves.springWireRadius around each published valve axis. They reach further inboard
+ *     than the lever sweep does, and they are what the inboard wall is sized against.
+ * grown by SPEC.variants.ohv.cover.air on the four side faces and the roof. The cavity floor is
+ * the crown face itself: iron a lever dips under that plane (the derived swept box reads
+ * along 30.4945 against machinedTopA 30.7513) belongs to the pockets the head casting machines
+ * for it, and a cover cannot carry a floor through them.
+ *
+ * WHERE IT BOLTS is measured, not assumed. tmp/8n-crown2.mjs -> tmp/v8-8n-crown2.out ray-cast
+ * the drawn head's crown on a 0.25 cm grid and named the owner of every cell that tops at
+ * machinedTopA: the fore/aft bulkhead crowns carry land x 20.30..28.24 / out -7.64..7.64
+ * (1791 cells fore, 1814 aft on bank L), the pushrod gallery carries two 0.3000 cm spine-bar
+ * crowns at out 6.7868..7.0868 (under the five shaft boots, so not land a cover may use) and
+ * 8.1868..8.4868, and between them at |x| under 20.3 there is no crown at all - the rails and
+ * deck ribs top at 27.00 and 30.00 and the spring tubes at 30.2235. That is issue #80. So this
+ * cover is footed on exactly two flanges, fore and aft, each inside the bulkhead land by
+ * cover.landInset, its in/out flank walls cantilevered off them; every bolt seat stands on a
+ * flange at cover.seatInset from its edge, which puts all of them on bulkhead iron and none of
+ * them on a 0.30 cm gallery strip no hex could straddle.
+ *
+ * The land edges come from published planes less the fillet those bulkhead boxes carry:
+ * SPEC.head.edgeX - landFillet and (block deck end - SPEC.head.bulkheadInset) + landFillet in x,
+ * SPEC.head.webOut1 - landFillet in out. tmp/v8-8n-crown2.out read 28.24 and 20.30 against
+ * 28.25 and 20.30 for a 0.02 cm probe step, and 7.64 against 7.65 - the probe steps inward, so
+ * the published edges are the casting's own.
+ */
+export function ohvCoverLayout(id = 'ohv', steps = undefined) {
+  const v = variantEntry(id);
+  const C = v.cover;
+  if (!C) throw new Error(`ohvCoverLayout(): SPEC.variants.ohv.cover is not published for variant "${id}"`);
+  const n = steps ?? C.sweepSteps;
+  const L = ohvRockerLayout(id);
+  const S = ohvRockerSweep(id, n);
+  const P = ohvPushrods();
+  const K = v.rocker;
+  const H = SPEC.head;
+  const room = L.shaftBoreR + K.castWall; // the iron each shaft bore is machined in
+  const footA = L.machinedTopA; // the crown face the cover is footed on
+  const empty = () => ({ x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: -Infinity });
+  const join = (a, b) => ({
+    x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1),
+    along0: Math.min(a.along0, b.along0), along1: Math.max(a.along1, b.along1),
+    out0: Math.min(a.out0, b.out0), out1: Math.max(a.out1, b.out1),
+  });
+  const banks = {};
+  for (const bank of ['L', 'R']) {
+    const by = (valve) => L.sides[valve].supports.filter((s) => s.bank === bank).sort((a, b) => a.x - b.x);
+    const is = by('intake'), es = by('exhaust');
+    if (is.length !== es.length)
+      throw new Error(`ohvCoverLayout(): bank ${bank} puts ${is.length} intake and ${es.length} exhaust bearing lands on its shafts; the boots pair one of each`);
+    // the boots, band by band, exactly as src/render/heads.js casts them
+    const boots = is.map((s, i) => ({
+      name: `shaft-boss-${bank}-${i + 1}`,
+      x0: Math.min(s.x, es[i].x) - K.supportHalfWidth,
+      x1: Math.max(s.x, es[i].x) + K.supportHalfWidth,
+      along0: footA, along1: L.sides.intake.along + room,
+      // src/render/heads.js shaftBoot() casts one L that carries BOTH shaft bores: its out
+      // band runs from the intake line less room to the exhaust line plus room, and its
+      // crown plane is the intake line plus room. tmp/v8-8n-crown2.out reads those planes.
+      out0: L.sides.intake.pivotOut - room, out1: L.sides.exhaust.pivotOut + room,
+    }));
+    const shafts = L.shafts.filter((s) => s.bank === bank).map((s) => ({
+      name: `shaft-${bank}-${s.valve}`,
+      x0: s.x0, x1: s.x1,
+      along0: s.along - s.r, along1: s.along + s.r,
+      out0: s.pivotOut - s.r, out1: s.pivotOut + s.r,
+    }));
+    // plug iron above the crown face: the seat face stands at stayTopA + plug.bossOff and the
+    // stack runs up from there at the published segment lengths. Only the hex and the boot are
+    // iron the cover has to ENCLOSE; the terminal stands above the roof and reaches it through
+    // the drilled plug hole (clause 4), so it sizes no cavity face.
+    const bossA = H.stayTopA + SPEC.plug.bossOff;
+    const plugs = SPEC.cylinders.filter((c) => c.bank === bank).map((c) => {
+      const x = SPEC.block.stations[c.station];
+      let a = bossA;
+      const segs = ['hex', 'boot', 'terminal'].map((key) => {
+        const s = SPEC.plug[key];
+        const seg = { name: `plug-cyl${c.num}-${key}`, key, x0: x - s.r, x1: x + s.r, along0: a, along1: a + s.len, out0: -s.r, out1: s.r };
+        a += s.len;
+        return seg;
+      });
+      return { cyl: c.num, x, bossA, top: a, segs };
+    });
+    const enclosed = (key) => key === 'hex' || key === 'boot';
+    const bootBox = boots.reduce(join, empty());
+    // The valve row's own iron above that crown face. A spring stands on the head's fixed spring
+    // seat around its own valve axis and is compressed by lift, so the pose a cover has to clear
+    // is the installed one src/render/valvetrain.js builds: a coil of SPEC.valves.springRadius
+    // centre radius carrying SPEC.valves.springWireRadius of wire, from the seat (SPEC.head
+    // .guideLength up the axis) to the retainer underside (SPEC.head.stemToTip -
+    // SPEC.head.retainerGap). Sizing the inboard wall on the lever sweep alone put it straight
+    // through the intake springs: test/heads.test.mjs read 24 vertices of spring-cyl1-intake
+    // inside a wall standing at out -6.5441..-6.2941 (tmp/v8-8n-suite1.out, slice 8N). The row
+    // reaches out -6.4371 analytic against -6.3980 drawn (tmp/8n-springbox.mjs ->
+    // tmp/v8-8n-springbox.out): the coil tube is the wider of the two, as a bound has to be.
+    const coilR = SPEC.valves.springRadius + SPEC.valves.springWireRadius;
+    const frameAxes = [['x', [1, 0, 0]], ['along', bankUp(bank)], ['out', bankOut(bank)]];
+    const springs = SPEC.cylinders.filter((c) => c.bank === bank).flatMap((c) => ['intake', 'exhaust'].map((valve) => {
+      const d = valveAxisDir(c, valve);
+      const s = valveSeatPoint(c, valve);
+      const at = (len) => [s.x + d[0] * len, s.y + d[1] * len, s.z + d[2] * len];
+      const a0 = at(H.guideLength), a1 = at(H.stemToTip - H.retainerGap);
+      // A linear functional over a tube of radius r around d takes its extremes on the end
+      // circles: the reach off the axis is r times the part of the frame axis perpendicular to d.
+      const reach = (n) => {
+        const dn = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+        const perp = Math.hypot(n[0] - dn * d[0], n[1] - dn * d[1], n[2] - dn * d[2]);
+        const f = (p) => p[0] * n[0] + p[1] * n[1] + p[2] * n[2];
+        return { lo: Math.min(f(a0), f(a1)) - perp * coilR, hi: Math.max(f(a0), f(a1)) + perp * coilR };
+      };
+      const r = Object.fromEntries(frameAxes.map(([key, n]) => [key, reach(n)]));
+      return {
+        name: `spring-cyl${c.num}-${valve}`, cyl: c.num, valve, coilR,
+        box: { x0: r.x.lo, x1: r.x.hi, along0: Math.max(r.along.lo, footA), along1: r.along.hi, out0: r.out.lo, out1: r.out.hi },
+      };
+    }));
+    const need = [{ at: 'the swept lever envelope', box: S.banks[bank] },
+      { at: 'the rocker-shaft boots', box: bootBox },
+      { at: 'the rocker shafts', box: shafts.reduce(join, empty()) },
+      ...springs.map((s) => ({ at: s.name, box: s.box })),
+      ...plugs.flatMap((p) => p.segs.filter((s) => enclosed(s.key) && s.along1 > footA)
+        .map((s) => ({ at: s.name, box: { ...s, along0: Math.max(s.along0, footA) } })))];
+    const inner = need.reduce((acc, q) => join(acc, q.box), empty());
+    const ceilingA = inner.along1 + C.air;
+    const cavity = {
+      x0: inner.x0 - C.air, x1: inner.x1 + C.air,
+      along0: footA, along1: ceilingA,
+      out0: inner.out0 - C.air, out1: inner.out1 + C.air,
+      footA,
+    };
+    // the land this head actually machines at that crown face
+    const deckEnd = SPEC.block.stations[0] + SPEC.block.pitch / 2;
+    const landX0 = deckEnd - H.bulkheadInset + C.landFillet;
+    const landX1 = H.edgeX - C.landFillet;
+    const landOut = H.webOut1 - C.landFillet;
+    const bossR = P.boreRadius + v.pushrod.castWall; // the guide hub each gallery bore is machined in
+    const own = P.rods.filter((r) => r.bank === bank);
+    const axisOut = own[0].out;
+    const land = [
+      { name: `chimney-${bank}-fore-crown`, owner: `chimney-${bank}-fore`, x0: landX0, x1: landX1, out0: -landOut, out1: landOut, along0: footA, along1: footA },
+      { name: `chimney-${bank}-aft-crown`, owner: `chimney-${bank}-aft`, x0: -landX1, x1: -landX0, out0: -landOut, out1: landOut, along0: footA, along1: footA },
+      {
+        name: `pushrod-gallery-${bank}-spine-crown`, owner: `pushrod-gallery-${bank}`,
+        x0: Math.min(...own.map((r) => r.x)) - bossR, x1: Math.max(...own.map((r) => r.x)) + bossR,
+        out0: axisOut + P.boreRadius, out1: axisOut + bossR, along0: footA, along1: footA,
+      },
+    ];
+    // the two footed legs: each stands on one bulkhead crown, from the cover's own flank wall
+    // out to inside the edge of that land
+    const feet = ['fore', 'aft'].map((end, i) => {
+      const l = land[i];
+      const f = {
+        name: `rocker-cover-${bank}-foot-${end}`, land: l.name, end,
+        x0: end === 'fore' ? cavity.x1 + C.wall : l.x0 + C.landInset,
+        x1: end === 'fore' ? l.x1 - C.landInset : cavity.x0 - C.wall,
+        out0: l.out0 + C.landInset, out1: l.out1 - C.landInset,
+        along0: footA, along1: footA + C.foot,
+      };
+      if (f.x0 >= f.x1 || f.out0 >= f.out1)
+        throw new Error(`ohvCoverLayout(): bank ${bank} has no room for its ${end} foot flange inside the ${l.owner} land ${l.x0}..${l.x1} / ${l.out0}..${l.out1}: the cover cavity ${cavity.x0}..${cavity.x1} eats it (issue #80 carries the land this head still owes)`);
+      if (f.x0 < l.x0 - 1e-9 || f.x1 > l.x1 + 1e-9)
+        throw new Error(`ohvCoverLayout(): the bank ${bank} ${end} flange x ${f.x0.toFixed(4)}..${f.x1.toFixed(4)} reaches past the ${l.owner} crown land ${l.x0.toFixed(4)}..${l.x1.toFixed(4)} it may stand on`);
+      return f;
+    });
+    const seats = feet.flatMap((f) => [f.x0 + C.seatInset, f.x1 - C.seatInset]
+      .flatMap((x) => [f.out0 + C.seatInset, f.out1 - C.seatInset].map((out) => ({
+        x, out, along: footA + C.foot, foot: f.name, land: f.land,
+      }))));
+    const holes = plugs.map((p) => ({
+      x: p.x, out: 0, r: SPEC.plug.boot.r + C.accessAir, along: ceilingA, cyl: p.cyl,
+    }));
+    // `boots` is the box the cavity is sized on (the clause-3 law compares it against the
+    // drawn boot iron mesh by mesh); `bootBands` names the five columns it is built from.
+    // `valveRow` is the same for the spring row: the union of the coil tubes the cover's inboard
+    // wall has to stand clear of, and `springs` names each row member it is built from.
+    banks[bank] = {
+      footA, ceilingA, cavity, inner, need, boots: bootBox, bootBands: boots, shafts, plugs,
+      valveRow: springs.reduce((acc, s) => join(acc, s.box), empty()), springs,
+      land, feet, seats, holes,
+    };
+  }
+  return {
+    steps: n, camLift: S.camLift, footA, air: C.air, accessAir: C.accessAir,
+    castAir: C.castAir, wall: C.wall, foot: C.foot, banks,
+  };
+}
+
+/**
  * The bolt planes each variant casts, and the sump that hangs off them. The DOHC
  * build reads the published planes; the OHV build reads its own skirt.
  */

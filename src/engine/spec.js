@@ -163,6 +163,14 @@ export const SPEC = {
     // two renderers.
     webOut0: 6.45, // inboard face of the centre webs
     webOut1: 7.95, // outboard face of the centre webs
+    // The fore/aft faces of the casting. The OHV rocker cover bolts onto the crown these walls
+    // are machined to, so the plane they stand behind is published here rather than typed in a
+    // renderer (SPEC.variants.ohv.cover, src/engine/layout.js ohvCoverLayout).
+    edgeX: 28.55, // inboard of the cam sprocket band at SPEC.crank.sprocket.x0 28.6
+    // How far inboard of the block deck end (SPEC.block.stations end + pitch/2) the fore/aft
+    // bulkheads stand. Their crowns are the only land wide enough for a rocker-cover foot
+    // (SPEC.variants.ohv.cover, tmp/v8-8n-crown2.out), so the plane they start at is published.
+    bulkheadInset: 2.0,
     stayTopA: 30.0, // top plane of the deck ribs the bucket towers stand on; the
     // plug boss face the spark plug's hex clamps against stands off this plane
     // Issue #65 (slice 8M-b): each valve row's coil leans toward the head centre as it
@@ -577,9 +585,18 @@ export const SPEC = {
       // what is left below is the measured remainder - test/ohv-valve.test.mjs
       // refuses a family listed while drawn and a gap drawn while unlisted.
       drawn: true,
-      pendingHardware: [
-        { family: 'covers', issue: '#16', why: 'the rocker covers that replace the cam bosses stand on the rocker iron slice 8M-e drew and this block does not cap yet' },
-      ],
+      // Slice 8N (issue #16, #46): the list is now empty, because every valvetrain family this
+      // variant owes is drawn - lifters and their bores (8C-3b), valves and springs (8J),
+      // pushrods and their gallery (8L-a), rockers and shafts (8M-e), and now one rocker cover
+      // per bank in place of the DOHC cam bosses (src/render/heads.js rockerCover, sized by
+      // src/engine/layout.js ohvCoverLayout on the envelope ohvRockerSweep publishes).
+      // test/ohv-valve.test.mjs and test/valvetrain.test.mjs gate this list against the drawn
+      // count, so a family listed while drawn - or a gap drawn while unlisted - fails there.
+      // What this variant still owes is not hardware: it is the continuous machined sealing
+      // land a cover foot has to stand on, which tmp/v8-8n-crown2.out measured missing at
+      // machinedTopA between the bulkhead crowns. That gap is named where the iron is -
+      // SPEC.variants.ohv.cover.pendingLand, issue #80.
+      pendingHardware: [],
       belowCrankCm: 10.8, // cam axis on the V bisector, below the crank centre
       // Issue #45 (slice 8I): the rocker lever ratio, valve arm over pushrod arm.
       // It is a measured number, not a preference (tmp/8c3c-rocker-fit.mjs ->
@@ -642,6 +659,35 @@ export const SPEC = {
         // shaft-boss-L-1 and 0.5454 against shaft-boss-R-2. src/engine/layout.js refuses a
         // plugKeep that no longer covers SPEC.plug.hex.r + armHalfWidth + plugAir.
         plugKeep: 2.9,
+      },
+      // Slice 8N (issue #46): the bolt-on rocker covers that replace this variant's cam
+      // bosses. WHAT THEY HOLD is derived (src/engine/layout.js ohvCoverLayout solves it from
+      // ohvRockerSweep, ohvRockerLayout and ohvPushrods); what is published here is the iron
+      // the cover is made of and the air it owes, because those are the choices a law may
+      // hold the drawn cover to but may not guess at.
+      cover: {
+        wall: 0.25, // plate and wall thickness of the cover itself
+        foot: 0.25, // mounting flange each footed leg stands on: its underside IS the crown face
+        air: 0.60, // air the cavity keeps off the iron it encloses: swept levers, shaft boots, plug
+        castAir: 0.50, // air cover iron keeps off head iron it does not seat on
+        accessAir: 0.20, // air inside each roof plug-access hole, against the plug iron through it
+        // The fore/aft bulkheads are cast boxes, so their flat crown stops inside their own
+        // faces by the fillet those boxes carry. Land is flat crown, so the land a cover may
+        // stand on is the casting footprint less this much: tmp/8n-crown2.mjs ->
+        // tmp/v8-8n-crown2.out ray-cast the crown at ohvRockerLayout().machinedTopA and read
+        // land cells x 20.30..28.24 and out -7.64..7.64 against wall faces at 20.0/28.55 and
+        // +/-7.95 (SPEC.head.bulkheadInset, SPEC.head.edgeX, SPEC.head.webOut1).
+        landFillet: 0.30,
+        landInset: 0.25, // how far inside the edge of the land it stands on a foot flange stops
+        seatInset: 1.20, // least distance from a bolt seat to the edge of the flange it stands on
+        // The envelope law samples the opening turn; the cover is sized on that sample, so the
+        // renderer and every law have to sweep at the same pitch or they size two different
+        // boxes (tmp/v8-8n-sweepsound.out compares derived against drawn at this pitch).
+        sweepSteps: 48,
+        pendingLand: {
+          issue: '#80',
+          why: 'tmp/8n-crown2.mjs -> tmp/v8-8n-crown2.out ray-cast the drawn OHV head crown at ohvRockerLayout().machinedTopA on a 0.25 cm grid and named the owner of every cell topping at that plane: land only on the fore/aft bulkhead crowns (bank L 1791/1814 cells, refined edges x 20.30..28.24 and out -7.64..7.64 against the casting faces at 20.30/28.25 and +/-7.65) and on the pushrod gallery (221 cells bank L, its outboard spine bar crown measured at out 8.20..8.44 against the casting planes 8.1868..8.4868, 0.3000 cm wide). Between the bulkheads at |x| under 20.3 and out under 8.19 the crown is open: the deck ribs top at 30.00, the gallery at 30.7513 and the spring tubes at 30.2235. So this cover is footed on the two bulkheads alone, its flank walls are cantilevered, and no bolt hex fits a 0.30 cm gallery strip. The same run is why the cover publishes its 16 seats (8 per bank, every one gated onto the bulkhead land by test/ohv-covers.test.mjs) and draws no fastener yet: a cap screw long enough to thread into this crown stands inside iron neither the cover flanges nor the crown has drilled',
+        },
       },
       // Issue #46 (slice 8L-a): the pushrod, the bore its guide machines, and the
       // route the exhaust runner has to take to get out of this head. Every number

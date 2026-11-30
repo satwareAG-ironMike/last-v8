@@ -1294,7 +1294,7 @@ test(`${OHV_LAW}: the OHV valvetrain is drawn where its host iron is cast, and e
   const owed = L.followers('ohv');
   assert.equal(SPEC.variants.ohv.drawn, true, 'the block machines the 16 lifter bores and the build draws the 16 followers that stand in them: the switch has to say so');
   const pending = SPEC.variants.ohv.pendingHardware;
-  assert.ok(Array.isArray(pending) && pending.length > 0, 'drawn: true beside an undrawn train is a claim the spec has to bound: pendingHardware has to name what is still owed');
+  assert.ok(Array.isArray(pending), 'SPEC.variants.ohv.pendingHardware is not a list a reader can check');
   for (const p of pending) {
     assert.ok(owed[p.family] > 0, `pendingHardware names "${p.family}", which this variant's own contract does not owe (${JSON.stringify(owed)})`);
     assert.ok(/^#\d+$/.test(p.issue), `pendingHardware family "${p.family}" is not tied to an open issue: "${p.issue}"`);
@@ -1344,11 +1344,21 @@ test(`${OHV_LAW}: the OHV valvetrain is drawn where its host iron is cast, and e
   };
   const FAMILY_RE = {
     lifters: /^lifter-cyl/, valves: /^valve-cyl\d+-(intake|exhaust)$/, springs: /^spring-cyl\d+-(intake|exhaust)$/,
-    pushrods: /^pushrod-/, rockers: /^rocker(?!-cover)/, covers: /rocker-cover|^cover-/,
+    pushrods: /^pushrod-/, rockers: /^rocker(?!-cover)/, covers: /^rocker-cover-[LR]$/,
   };
+  // Rocker covers are head iron: src/render/heads.js bolts one per bank onto that casting's
+  // crown, so the family has to be measured off the build that draws it. Off the valve train it
+  // reads 0 for as long as the covers exist - the exact drift this law exists to refuse (slice
+  // 8N, issue #46). Counted as members, not as their walls/feet/bolts, because the contract
+  // owes one cover per bank (layout.js followers().covers = Object.keys(SPEC.banks).length).
+  const ohvVariant = 'ohv';
+  const ohvMats = new Proxy({}, { get: (t, k) => (t[k] ??= new THREE.MeshStandardMaterial({ name: String(k) })) });
+  const ohvHeadIron = createHeads(ohvMats, ohvVariant).group;
+  ohvHeadIron.updateMatrixWorld(true);
   const drawn = {
     lifters: lifters.length, valves: drawnGroups(FAMILY_RE.valves), springs: drawnCount(FAMILY_RE.springs),
-    pushrods: drawnCount(FAMILY_RE.pushrods), rockers: drawnCount(FAMILY_RE.rockers), covers: drawnCount(FAMILY_RE.covers),
+    pushrods: drawnCount(FAMILY_RE.pushrods), rockers: drawnCount(FAMILY_RE.rockers),
+    covers: (() => { let n = 0; ohvHeadIron.traverse((o) => { if (FAMILY_RE.covers.test(o.name)) n += 1; }); return n; })(),
   };
   for (const [familyName, n] of Object.entries(drawn)) {
     const listed = pending.some((p) => p.family === familyName);
@@ -1359,6 +1369,16 @@ test(`${OHV_LAW}: the OHV valvetrain is drawn where its host iron is cast, and e
   const named = pending.map((p) => p.family).sort();
   assert.deepEqual(named, Object.keys(drawn).filter((k) => drawn[k] === 0).sort(),
     `pendingHardware has to name exactly the valvetrain families the OHV build does not draw, measured ${named.join(', ')}`);
+  // Slice 8N (issue #16, #46): an empty list is only honest when the build draws everything the
+  // contract owes. drawn: true beside a family the contract counts and the tree draws none of
+  // would leave the gap unlisted and invisible in the record, so the emptiness is measured here
+  // rather than asserted away from the old "pending.length > 0" line - which refused an honest
+  // empty list and nothing else.
+  if (pending.length === 0) {
+    for (const [familyName, want] of Object.entries(owed))
+      assert.equal(drawn[familyName], want,
+        `pendingHardware is empty while the contract owes ${want} ${familyName} and the build draws ${drawn[familyName] ?? 'nothing'}: an empty gap list has to be earned by drawing the whole train`);
+  }
   for (const family of named) {
     const p = pending.find((e) => e.family === family);
     assert.ok(/#16|#51|#45/.test(p.issue), `the "${family}" family is tied to ${p.issue}: the issue that owes it and the issue whose iron it waits on`);

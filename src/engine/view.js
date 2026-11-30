@@ -24,7 +24,7 @@
 //    which is exactly what a service manual draws, and what makes an exploded
 //    view legible rather than a pile.
 import { SPEC, bankOut, bankUp } from './spec.js';
-import { ohvRockerLayout } from './layout.js';
+import { ohvCoverLayout, ohvRockerLayout } from './layout.js';
 import { shellDatums } from './variant.js';
 
 const V = SPEC.view;
@@ -185,6 +185,12 @@ export function explodeRules() {
     rule(/^spring-cyl\d+-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 6),
     rule(/^bucket-cyl\d+-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 7),
     rule(/^cam-cover-[LR]-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 8),
+    // A variant rocker cover is bolted onto ONE bank's fore/aft bulkhead crowns, so it
+    // leaves up that bank's build axis exactly where a DOHC head lifts its cam cover off:
+    // same family, same stage. Its published bolt seats are not drawn iron (issue #80), so
+    // there is nothing to travel with it: the cover group carries its own solids, and a rule
+    // naming a part the build does not draw would be a dead row in this table.
+    rule(/^rocker-cover-[LR]$/, (n) => `bank-${partBank(n)}`, 8),
 
     rule(/^cam-[LR]-(intake|exhaust)$/, 'cams', 2),
 
@@ -384,6 +390,13 @@ export function partLabel(name) {
     const c = SPEC.cylinders.find((k) => k.num === Number(plug[1]));
     const station = c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank, fire ${c.powerTDC}\u00b0` : '';
     return `Spark plug - cylinder ${plug[1]} - ${station}`;
+  }
+  const ohvCover = /^rocker-cover-([LR])$/.exec(name);
+  if (ohvCover) {
+    const side = ohvCover[1] === 'L' ? 'left' : 'right';
+    const C = SPEC.variants.ohv.cover;
+    const lay = ohvCoverLayout('ohv', C.sweepSteps).banks[ohvCover[1]];
+    return `Rocker cover - ${side} bank: a ${C.wall.toFixed(2)} cm cast aluminium closure standing on ${lay.feet.length} foot pads at the head's machined crown plane ${lay.footA.toFixed(4)} with its roof plate at ${lay.ceilingA.toFixed(4)}, holding ${C.air.toFixed(2)} cm of cover air around the ${SPEC.cylinders.length / 2} intake and ${SPEC.cylinders.length / 2} exhaust rocker arms this bank sweeps through their lift, drilled with ${lay.holes.length} plug-access holes through the roof and seated on ${lay.seats.length} bolt seats; the continuous sealing land and the drilled holes its fasteners stand in are ${C.pendingLand.issue} (${C.pendingLand.why})`;
   }
   const cover = /^cam-cover-([LR])-(intake|exhaust)$/.exec(name);
   if (cover) return `Cam cover - ${cover[1] === 'L' ? 'left' : 'right'} bank ${cover[2]}`;

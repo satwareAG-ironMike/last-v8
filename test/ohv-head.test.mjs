@@ -123,7 +123,7 @@ test(`${LAW}: createHeads answers the variant it is given, and the OHV head draw
   }
   const covers = count(group, isCover);
   assert.equal(covers, 0,
-    `the OHV head draws ${covers} DOHC cam covers. SPEC.variants.ohv.pendingHardware names the rocker covers this variant owes; a cover bolted over an empty cam boss is neither.`);
+    `the OHV head draws ${covers} DOHC cam covers. Slice 8N bolts one rocker cover per bank onto this casting's crown instead (src/render/heads.js rockerCover, test/ohv-covers.test.mjs); a cover bolted over an empty cam boss is neither.`);
 });
 
 test(`${LAW}: the DOHC head still carries every cam-carrier solid the published bearing stack implies`, () => {
@@ -716,11 +716,11 @@ test(`${LAW}: ohvRockerLayout() publishes the four rocker shafts the boots it ca
 // drawn; it reads "the ohv valvetrain draws 0 rocker shaft solid(s) []", "shaft-L-intake shows
 // 0 vertices over 0 angular positions in its journal land x -21.9550..-21.0550" and "the ohv
 // valvetrain draws 0 rocker-shaft oil way(s) []".
-// The name is deliberately NOT "rocker-shaft-*": SPEC.variants.ohv.pendingHardware still
-// names the family "rockers" owed, and test/ohv-cam.test.mjs refuses any drawn valvetrain name
-// containing "rocker" while that row is open, test/ohv-valve.test.mjs counts drawn rockers
-// against it and test/screenshots.mjs census does the same. The shaft is the bearing the rockers
-// will ride, not one of them.
+// The name is deliberately NOT "rocker-shaft-*": the valvetrain census laws count every drawn
+// name containing "rocker" as a member of the rocker family (test/ohv-valve.test.mjs and
+// test/valvetrain.test.mjs match /^rocker(?!-cover)/, test/ohv-cam.test.mjs refuses the word
+// outright while a rocker family is owed, test/screenshots.mjs census does the same). The shaft
+// is the bearing the rockers ride, not one of them.
 const SHAFTFAM = /^shaft-[LR]-(intake|exhaust)/;
 const SHAFT = /^shaft-[LR]-(intake|exhaust)$/;
 // Slice 8M-e (issue #16): the 16 rockers. A rocker hub is a bore that rides the shaft, so its
@@ -1460,9 +1460,11 @@ test(`${LAW}: every drawn rocker arm keeps the published cast wall to its head c
   // `heads`: that unit is built with the tree's own SPEC.build.variant (dohc here), so a
   // row asking for units ['heads'] measures DOHC bearing housings and bucket bores -
   // tmp/8me-ironcheck.mjs measured 214640 triangles / 391 meshes of DOHC head against the
-  // 113 meshes createHeads(mats(), 'ohv') draws, and 12 of those OHV meshes (the pushrod
-  // gallery, the five shaft bosses per bank) were in no shell at all. A rocker arm law that
-  // gates the casting it rides has to measure that casting.
+  // 113 meshes createHeads(mats(), 'ohv') drew at slice 8M-e, and 12 of those OHV meshes (the
+  // pushrod gallery, the five shaft bosses per bank) were in no shell at all. A rocker arm law
+  // that gates the casting it rides has to measure that casting, and that casting is 127
+  // meshes / 105192 triangles since slice 8N stood its two rocker covers on it
+  // (tmp/8n-headcount.mjs).
   const ownHeads = headsFor('ohv');
   const iron = engineTriangles(mats(), { variant: 'ohv', units: ['ohvHeads'], extraUnits: { ohvHeads: ownHeads } });
   assert.ok(iron.stats.tris > 20000, `the head shell this law measures drew only ${iron.stats.tris} triangles, so the clearance check is measuring an empty casting`);
@@ -1485,7 +1487,9 @@ test(`${LAW}: every drawn rocker arm keeps the published cast wall to its head c
   // outside the hub face over the 16 levers, and tmp/8me-cost3.mjs -> tmp/v8-8me-cost3.out
   // (output-sha256 67d7bab013f5c0ffc1fa3bc4fd2b59aa63ee05dcec6e57bf1accf4ce15c7c478 - a
   // timing-bearing record, so this hash re-hashes per re-run) measured 13.718 ms per
-  // full-radius triDistance probe against this variant's own 100664-triangle / 113-mesh head
+  // full-radius triDistance probe against the 100664-triangle / 113-mesh head that record
+  // measured at that head (tmp/8n-headcount.mjs counts this variant's head at 105192 triangles /
+  // 127 meshes since slice 8N stood its two covers on it)
   // against 1.797 ms per triDistanceNear probe: the 11400 swept centreline positions this law
   // runs cost 156 s one way and 20.5 s the other, and five sweeps of 89672 vertices is another
   // order of magnitude on top of that.
