@@ -1405,3 +1405,204 @@ test('oil 8O-b: the OHV oracle states the head planes this variant actually cast
   }
   assert.deepEqual(bad, [], 'a variant-blind head map lets an OHV route probe trust iron that is not drawn - the wrong direction for a map to be wrong');
 });
+
+/* ---- slice 8O-c (issue #75): the map has to name the tunnels this head machines ----
+ *
+ * Slice 8O-b put the OHV head's iron in the map. Its bores are still unnamed, and an
+ * unnamed cavity reads `air:` to `boreOffenders`, which no allow list may name. So no
+ * way can open into a rocker shaft or a pushrod guide bore: tmp/v8-8oc-supply.out read
+ * a tip standing half-in `shaft-boss-L-2`'s bore as `air:air x6` and a tip on the axis
+ * as `air:air x87, void:bore-cyl5 x2` - the drilling reaching its bearing is invisible
+ * to the gate that is supposed to prove it. This slice names the tunnels the drawn
+ * tree already machines: the four rocker-shaft line bores (each bored through the five
+ * bearing boots it runs through, and nowhere in the gaps between them) and the sixteen
+ * pushrod guide bores. Every extent below is published - ohvRockerLayout().shafts,
+ * ohvPushrods().rods, ohvCoverLayout().banks[].bootBands - never typed here.
+ */
+
+/** Shortest distance between two 3D segments: how far apart two machined tunnels are. */
+function segGap(a0, a1, b0, b1) {
+  const d = (p, q) => [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const u = d(a0, a1), v = d(b0, b1), w = d(b0, a0);
+  const A = dot(u, u), E = dot(v, v), Cw = dot(u, v), D0 = dot(u, w), F0 = dot(v, w);
+  const denom = A * E - Cw * Cw;
+  let s = 0, t = 0;
+  if (denom > 1e-12) s = Math.max(0, Math.min(1, (Cw * F0 - D0 * E) / denom));
+  t = Math.max(0, Math.min(1, (Cw * s + F0) / E));
+  s = Math.max(0, Math.min(1, (Cw * t - D0) / A));
+  return Math.hypot(...d([a0[0] + u[0] * s, a0[1] + u[1] * s, a0[2] + u[2] * s],
+    [b0[0] + v[0] * t, b0[1] + v[1] * t, b0[2] + v[2] * t]));
+}
+
+test('oil 8O-c: the OHV oracle names the four rocker-shaft tunnels and the sixteen guide tunnels its head machines', async () => {
+  const L = ohvRockerLayout();
+  const C = ohvCoverLayout();
+  const P = ohvPushrods();
+  const ohv = oilOracle('ohv');
+  const dohc = oilOracle('dohc');
+  const K = SPEC.variants.ohv.rocker;
+  // a machined face is iron in this map, so the drawn surface has to sit ON the
+  // published bore radius; 1e-4 cm is a hundredth of the thinnest published wall
+  const CUT = 1e-4;
+  const shaftName = (s) => `ohv-shaft-bore-${s.bank}-${s.valve}`;
+  const guideName = (r) => `ohv-guide-bore-cyl${r.cyl}-${r.valve}`;
+  const bad = [];
+  const holeOf = (o, name) => o.holes.find((h) => h.name === name) ?? null;
+  // what the map CLAIMS at a point, before classify lets the iron in front of it win:
+  // a tunnel test that reaches past its published radius hides in that order
+  const claims = (o, name, p) => holeOf(o, name)?.test(p) === true;
+
+  // 1. the tunnels are named, one per published bore, and this variant names them alone
+  const want = [...L.shafts.map(shaftName), ...P.rods.map(guideName)];
+  const bankFrame = (bank, p) => ({
+    x: p[0], a: p[1] * bankUp(bank)[1] + p[2] * bankUp(bank)[2], o: p[1] * bankOut(bank)[1] + p[2] * bankOut(bank)[2],
+  });
+  const world = (bank, a, o, x) => [x, a * bankUp(bank)[1] + o * bankOut(bank)[1], a * bankUp(bank)[2] + o * bankOut(bank)[2]];
+  if (L.shafts.length !== 4) bad.push(`ohvRockerLayout() publishes ${L.shafts.length} shaft lines, this law maps 2 per bank`);
+  if (P.rods.length !== 16) bad.push(`ohvPushrods() publishes ${P.rods.length} guide bores, the train has 16`);
+  for (const n of want) if (!holeOf(ohv, n)) bad.push(`the ohv void map does not name ${n}`);
+  for (const n of want) if (holeOf(dohc, n)) bad.push(`the dohc void map names ${n}, a bore only the OHV head machines`);
+  for (const n of ['crankcase-void', 'main-bore-fore', 'main-bore-aft', 'ohv-cam-tunnel', ...SPEC.cylinders.map((c) => `bore-cyl${c.num}`)])
+    if (!holeOf(ohv, n)) bad.push(`naming the head's bores lost the block void ${n}`);
+
+  // 2. the drawn tree machines them: no drawn vertex of a boot or the guide gallery
+  //    stands inside the bore that member is cast around
+  const built = createHeads(mats(), SPEC.variants.ohv.id);
+  built.group.updateMatrixWorld(true, true);
+  const V = new THREE.Vector3();
+  const frameVerts = (mesh, bank) => {
+    const out = [];
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      V.fromBufferAttribute(mesh.geometry.attributes.position, i).applyMatrix4(mesh.matrixWorld);
+      out.push(bankFrame(bank, [V.x, V.y, V.z]));
+    }
+    return out;
+  };
+  for (const bank of ['L', 'R']) {
+    const shafts = L.shafts.filter((s) => s.bank === bank);
+    for (const band of C.banks[bank].bootBands) {
+      const mesh = built.group.getObjectByName(band.name);
+      if (!mesh) { bad.push(`${band.name} is not drawn, so its bores are unmeasured`); continue; }
+      const own = shafts.filter((s) => s.journals.some((jx) => jx >= band.x0 && jx <= band.x1));
+      if (own.length !== 2) { bad.push(`${band.name}: ${own.length} shaft lines bore through it`); continue; }
+      const verts = frameVerts(mesh, bank);
+      for (const s of own) {
+        const lo = Math.min(...verts.map((q) => Math.hypot(q.a - s.along, q.o - s.pivotOut)));
+        if (lo < L.shaftBoreR - CUT)
+          bad.push(`${band.name}: drawn iron stands ${lo.toFixed(4)} from the ${s.valve} shaft axis, inside its ${L.shaftBoreR.toFixed(4)} bore`);
+        if (lo > L.shaftBoreR + CUT)
+          bad.push(`${band.name}: its nearest iron to the ${s.valve} shaft axis is ${lo.toFixed(4)}, this member does not carry the ${L.shaftBoreR.toFixed(4)} bore it is published with`);
+      }
+    }
+    const gal = built.group.getObjectByName(`pushrod-gallery-${bank}`);
+    const rods = P.rods.filter((r) => r.bank === bank);
+    if (!gal) bad.push(`pushrod-gallery-${bank} is not drawn, so its ${rods.length} guide bores are unmeasured`);
+    else {
+      const verts = frameVerts(gal, bank);
+      for (const r of rods) {
+        const lo = Math.min(...verts.map((q) => Math.hypot(q.x - r.x, q.o - r.out)));
+        if (lo < P.boreRadius - CUT)
+          bad.push(`pushrod-gallery-${bank}: drawn iron stands ${lo.toFixed(4)} from cyl${r.cyl}'s ${r.valve} guide axis, inside its ${P.boreRadius.toFixed(4)} bore`);
+        if (lo > P.boreRadius + CUT)
+          bad.push(`pushrod-gallery-${bank}: its nearest iron to cyl${r.cyl}'s ${r.valve} guide axis is ${lo.toFixed(4)}, no member carries this published bore`);
+      }
+    }
+  }
+
+  // 3. the named void is the published bore: its axis reads the void, the wall around it
+  //    reads iron, and the member's own window bounds the void in the axis direction
+  for (const s of L.shafts) {
+    const name = shaftName(s);
+    const bands = C.banks[s.bank].bootBands.filter((b) => s.x0 < b.x1 && s.x1 > b.x0);
+    if (bands.length !== 5) bad.push(`${name}: ${bands.length} bearing boots bore it, the layout pairs five journal stations`);
+    for (const jx of s.journals) {
+      const b = bands.find((bb) => jx >= bb.x0 && jx <= bb.x1);
+      if (!b) { bad.push(`${name}: journal x ${jx.toFixed(4)} stands in no drawn bearing boot`); continue; }
+      const axis = ohv.classify(world(s.bank, s.along, s.pivotOut, jx));
+      if (axis.state !== 'void' || axis.name !== name)
+        bad.push(`${name}: its axis at journal ${jx.toFixed(4)} of ${b.name} reads ${axis.state}:${axis.name ?? 'air'}, not its own named tunnel`);
+      for (let k = 0; k < 8; k++) {
+        const th = k * Math.PI / 4;
+        const q = ohv.classify(world(s.bank, s.along + (L.shaftBoreR + K.castWall / 2) * Math.cos(th),
+          s.pivotOut + (L.shaftBoreR + K.castWall / 2) * Math.sin(th), jx));
+        if (q.state !== 'iron') bad.push(`${name}: at ${b.name} the wall at ${k * 45} deg reads ${q.state}:${q.name ?? 'air'}, not iron`);
+      }
+      // the boot's own iron name is the member this tunnel is bored through
+      const wall = ohv.classify(world(s.bank, s.along, s.pivotOut + L.shaftBoreR + K.castWall / 2, jx));
+      if (wall.state !== 'iron' || wall.name !== b.name)
+        bad.push(`${name}: the wall outboard of journal ${jx.toFixed(4)} reads ${wall.state}:${wall.name ?? 'air'}, not ${b.name}'s iron`);
+      // the claimed tunnel is the published bore: it reaches its radius, and it stops
+      // inside the boot's cast wall instead of eating it
+      for (let k = 0; k < 4; k++) {
+        const th = k * Math.PI / 2;
+        const at = (frac) => world(s.bank, s.along + (L.shaftBoreR * frac) * Math.cos(th),
+          s.pivotOut + (L.shaftBoreR * frac) * Math.sin(th), jx);
+        if (!claims(ohv, name, at(0.9)))
+          bad.push(`${name}: the map does not claim its own bore ${L.shaftBoreR.toFixed(4)} off the axis at journal ${jx.toFixed(4)} / ${k * 90} deg`);
+        if (claims(ohv, name, world(s.bank, s.along + (L.shaftBoreR + K.castWall * 0.4) * Math.cos(th),
+          s.pivotOut + (L.shaftBoreR + K.castWall * 0.4) * Math.sin(th), jx)))
+          bad.push(`${name}: the map claims bore space ${L.shaftBoreR.toFixed(4)} + ${(K.castWall * 0.4).toFixed(4)} off the axis at journal ${jx.toFixed(4)} / ${k * 90} deg, inside ${b.name}'s ${K.castWall.toFixed(4)} cm cast wall`);
+      }
+      for (const dx of [-(L.supportHalfWidth - 0.03), L.supportHalfWidth - 0.03, -(L.supportHalfWidth + 0.02), L.supportHalfWidth + 0.02]) {
+        const inLand = Math.abs(dx) < L.supportHalfWidth;
+        if (claims(ohv, name, world(s.bank, s.along, s.pivotOut, jx + dx)) !== inLand)
+          bad.push(`${name}: at x ${(jx + dx).toFixed(4)} the map ${inLand ? 'drops' : 'names'} bore space ${Math.abs(dx).toFixed(2)} from journal ${jx.toFixed(4)}, and the published bearing land is ${L.supportHalfWidth.toFixed(2)} wide`);
+      }
+    }
+    for (const x of [s.x0 - 0.3, s.x1 + 0.3, (C.banks[s.bank].bootBands[0].x1 + C.banks[s.bank].bootBands[1].x0) / 2]) {
+      const q = ohv.classify(world(s.bank, s.along, s.pivotOut, x));
+      if (q.state === 'void' && q.name === name)
+        bad.push(`${name}: the tunnel names space at x ${x.toFixed(4)}, outside the boots that bore it (a shaft line is bored through five boots, not through the gaps between them)`);
+    }
+  }
+  for (const r of P.rods) {
+    const name = guideName(r);
+    const a0 = r.bandFrom - r.bandLen / 2, a1 = r.bandFrom + r.bandLen / 2;
+    const axis = ohv.classify(world(r.bank, (a0 + a1) / 2, r.out, r.x));
+    if (axis.state !== 'void' || axis.name !== name)
+      bad.push(`${name}: its axis reads ${axis.state}:${axis.name ?? 'air'}, not its own named tunnel`);
+    for (let k = 0; k < 8; k++) {
+      const th = k * Math.PI / 4;
+      const q = ohv.classify(world(r.bank, (a0 + a1) / 2, r.out + (P.boreRadius + K.castWall / 2) * Math.sin(th),
+        r.x + (P.boreRadius + K.castWall / 2) * Math.cos(th)));
+      if (q.state !== 'iron') bad.push(`${name}: the hub wall at ${k * 45} deg reads ${q.state}:${q.name ?? 'air'}, not iron`);
+    }
+    for (const [tag, a] of [['floor', a0 - 0.2], ['crown', a1 + 0.2]]) {
+      const q = ohv.classify(world(r.bank, a, r.out, r.x));
+      if (q.state === 'void' && q.name === name)
+        bad.push(`${name}: the tunnel runs ${tag}ward past its ${a0.toFixed(4)}..${a1.toFixed(4)} band to along ${a.toFixed(4)}`);
+    }
+    // the claimed tunnel is the published bore: it reaches its radius in the plane
+    // perpendicular to the bore axis, and it stops inside the hub's cast wall
+    for (let k = 0; k < 4; k++) {
+      const th = k * Math.PI / 2;
+      const at = (rad) => world(r.bank, (a0 + a1) / 2, r.out + rad * Math.sin(th), r.x + rad * Math.cos(th));
+      if (!claims(ohv, name, at(P.boreRadius * 0.9)))
+        bad.push(`${name}: the map does not claim its own bore ${P.boreRadius.toFixed(4)} off the axis at ${k * 90} deg`);
+      if (claims(ohv, name, at(P.boreRadius + K.castWall * 0.4)))
+        bad.push(`${name}: the map claims bore space ${(P.boreRadius + K.castWall * 0.4).toFixed(4)} off the axis at ${k * 90} deg, inside the hub's ${K.castWall.toFixed(4)} cm cast wall`);
+    }
+    for (const [tag, da, want] of [['floor', -r.bandLen / 2 + 0.03, true], ['floor', -r.bandLen / 2 - 0.02, false],
+      ['crown', r.bandLen / 2 - 0.03, true], ['crown', r.bandLen / 2 + 0.02, false]]) {
+      if (claims(ohv, name, world(r.bank, (a0 + a1) / 2 + da, r.out, r.x)) !== want)
+        bad.push(`${name}: at along ${((a0 + a1) / 2 + da).toFixed(4)} the map ${want ? 'drops' : 'names'} bore space, and the machined pushrod band ends at ${a0.toFixed(4)}..${a1.toFixed(4)}`);
+    }
+  }
+
+  // 4. no two machined tunnels intersect: their axes stay further apart than their radii
+  const tunnels = [
+    ...L.shafts.map((s) => ({ name: shaftName(s), r: L.shaftBoreR, p0: world(s.bank, s.along, s.pivotOut, s.x0), p1: world(s.bank, s.along, s.pivotOut, s.x1) })),
+    ...P.rods.map((r) => ({ name: guideName(r), r: P.boreRadius, p0: world(r.bank, r.bandFrom - r.bandLen / 2, r.out, r.x), p1: world(r.bank, r.bandFrom + r.bandLen / 2, r.out, r.x) })),
+  ];
+  for (let i = 0; i < tunnels.length; i++) {
+    for (let j = i + 1; j < tunnels.length; j++) {
+      const a = tunnels[i], b = tunnels[j];
+      const gap = segGap(a.p0, a.p1, b.p0, b.p1);
+      if (gap < a.r + b.r)
+        bad.push(`${a.name} and ${b.name}: their axes come ${gap.toFixed(4)} cm apart, less than their ${a.r.toFixed(4)} + ${b.r.toFixed(4)} radii - one bore would eat the other`);
+    }
+  }
+  assert.deepEqual(bad, [], `${bad.length} clauses fail against the tunnels this head machines:\n  ${bad.join('\n  ')}`);
+  console.log(`oil ohv tunnels: ${ohv.holes.length} named voids (${want.length} machined bores: ${L.shafts.length} shaft lines x 5 boots, ${P.rods.length} guide bores), ${dohc.holes.length} in the dohc map`);
+});
