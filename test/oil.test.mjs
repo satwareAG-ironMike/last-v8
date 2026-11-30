@@ -1377,5 +1377,29 @@ test('oil 8O-b: the OHV oracle states the head planes this variant actually cast
   };
   const invented = [...oracle.iron, ...oracle.solids, ...oracle.spaces].filter(camCarrierMember).map((x) => String(x.drawn ?? x.name));
   if (invented.length) bad.push(`the ohv map names ${invented.length} DOHC cam-carrier members this variant does not draw, first: ${invented.slice(0, 6).join(', ')}`);
+  // 3. the drawn bulkheads are measured against the published inset, not against a typed
+  //    number that happens to equal it today: SPEC.head.bulkheadInset is 2.0000, so a
+  //    render that types 2.0 in its place reads identical until SPEC moves. The control
+  //    pair (tmp/v8-8ob-inset.out) pokes SPEC itself and watches which side follows.
+  const built = createHeads(mats(), SPEC.variants.ohv.id);
+  built.group.updateMatrixWorld(true, true);
+  for (const bank of ['L', 'R']) {
+    for (const [tag, want] of [['fore', [inset, SPEC.head.edgeX]], ['aft', [-SPEC.head.edgeX, -inset]]]) {
+      const o = built.group.getObjectByName(`chimney-${bank}-${tag}`);
+      if (!o) { bad.push(`chimney-${bank}-${tag} is not drawn, so the map's window for it is unmeasured`); continue; }
+      const v = new THREE.Vector3();
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+        v.fromBufferAttribute(o.geometry.attributes.position, i).applyMatrix4(o.matrixWorld);
+        lo = Math.min(lo, v.x); hi = Math.max(hi, v.x);
+      }
+      const e = oracle.iron.find((x) => (x.drawn ?? x.name) === `chimney-${bank}-${tag}`);
+      if (Math.abs(lo - want[0]) > 1e-6 || Math.abs(hi - want[1]) > 1e-6) {
+        bad.push(`chimney-${bank}-${tag}: the tree draws x ${lo.toFixed(4)}..${hi.toFixed(4)} against the published inset window ${want[0].toFixed(4)}..${want[1].toFixed(4)} (SPEC.head.bulkheadInset ${SPEC.head.bulkheadInset})`);
+      } else if (e && (Math.abs(e.claim.x0 - lo) > 1e-6 || Math.abs(e.claim.x1 - hi) > 1e-6)) {
+        bad.push(`chimney-${bank}-${tag}: the map states x ${e.claim.x0.toFixed(4)}..${e.claim.x1.toFixed(4)} against the drawn ${lo.toFixed(4)}..${hi.toFixed(4)}`);
+      }
+    }
+  }
   assert.deepEqual(bad, [], 'a variant-blind head map lets an OHV route probe trust iron that is not drawn - the wrong direction for a map to be wrong');
 });
