@@ -18,8 +18,10 @@ The `ohv` small-block beside it - one central 16-lobe cam in the V driven 2:1 fr
 is `true` because the block casts the lifter gallery and the scene stands its 16 lifters in
 the 16 bores that gallery machines, that cam is ground to `maxLift / rockerRatio`, and its 16
 valves and 16 springs stand on the seats the head machines, and its 16 pushrods ride the
-lifters they are paired with. `SPEC.variants.ohv.pendingHardware` is the measured gap that is
-left - the rockers and the rocker covers. The OHV head casts none of the iron a DOHC head needs
+lifters they are paired with, and 16 rocker levers turn on the four shafts those boots bore -
+one per valve, each a round bar of `SPEC.variants.ohv.rocker.armHalfWidth` on a hub machined to
+`ohvRockerLayout().shaftBoreR`, its two ends standing on their own lifter and its own valve tip.
+`SPEC.variants.ohv.pendingHardware` is the measured gap that is left - the rocker covers. The OHV head casts none of the iron a DOHC head needs
 for its cam (issue #46): no bearing columns, caps, cradles, shells, retainer tabs, cap bolts,
 cam covers or bucket bores - 113 head meshes against the DOHC head's 391 - and its bulkheads are
 machined down to the plane `ohvRockerLayout()` derives for the rocker shafts, where it casts one
