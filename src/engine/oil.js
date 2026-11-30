@@ -15,11 +15,12 @@
 //     machined them into the 5 main shells and the 5 OHV tunnel bushings
 //     (src/render/block.js, gated in test/block.test.mjs); the gasket oil hole and
 //     the rod's internal bore are the two clauses that file names as still open.
-//   SPEC.oil.pending.lifterGallery (#16) - the OHV lifter gallery: no lifter bank is
-//     cast until 8C-3 chooses its option, so there is nothing to feed.
-//   SPEC.oil.pending.ohvMains / ohvInboardGallery (#28) - the OHV fore and aft mains
-//     and the inboard crown gallery: the drawn carriers stand 4.70 cm off the wall
-//     band and no part of the current casting bridges the banks at the crown plane.
+//   SPEC.oil.pending.ohvMains (#28) - the OHV fore and aft mains: the drawn carriers
+//     stand 4.70 cm off the wall band and no iron corridor reaches them.
+//   Slice 8O-a landed what used to be pending beside those: the inboard crown gallery
+//     (issue #28, bored over the crown of the wall band at its own end disc) and the
+//     16 lifter ways that fill the follower bores the cluster ribs machine (issue #16,
+//     issue #75, row A1-G4).
 import {
   BANKS,
   MAIN_CAPS_X,
@@ -30,7 +31,7 @@ import {
   endDiscFaceX,
 } from './spec.js';
 import { bearingStack } from './bearings.js';
-import { camGroupNames, ohvBearings, ohvHousing, panPlanes } from './layout.js';
+import { camGroupNames, ohvBearings, ohvHousing, ohvLifterGallery, panPlanes } from './layout.js';
 
 const B = SPEC.block;
 const HEAD = SPEC.head;
@@ -293,6 +294,72 @@ function dohcCamFeeds(rails) {
   return feeds;
 }
 
+/** Slice 8O-a (issue #28): the crown gallery on the flank that has none beside it,
+ * and the way bored to it. The only iron between the two flanks at the crown plane is
+ * the wall band itself OVER its crown - the skirt flank is the machined cam tunnel and
+ * the deck flank is the liners, both measured in tmp/8o-disc.out - so the supply way
+ * follows the drum at its published mid radius from the gallery the pump already fills,
+ * in 3 degree legs at the gallery's own end, inside the end disc's iron. */
+function ohvCrownLink(out) {
+  const th0 = Math.atan2(out.y, out.z); // the gallery it is fed from, on the drum
+  const th1 = Math.atan2(-out.y, out.z); // its twin on the other flank
+  const d = th1 - th0 > 0 ? th1 - th0 - 2 * Math.PI : th1 - th0; // over the crown
+  const n = Math.max(2, Math.ceil(Math.abs(d) / (OIL.crownLinkStepDeg * DEG)));
+  const path = [];
+  for (let i = 0; i <= n; i++) {
+    const th = th0 + d * (i / n);
+    path.push([out.x1, MID_R * Math.sin(th), MID_R * Math.cos(th)]);
+  }
+  return {
+    id: 'oil-link-ohv-crown',
+    kind: 'link',
+    part: 'oil-link-ohv-crown',
+    gallery: out.id,
+    from: out.id,
+    x: out.x1,
+    drillR: PUMP_R,
+    path,
+    allow: {},
+  };
+}
+
+/** Slice 8O-a (issue #75): the drilling that fills one lifter rib's follower bores.
+ * It leaves the crown gallery on its own flank at the bore's own x, crosses the drum
+ * to the rib's outboard face one rib-mouth-row above the mouth, then breaks inboard
+ * into the rib until its surface is SPEC.oil.lifterFeed.standOffCm inside the machined
+ * follower bore - the same half-in stand-off the 8M-d shaft bores publish. */
+function ohvLifterFeeds(galleries, GAL) {
+  const F = OIL.lifterFeed;
+  const feeds = [];
+  for (const [bank, g] of Object.entries(GAL.banks)) {
+    const flank = galleries.find((x) => Math.sign(x.y) === Math.sign(bankOut(bank)[1]));
+    const mouth = g.axisAlong + g.guideFrom;
+    for (const bore of g.bores) {
+      const rib = g.clusters.findIndex(([x0, x1]) => bore.x >= x0 && bore.x <= x1) + 1;
+      feeds.push({
+        id: `oil-feed-${bore.name}`,
+        kind: 'lifter',
+        bank,
+        bore: bore.name,
+        x: bore.x,
+        rib: `gallery-${bank}-${rib}`,
+        part: `gallery-${bank}-${rib}`,
+        gallery: flank.id,
+        from: flank.id,
+        drillR: FEED_R,
+        path: [
+          [bore.x, flank.y, flank.z],
+          bp(bank, bore.x, mouth + F.alongLeadCm, g.ribOut + F.ribClearCm),
+          bp(bank, bore.x, mouth + F.mouthInCm, g.axisOut + GAL.boreRadius + F.standOffCm),
+        ],
+        // the cavity it breaks into is the gallery itself, and nothing else
+        allow: { oil: [`oil-gallery-lifter-${bore.name}`] },
+      });
+    }
+  }
+  return feeds;
+}
+
 /** The OHV cam feeds: crown gallery, in over the drum, down the tunnel wall, due
  * outboard into the bushing bore - the one azimuth its cast wall stands at r 3.4..4.28. */
 function ohvCamFeeds(gallery, H, G, galY, crownZ) {
@@ -336,6 +403,7 @@ export function oilNetwork(id = SPEC.build.variant) {
   };
 
   let gallery;
+  let inboard = null;
   let pendingGalleries = [];
   let camGalleries = [];
   let links = [];
@@ -343,6 +411,7 @@ export function oilNetwork(id = SPEC.build.variant) {
   let camFeeds;
   let mains;
   let lifterGallery = null;
+  let lifterFeeds = [];
 
   if (v.id === 'dohc') {
     gallery = {
@@ -396,29 +465,36 @@ export function oilNetwork(id = SPEC.build.variant) {
       path: [[-X_GAL, galY, crownZ], [X_GAL, galY, crownZ]],
       allow: {},
     };
-    // its twin stands on the same plane on the other side, and nothing in the
-    // current casting bridges the banks to fill it - issue #28
-    pendingGalleries = [{
+    // its twin stands on the same plane on the other side. Slice 8O-a bored the way
+    // that fills it: the drum itself, over its crown, at the gallery's own end disc
+    const crown = ohvCrownLink(gallery);
+    links = [crown];
+    inboard = {
       id: 'oil-gallery-main-in',
       kind: 'gallery',
       part: 'oil-gallery-main-in',
-      y: -galY,
-      z: crownZ,
+      from: crown.id,
+      y: -gallery.y, // mirrored across the block's own centre plane
+      z: gallery.z,
       r: GAL_R,
-      x0: -X_GAL,
-      x1: X_GAL,
-      issue: OIL.pending.ohvInboardGallery,
-      why: 'no part of the OHV casting bridges the two banks at the tunnel crown plane (tmp/8d-ohvfore.out, tmp/8d-ohvcross3.out)',
-    }];
+      x0: gallery.x0,
+      x1: gallery.x1,
+      drillR: GAL_R,
+      path: [[gallery.x0, -gallery.y, gallery.z], [gallery.x1, -gallery.y, gallery.z]],
+      allow: {},
+    };
     mains = mainFeeds(v.id, gallery);
     camFeeds = ohvCamFeeds(gallery, H, G, galY, crownZ);
+    // the 8C-3 ribs are cast, their followers are drawn, each bore is now fed
+    const lifterGAL = ohvLifterGallery();
+    lifterFeeds = ohvLifterFeeds([gallery, inboard], lifterGAL);
     lifterGallery = {
       id: 'oil-gallery-lifter',
       kind: 'gallery',
       part: 'oil-gallery-lifter',
-      pending: OIL.pending.lifterGallery,
-      feed: null,
-      why: 'the gallery and its 16 bores are cast and their followers are drawn (slice 8C-3a/8C-3b); what is missing is the drilling that feeds this gallery from the main gallery (row A1-G4)',
+      pending: null,
+      fedBy: [gallery.id, inboard.id], // each bank's ribs sit beside its own gallery
+      feeds: lifterFeeds.map((f) => f.id),
     };
   }
 
@@ -433,7 +509,7 @@ export function oilNetwork(id = SPEC.build.variant) {
     reads: gallery.id,
     at: [gallery.x0 + 0.5, gallery.y, gallery.z], // taps the gallery it has to read
   };
-  const feeds = mains.concat(rodFeeds(mains), camFeeds);
+  const feeds = mains.concat(rodFeeds(mains), camFeeds, lifterFeeds);
   const pendingMains = (v.id === 'ohv' ? MAIN_CAPS_X.filter((x) => !OIL.ohvMainStationsX.includes(x)) : [])
     .map((x) => ({
       x,
@@ -449,7 +525,7 @@ export function oilNetwork(id = SPEC.build.variant) {
     pickup,
     gauge,
     supply,
-    galleries: [gallery],
+    galleries: inboard ? [gallery, inboard] : [gallery],
     pendingGalleries,
     camGalleries,
     links,

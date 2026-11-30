@@ -473,6 +473,20 @@ export function partLabel(name) {
     return `Oil main gallery - bored in the crankcase wall band at radius ${SPEC.oil.galleryMidR}, `
       + `${SPEC.oil.galleryR} cm drill, feeding ${SPEC.oil.counts[SPEC.build.variant].mains} mains and this build's cam feeds`;
   }
+  if (name === 'oil-gallery-main-in') {
+    return `Oil main gallery - the OHV inboard flank's twin of the outboard gallery, bored in the crankcase wall `
+      + `band at radius ${SPEC.oil.galleryMidR} on the tunnel crown plane, ${SPEC.oil.galleryR} cm drill, filled by `
+      + 'the crown link and feeding the lifter ribs on this flank';
+  }
+  if (name === 'oil-link-ohv-crown') {
+    return `Crown supply link - OHV wall-band way from the outboard gallery over the crown of the drum at radius `
+      + `${SPEC.oil.galleryMidR}, bored in ${SPEC.oil.crownLinkStepDeg} degree legs at ${SPEC.oil.pumpDrillR} cm to the inboard gallery`;
+  }
+  const oilLifter = /^oil-feed-(lifter-cyl\d+-(intake|exhaust))$/.exec(name);
+  if (oilLifter) {
+    return `Lifter gallery feed - crown gallery to the rib that machines the ${oilLifter[1]} follower bore, breaking `
+      + `${SPEC.oil.lifterFeed.standOffCm} cm inside its wall at ${SPEC.oil.feedDrillR} cm`;
+  }
   if (name === 'oil-pump') {
     return `Oil pump - stands at the published sump train, feeds the main gallery at ${SPEC.oil.pump.r} cm `
       + '(its drive is not modelled in this build)';

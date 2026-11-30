@@ -325,20 +325,20 @@ test('oil: the main gallery is bored in the crankcase wall band and leaves the p
       assert.ok(g.x0 >= bd.min.x && g.x1 <= bd.max.x,
         `${id}: gallery ${g.id} runs outside the drawn block ${bd.min.x}..${bd.max.x}`);
     }
-    // DOHC bored one gallery straight down; OHV bores one per bank side at the
-    // tunnel crown plane, because that is where its iron is - but the drawn casting
-    // bridges neither side to the other (issue #28), so only one of them is filled
-    // by the pump and the other stands here as a named pending clause.
+    // DOHC bores one gallery straight down the valley; OHV bores one per bank flank
+    // at the tunnel crown plane, because that is where its iron is. Slice 8O-a bored
+    // the way that fills the second one, so neither stands pending any more (issue #28).
     const pendingG = net.pendingGalleries ?? [];
     assert.equal(net.galleries.length + pendingG.length, id === 'dohc' ? 1 : 2,
       `${id}: ${net.galleries.length} bored main galleries, ${id === 'dohc' ? '1 expected' : '2 expected'}`);
-    assert.equal(net.galleries.length, 1, `${id}: more than one main gallery is filled by the pump`);
-    assert.deepEqual(pendingG.map((g) => g.issue), id === 'dohc' ? [] : ['#28'],
-      `${id}: the unfilled gallery is not named as pending on issue #28`);
+    assert.equal(net.galleries.length, id === 'dohc' ? 1 : 2,
+      `${id}: ${net.galleries.length} main gallery is filled by the pump, and ${id === 'ohv' ? 'one bank flank has none beside it' : 'the count moved'}`);
+    assert.deepEqual(pendingG.map((g) => g.issue), [],
+      `${id}: ${pendingG.map((g) => g.id).join(', ')} stands unbored with no issue named for it`);
     if (id === 'dohc') assert.equal(Math.abs(net.galleries[0].y) < EPS, true, 'the DOHC gallery is not on the engine centre line');
     else for (const g of net.galleries) {
       assert.equal(Math.abs(g.z - ohvIron().crownZ) < EPS, true, `the OHV gallery is not on the tunnel crown plane ${ohvIron().crownZ}`);
-      assert.ok(g.y > ohvIron().H.skirtHalfY, `the fed OHV gallery at y ${g.y} is not outboard of the skirt flank ${ohvIron().H.skirtHalfY}`);
+      assert.ok(Math.abs(g.y) > ohvIron().H.skirtHalfY, `the fed OHV gallery at y ${g.y} is not on a flank outside the skirt ${ohvIron().H.skirtHalfY}`);
     }
   }
 });
@@ -600,15 +600,21 @@ test('oil: the network is connected from the pump and no bearing in either varia
     const galleries = net.galleries.concat(net.camGalleries ?? []);
     assert.deepEqual(galleries.filter((g) => !seen.has(g.id)).map((g) => g.id), [], `${id}: a gallery is not filled by the pump`);
 
-    // every bearing the published positions name is fed exactly once
+    // every bearing the published positions name is fed exactly once. A follower bore
+    // is a bearing station too: the OHV lifter bores are machined in the block's own
+    // iron, and slice 8O-a opens a drilling inside each of them (issue #75).
     const keys = new Set();
     for (const c of MAIN_CAPS_X) keys.add(`main@${c}`);
     for (const cyl of SPEC.cylinders) keys.add(`rod@${cyl.num}`);
     if (id === 'dohc') for (const g of camGroupNames(id)) for (const x of CAM.bearings) keys.add(`cam@${g}@${x}`);
-    else for (const x of ohvBearings().stations) keys.add(`cam@${x}`);
-    const bearingFeeds = net.feeds.filter((f) => ['main', 'rod', 'cam'].includes(f.kind));
+    else {
+      for (const x of ohvBearings().stations) keys.add(`cam@${x}`);
+      for (const [bank, b] of Object.entries(ohvLifterGallery().banks)) for (const r of b.bores) keys.add(`lifter@${bank}@${r.name}`);
+    }
+    const bearingFeeds = net.feeds.filter((f) => ['main', 'rod', 'cam', 'lifter'].includes(f.kind));
     assert.equal(net.feeds.length, bearingFeeds.length, `${id}: a feed drilling feeds no bearing the published positions name`);
-    const fed = bearingFeeds.map((f) => (f.kind === 'main' ? `main@${f.x}` : f.kind === 'rod' ? `rod@${f.cyl}` : (f.group ? `cam@${f.group}@${f.x}` : `cam@${f.x}`)));
+    const fed = bearingFeeds.map((f) => (f.kind === 'main' ? `main@${f.x}` : f.kind === 'rod' ? `rod@${f.cyl}`
+      : f.kind === 'lifter' ? `lifter@${f.bank}@${f.bore}` : (f.group ? `cam@${f.group}@${f.x}` : `cam@${f.x}`)));
     assert.equal(new Set(fed).size, fed.length, `${id}: a bearing is fed more than once`);
     const pendingMain = (net.pendingMains ?? []).map((p) => `main@${p.x}`);
     const wanted = [...keys].filter((k) => !pendingMain.includes(k)).sort();
@@ -624,12 +630,15 @@ test('oil: every oil count is generated from the published position lists and ma
     const net = o.oilNetwork(id);
     const cams = id === 'dohc' ? camGroupNames(id).length * CAM.bearings.length : ohvBearings().stations.length;
     const want = { mains: MAIN_CAPS_X.length, rods: SPEC.cylinders.length, cams };
+    // the OHV build carries one more bearing station class: the follower bores
+    if (id === 'ohv') want.lifters = Object.values(ohvLifterGallery().banks).reduce((n, b) => n + b.bores.length, 0);
     assert.deepEqual(net.counts, want, `${id}: counts ${JSON.stringify(net.counts)} are not the generated ${JSON.stringify(want)}`);
     assert.deepEqual(SPEC.oil.counts[id], want, `${id}: SPEC.oil.counts.${id} is not generated from the position lists`);
     // a bearing is either fed or named pending; there is no third state
     const pending = (net.pendingMains ?? []).length;
-    assert.equal(net.feeds.length, want.mains + want.rods + want.cams - pending,
-      `${id}: ${net.feeds.length} feed drillings for ${want.mains} mains + ${want.rods} rods + ${want.cams} cams less ${pending} named pending`);
+    assert.equal(net.feeds.length, want.mains + want.rods + want.cams + (want.lifters ?? 0) - pending,
+      `${id}: ${net.feeds.length} feed drillings for ${want.mains} mains + ${want.rods} rods + ${want.cams} cams`
+      + `${want.lifters ? ` + ${want.lifters} follower bores` : ''} less ${pending} named pending`);
   }
   // the numbers the row quotes are the drawn ones, measured live
   const drawn = drawnCamBearings();
@@ -642,23 +651,90 @@ test('oil: every oil count is generated from the published position lists and ma
   }
 });
 
-test('oil: the OHV lifter gallery is cast and its followers are drawn, while the drilling that feeds it stays a named pending clause', async () => {
+test('oil: the OHV block is bored with an inboard crown gallery and the way that supplies it stays on the wall band and over the crown', async () => {
+  const o = await O();
+  const net = o.oilNetwork('ohv');
+  const out = net.galleries.find((g) => g.id === 'oil-gallery-main-out');
+  assert.equal(net.pendingGalleries.length, 0,
+    `issue #28 no longer holds an OHV crown gallery pending, yet ${net.pendingGalleries.map((p) => p.id).join(', ')} is still unbored`);
+  const inn = net.galleries.find((g) => g.id === 'oil-gallery-main-in');
+  assert.ok(inn, 'the OHV network publishes no inboard crown gallery for the flank that has no gallery beside it');
+  assert.deepEqual([inn.y, inn.z, inn.r, inn.x0, inn.x1], [-out.y, out.z, out.r, out.x0, out.x1],
+    `the inboard gallery ${JSON.stringify([inn.y, inn.z, inn.r, inn.x0, inn.x1])} is not its twin mirrored across the block's own centre plane`);
+  const link = net.links.find((l) => l.id === 'oil-link-ohv-crown');
+  assert.ok(link, 'nothing supplies the inboard crown gallery: no way is bored to it');
+  assert.equal(link.from, out.id, `the inboard supply way starts at ${link.from}, not at the gallery the pump already fills`);
+  assert.equal(inn.from, link.id, `the inboard gallery is claimed from ${inn.from}, not from the way bored to it`);
+  assert.equal(link.drillR, SPEC.oil.pumpDrillR, `the inboard supply way is bored at ${link.drillR}, not at the published pump discharge radius`);
+  const rad = link.path.map((p) => Math.hypot(p[1], p[2]));
+  assert.deepEqual(rad.filter((r) => Math.abs(r - SPEC.oil.galleryMidR) > EPS), [],
+    `the inboard supply way leaves the ${SPEC.oil.galleryMidR} cm wall band mid radius it is bored in (${rad.map((r) => r.toFixed(3)).join(', ')})`);
+  // the only iron between the flanks at this plane runs OVER the crown, never under
+  // the skirt: the skirt flank is the machined cam tunnel (tmp/8o-inboard.out)
+  const zs = link.path.map((p) => p[2]);
+  // the crown is reached to within one bored leg of the published arc step
+  const crownZ = SPEC.oil.galleryMidR * Math.cos((SPEC.oil.crownLinkStepDeg * Math.PI) / 180);
+  assert.ok(Math.max(...zs) >= crownZ - EPS,
+    `the inboard supply way never reaches the crown of the wall band (its highest point is z ${Math.max(...zs).toFixed(3)}, one ${SPEC.oil.crownLinkStepDeg} degree leg short of ${SPEC.oil.galleryMidR})`);
+  assert.ok(Math.min(...zs) >= out.z - EPS,
+    `the inboard supply way dips to z ${Math.min(...zs).toFixed(3)}, past the ${out.z.toFixed(3)} crown plane into the machined cam tunnel flank`);
+  assert.equal(SPEC.oil.pending.ohvInboardGallery ?? null, null, 'SPEC.oil still names the inboard crown gallery as an open clause');
+  assert.equal(o.provenance('ohv', inn.id).at(0).id, 'oil-pump', 'the inboard crown gallery does not trace back to the pump');
+});
+
+test('oil: the OHV lifter gallery is fed - one bored way opens inside every cluster rib that machines its follower bores', async () => {
   const o = await O();
   const net = o.oilNetwork('ohv');
   const L = await import('../src/engine/layout.js');
-  // slice 8C-3a cast the gallery, slice 8C-3b drew the 16 followers it bores:
-  // what this clause is still pending on is the FEED, not the gallery
-  assert.equal(SPEC.variants.ohv.drawn, true, 'the oil laws read the OHV lifter gallery as cast iron and its followers as drawn: the switch has to say so');
+  // slice 8C-3a cast the gallery ribs, slice 8C-3b drew the followers they bore;
+  // slice 8O-a bores the way that fills them (issue #75, row A1-G4)
   const GAL = L.ohvLifterGallery();
-  assert.equal(Object.values(GAL.banks).reduce((n, b) => n + b.bores.length, 0), L.followers('ohv').lifters,
+  assert.equal(SPEC.variants.ohv.drawn, true, 'the oil laws read the OHV lifter gallery as cast iron and its followers as drawn: the switch has to say so');
+  const bores = Object.entries(GAL.banks).flatMap(([bank, b]) => b.bores.map((r) => ({ bank, ...r })));
+  assert.equal(bores.length, L.followers('ohv').lifters,
     'the oil clause names a lifter gallery the block does not machine bores for');
-  assert.equal(net.lifterGallery.pending, '#16', 'the lifter gallery feed clause is not named as pending on issue #16');
-  assert.equal(net.lifterGallery.feed, null, 'a lifter gallery feed is claimed while no drilling into that gallery is bored (row A1-G4)');
-  assert.equal(net.feeds.some((f) => f.kind === 'lifter'), false, 'a lifter feed is claimed with no drilling bored for it');
-  assert.ok(net.lifterGallery.why && /drilling/i.test(net.lifterGallery.why),
-    `the pending clause has to say what is missing beside the drawn followers, reads "${net.lifterGallery.why}"`);
-  assert.equal(o.oilSpec('ohv').pendingIssues.includes('#16'), true, 'SPEC.oil does not name issue #16 as the open clause');
-  console.log(`oil lifter gallery: ${GAL.boreRadius.toFixed(4)} cm bores x ${L.followers('ohv').lifters} drawn lifters, feed ${net.lifterGallery.feed === null ? 'null' : 'claimed'} pending ${net.lifterGallery.pending}`);
+  const feeds = net.feeds.filter((f) => f.kind === 'lifter');
+  assert.equal(net.lifterGallery.pending, null, 'a lifter gallery still names a pending clause while its feed ways are published');
+  assert.deepEqual(net.lifterGallery.fedBy, net.galleries.map((g) => g.id),
+    `the lifter gallery names ${JSON.stringify(net.lifterGallery.fedBy)} beside it, not the ${net.galleries.length} crown galleries this build bores`);
+  assert.equal(feeds.length, bores.length, `the OHV network bores ${feeds.length} lifter ways for the ${bores.length} follower bores its ribs machine`);
+  assert.deepEqual(feeds.map((f) => f.id).sort(), bores.map((b) => `oil-feed-${b.name}`).sort(),
+    'a lifter way is not named after the follower bore it opens inside');
+  const F = SPEC.oil.lifterFeed;
+  assert.equal(F.standOffCm, SPEC.oil.feedDrillR / 2,
+    `the lifter way stands ${F.standOffCm} cm off its bore wall, not half the ${SPEC.oil.feedDrillR} cm drilling it is bored at (the 8M-d tipFoot convention)`);
+  const frame = (bank, p) => {
+    const u = bankUp(bank), v = bankOut(bank);
+    return { a: p[1] * u[1] + p[2] * u[2], o: p[1] * v[1] + p[2] * v[2] };
+  };
+  const flank = (bank) => net.galleries.find((g) => Math.sign(g.y) === Math.sign(bankOut(bank)[1]));
+  const bad = [];
+  for (const b of bores) {
+    const f = feeds.find((x) => x.bore === b.name);
+    if (!f) { bad.push(`${b.name}: no bored way names this follower bore`); continue; }
+    const g = GAL.banks[b.bank];
+    const near = flank(b.bank);
+    if (!near) bad.push(`${b.name}: the ${b.bank} bank's flank has no crown gallery beside its rib`);
+    else if (f.from !== near.id) bad.push(`${f.id}: fed from ${f.from}, not from the crown gallery on its own flank (${near.id})`);
+    if (f.bank !== b.bank) bad.push(`${f.id}: names bank ${f.bank} for a bore on bank ${b.bank}`);
+    if (f.x !== b.x) bad.push(`${f.id}: is bored at x ${f.x} for a follower bore at x ${b.x}`);
+    if (f.drillR !== SPEC.oil.feedDrillR) bad.push(`${f.id}: bored at ${f.drillR}, not the published ${SPEC.oil.feedDrillR} cm feed drilling`);
+    const start = frame(b.bank, f.path[0]);
+    if (near && (Math.hypot(start.a - frame(b.bank, [b.x, near.y, near.z]).a, start.o - frame(b.bank, [b.x, near.y, near.z]).o) > EPS))
+      bad.push(`${f.id}: does not start on the axis of the crown gallery it is fed from`);
+    const end = frame(b.bank, f.path.at(-1));
+    const mouth = g.axisAlong + g.guideFrom, top = g.axisAlong + g.guideTo;
+    if (end.a < mouth - EPS || end.a > top + EPS)
+      bad.push(`${f.id}: opens at along ${end.a.toFixed(4)}, outside the ${b.name} mouth window ${mouth.toFixed(4)}..${top.toFixed(4)} its rib machines`);
+    const wall = g.axisOut + GAL.boreRadius;
+    if (Math.abs(end.o - (wall + F.standOffCm)) > EPS)
+      bad.push(`${f.id}: its terminal sits ${end.o.toFixed(4)} out, not ${F.standOffCm} off the ${wall.toFixed(4)} follower bore wall`);
+    if (SPEC.oil.feedDrillR - F.standOffCm <= 0) bad.push(`${f.id}: a ${SPEC.oil.feedDrillR} cm drilling with a ${F.standOffCm} cm stand off opens nothing`);
+    const chain = o.provenance('ohv', f.id);
+    if (chain.at(0).id !== 'oil-pump') bad.push(`${f.id}: does not trace back to the pump (${chain.map((c) => c.id).join(' <- ')})`);
+  }
+  assert.deepEqual(bad, [], `${bad.length} lifter feed clauses fail:\n  ${bad.join('\n  ')}`);
+  console.log(`oil lifter gallery: ${GAL.boreRadius.toFixed(4)} cm bores x ${bores.length} fed by ${feeds.length} ways off ${net.galleries.map((g) => g.id).join(' / ')}`);
 });
 
 test('oil: the DOHC build, its default variant and its published geometry are untouched by the oil system', async () => {

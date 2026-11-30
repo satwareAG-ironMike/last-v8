@@ -678,6 +678,22 @@ function oilSpaces(id) {
       return r2(p[1], p[2] + C) >= OB.journalR - EPS && r2(p[1], p[2] + C) <= OB.shellIdR + EPS
         && Math.abs(p[0] - sx) <= (OB.windows[i][1] - OB.windows[i][0]) / 2 + EPS;
     }));
+    // Slice 8O-a (issues #16, #75): the 16 follower bores the 8C-3 cluster ribs machine
+    // ARE the OHV lifter gallery - the pressurized cavity a feed way breaks into. The
+    // iron map above already carves them out of the rib; here they are named as the oil
+    // space they are, so a feed can name the gallery it fills while every other void in
+    // the block stays forbidden to it.
+    const GAL = ohvLifterGallery();
+    for (const bank of ['L', 'R']) {
+      const g = GAL.banks[bank];
+      for (const b of g.bores) {
+        push(`oil-gallery-lifter-${b.name}`, (p) => {
+          const q = F[bank].of(p);
+          return q.a >= g.axisAlong + g.guideFrom - EPS && q.a <= g.axisAlong + g.guideTo + EPS
+            && Math.hypot(q.x - b.x, q.o - g.axisOut) <= GAL.boreRadius + EPS;
+        });
+      }
+    }
   }
   // the one plane every block-to-head oil passage must cross: the compressed gasket
   // band between the block deck and the head deck, outboard of the gasket bore
