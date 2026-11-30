@@ -928,6 +928,21 @@ SPEC.oil = {
   linkFloorCm: 9.25, // where a flank column leaves the wall-band arc, beside its liner
   deckFaceClrCm: 0.05, // a column breaks into the deck passage this below the deck face
   deckRiseCm: 0.8, // and stands this above it, into the rail
+  // slice 8O-a (issues #28, #75): the crown gallery each bank's own flank has beside
+  // it, and the ways that feed the lifter ribs beside it. The stands are the corridor
+  // points the sampled drills actually ran along (tmp/8o-inboard.out, tmp/8o-disc.out,
+  // tmp/8o-feed.out): the only iron between the two flanks at the crown plane runs
+  // OVER the crown of the wall band at its mid radius - the skirt flank is the
+  // machined cam tunnel, the deck flank is the liners - and a lifter way leaves its
+  // gallery at its follower bore's own x, crosses the drum to the rib's outboard face
+  // and breaks inboard until its surface stands inside the machined bore.
+  crownLinkStepDeg: 3, // a drum arc is bored in 3 degree legs, the flankLeg step
+  lifterFeed: {
+    alongLeadCm: 1.0, // how far up the rib's mouth row the way crosses its outboard face
+    ribClearCm: 0.25, // and this far outside that face, in the rib's own cast skin
+    mouthInCm: 0.6, // where it turns inboard: this up from the mouth of the bore
+    standOffCm: SPEC.cam.bearing.oilHoleR / 2, // the 8M-d tipFoot stand off: half the drilling is in the bore
+  },
   camFeedCrossCm: SPEC.manifold.exFlangeA1 + 0.7, // the crossing over the housing tie rib
   camFeedOutRunCm: 3.0, // how far past the cam axis it crosses, clear of the riser
   camFeedStandCm: 4.4, // its approach stands off the line bore, at the cradle azimuth
@@ -968,9 +983,11 @@ SPEC.oil = {
       // one bushing at each machined tunnel face plus one in each gap between the
       // published cylinder stations - the same window list src/engine/layout.js bores
       cams: SPEC.block.stations.length + 1,
+      // every cylinder is driven by an intake and an exhaust follower bored in its rib
+      lifters: SPEC.cylinders.length * 2,
     },
   },
-  pendingIssues: ['#8', '#16', '#28'],
+  pendingIssues: ['#8', '#28'],
   pending: {
     drawnHoles: {
       // 8D-2a drew the oil assembly; 8D-2b drills the iron it feeds: main shells
@@ -983,9 +1000,7 @@ SPEC.oil = {
         'the crank throw way that feeds the rod bearings',
       ],
     },
-    lifterGallery: '#16', // the gallery is cast and its 16 lifters are drawn; the FEED drilling is still owed (row A1-G4)
     ohvMains: '#28', // the OHV fore/aft mains stand off the wall band with no iron route
-    ohvInboardGallery: '#28', // nothing bridges the banks at its crown plane
   },
 };
 
