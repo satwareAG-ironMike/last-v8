@@ -23,7 +23,7 @@ import {
   SPEC, BANKS, DEG, bankPoint, bankOut, bankUp, camAxisBank, HEAD_TOP_A,
 } from '../engine/spec.js';
 import { bearingStack } from '../engine/bearings.js';
-import { ohvPushrods, variantEntry, ohvRockerLayout } from '../engine/layout.js';
+import { ohvCoverLayout, ohvPushrods, variantEntry, ohvRockerLayout } from '../engine/layout.js';
 import { camAxisPoint, valveAxisDir, valveSeatPoint } from '../engine/timing.js';
 import { boxInBank, latheBank, latheX } from './parts.js';
 import {
@@ -646,6 +646,59 @@ function camCover(bank, valve, materials) {
 }
 
 /**
+ * Bolt-on rocker cover (issue #46, slice 8N): the iron that closes this variant's rocker train
+ * in place of the cam bosses a DOHC head carries. Nothing here is typed: src/engine/layout.js
+ * ohvCoverLayout solves the cavity from ohvRockerSweep (the envelope the 8 levers of this bank
+ * sweep through their lift), the five rocker-shaft boots this head casts, the rocker shafts
+ * themselves and the plug hex/boot stack, and publishes the roof plane, the fore/aft bulkhead
+ * pads the cover stands on, the 8 bolt seats and the 4 plug-access holes. test/ohv-covers.test.mjs
+ * is the law; SPEC.variants.ohv.cover publishes the iron and the air.
+ *
+ * Every wall stands on the OUTSIDE of its published cavity face, so the cover's inner faces ARE
+ * the cavity, and the roof plate stands on the wall tops. The two foot flanges are the only
+ * iron that touches the head: tmp/v8-8n-crown2.out measured crown land at machinedTopA on the
+ * fore and aft bulkhead crowns and on the 0.30 cm pushrod-gallery spine only, so the flanges are
+ * footed on the bulkheads and the flank walls are cantilevered (issue #80 carries the sealing
+ * land this head still owes, and SPEC.variants.ohv.cover.pendingLand says so on the part).
+ */
+function rockerCover(bank, materials) {
+  const C = SPEC.variants.ohv.cover;
+  const L = ohvCoverLayout('ohv', C.sweepSteps).banks[bank];
+  const cav = L.cavity, wall = C.wall;
+  const cover = new THREE.Group();
+  cover.name = `rocker-cover-${bank}`;
+  const put = (name, geometry, kind = 'cover') =>
+    cover.add(mesh(`${cover.name}-${name}`, geometry, materials.castAluminumHead, kind));
+
+  // Roof plate: one machined slab over the wall tops, drilled through at every plug axis so a
+  // plug's terminal reaches its boss from outside while the boot stays under the roof. The hole
+  // is cut on a fine circle: the access air this cover publishes is measured against drawn plug
+  // iron, and a coarse polygon would eat it.
+  put('plate', machined(bank, XHAT(), bankOutV(bank), bankUpV(bank), [
+    [cav.x0 - wall, cav.out0 - wall], [cav.x1 + wall, cav.out0 - wall],
+    [cav.x1 + wall, cav.out1 + wall], [cav.x0 - wall, cav.out1 + wall],
+  ], L.holes.map((h) => [h.x, h.out, h.r]), { axial: [L.ceilingA, L.ceilingA + wall] }, 64));
+
+  // Four flank walls, each a slab standing outboard of the cavity face it bounds.
+  for (const [name, x0, x1, o0, o1] of [
+    ['wall-fore', cav.x1, cav.x1 + wall, cav.out0 - wall, cav.out1 + wall],
+    ['wall-aft', cav.x0 - wall, cav.x0, cav.out0 - wall, cav.out1 + wall],
+    ['wall-out', cav.x0 - wall, cav.x1 + wall, cav.out1, cav.out1 + wall],
+    ['wall-in', cav.x0 - wall, cav.x1 + wall, cav.out0 - wall, cav.out0],
+  ]) put(name, boxInBank(bank, L.footA, L.ceilingA, o0, o1, x0, x1, 0.2));
+
+  // The two footed legs: each flange stands flat on one bulkhead crown, from the outer face of
+  // its own wall out to inside the edge of the land it is allowed to stand on.
+  for (const f of L.feet)
+    put(`foot-${f.end}`, boxInBank(bank, f.along0, f.along1, f.out0, f.out1, f.x0, f.x1, 0.15));
+
+  cover.userData.ceilingA = L.ceilingA;
+  cover.userData.footA = L.footA;
+  cover.userData.pendingLand = C.pendingLand.issue;
+  return cover;
+}
+
+/**
  * The 56 cap bolts, two per split bearing column, one each side of the cam axis line.
  * Each stands on the published bolt line - mid of the tab span from the line bore out
  * to the tab edge - with its head on the machined top face of the cap tab and its
@@ -703,9 +756,14 @@ export function createHeads(materials, variant = SPEC.build.variant) {
     group.add(gasket);
 
     // bolt-on cam covers close the split-cap plane the cam bearings stand under.
-    // An OHV head has no cam boss to close: SPEC.variants.ohv.pendingHardware names
-    // the rocker covers that replace them (issue #46, slice 8K).
-    if (camCarrier) for (const valve of valves) group.add(camCover(bank, valve, materials));
+    // An OHV head has no cam boss to close: it carries one rocker cover per bank instead,
+    // footed on the fore/aft bulkhead crowns (slice 8N, issue #46; the sealing land this head
+    // still owes between them is SPEC.variants.ohv.cover.pendingLand, issue #80).
+    if (camCarrier) {
+      for (const valve of valves) group.add(camCover(bank, valve, materials));
+    } else {
+      group.add(rockerCover(bank, materials));
+    }
   }
 
   const bolts = instancedBolts(
