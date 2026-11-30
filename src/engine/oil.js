@@ -450,7 +450,14 @@ function ohvHeadCorridor(bank, flank, RL, C, P) {
     x: colX,
     x0: colX,
     x1: colX,
-    drillR: PUMP_R,
+    // bored at the feed radius, like every other radial shell way in this build and
+    // like the DOHC block's own oil-link-<bank>-out-x* ways: the flank climb runs
+    // between the two jacket bands (SPEC.coolant jackets stand at out 5.85..6.05 and
+    // 6.45..6.65) and at SPEC.oil.railOut a 0.1 cm drilling leaves exactly the
+    // published SPEC.coolant.webCm 0.1 cm web to each of them. At the pump's 0.3 cm
+    // way the same climb eats the water - tmp/8od-water.mjs -> tmp/v8-8od-water.out,
+    // and test/block.test.mjs A1-G6 8E is what measured it.
+    drillR: FEED_R,
     path: [start, ...arc.slice(1),
       bp(bank, colX, B.deckA + OIL.deckFaceClrCm, RAIL_OUT),
       bp(bank, colX, B.deckA + OIL.deckRiseCm, RAIL_OUT),

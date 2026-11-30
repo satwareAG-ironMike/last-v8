@@ -1053,7 +1053,10 @@ test('oil 8D-2a: every drawn oil member is inspectable by name and only the sump
     // the iron the feeds are bored in, as the live world draws it: a feed whose
     // userData.part names nothing in the tree is a provenance claim with no object
     const iron = posed(createBlock(mats(), variant));
-    iron.add(posed(createCranktrain(mats()).group), posed(createHeads(mats(), SPEC.build.variant).group));
+    // the heads of the variant under test, not of whatever SPEC.build defaults to: a
+    // shaft boot is a casting feature of the OHV head, so measuring the ohv feeds
+    // against DOHC iron could never find the boss they are bored in
+    iron.add(posed(createCranktrain(mats()).group), posed(createHeads(mats(), variant).group));
     for (const bore of publishedBores(net)) {
       assert.equal(explodeRuleFor(bore.id), null, `a teardown rule moves ${bore.id} out of ${bore.part}, which it is drilled into`);
       assert.notEqual(partLabel(bore.id), bore.id, `${bore.id} has no menu label, so the inspection list drops it`);
@@ -1718,7 +1721,11 @@ test('oil 8O-d: the OHV head drills its own supply corridor - a link up one bear
     if (riser.from !== gallery.id) bad.push(`${riser.id}: fed from ${riser.from}, not from the head gallery it stands in`);
     if (band.from !== riser.id) bad.push(`${band.id}: fed from ${band.from}, not from the riser that reaches its plane`);
     for (const [tag, w] of [['link', link], ['riser', riser], ['gallery', gallery], ['band', band]]) {
-      const wantR = tag === 'link' ? SPEC.oil.pumpDrillR : R;
+      // every way of this corridor is bored at the published radial shell way, the same
+      // one the DOHC block's oil-link-<bank>-out-x* flank climbs carry: at SPEC.oil.railOut
+      // the block jacket leaves a 0.1 cm web to a 0.1 cm drilling and eats a 0.3 cm one
+      // (tmp/8od-water.mjs -> tmp/v8-8od-water.out, gated by test/block.test.mjs A1-G6 8E)
+      const wantR = R;
       if (w.drillR !== wantR) bad.push(`${w.id}: bored at ${w.drillR}, not the published ${wantR} cm way`);
       if (w.path.length < 2) bad.push(`${w.id}: a head way with no drilling path`);
     }
