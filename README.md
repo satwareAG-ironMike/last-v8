@@ -14,17 +14,26 @@ engine name and the id plate lines are all generated from the switch. `src/engin
 is the one door that sets it: the page address `/?variant=ohv` boots the OHV build, an
 unpublished name is refused and named, and with no address the default `dohc` build boots.
 The `ohv` small-block beside it - one central 16-lobe cam in the V driven 2:1 from the crank
-10.8 cm below the crank centre on the V bisector - is drawn in part: `SPEC.variants.ohv.drawn`
+10.8 cm below the crank centre on the V bisector - stands its whole valvetrain: `SPEC.variants.ohv.drawn`
 is `true` because the block casts the lifter gallery and the scene stands its 16 lifters in
 the 16 bores that gallery machines, that cam is ground to `maxLift / rockerRatio`, and its 16
 valves and 16 springs stand on the seats the head machines, and its 16 pushrods ride the
 lifters they are paired with, and 16 rocker levers turn on the four shafts those boots bore -
 one per valve, each a round bar of `SPEC.variants.ohv.rocker.armHalfWidth` on a hub machined to
-`ohvRockerLayout().shaftBoreR`, its two ends standing on their own lifter and its own valve tip.
-`SPEC.variants.ohv.pendingHardware` is the measured gap that is left - the rocker covers. The OHV head casts none of the iron a DOHC head needs
+`ohvRockerLayout().shaftBoreR`, its two ends standing on their own lifter and its own valve tip -
+and each bank then closes under a rocker cover of its own, `rocker-cover-L` / `rocker-cover-R`,
+drawn by `src/render/heads.js rockerCover()` out of the swept-lever cavity `src/engine/layout.js
+ohvCoverLayout()` derives. `SPEC.variants.ohv.pendingHardware` is empty: every valvetrain
+family the switch owes stands in the scene. What this head still owes is machined iron rather
+than hardware - `SPEC.variants.ohv.cover.pendingLand` publishes that the cover's two feet stand
+on the fore and aft bulkhead crowns only, with no continuous sealing land between them and no
+drilled holes for the seats that layout publishes, which issue #80 files. The cover's part
+counts are printed by `node test/screenshots.mjs` and by `test/ohv-covers.test.mjs` off the
+drawn tree rather than repeated here. The OHV head casts none of the iron a DOHC head needs
 for its cam (issue #46): no bearing columns, caps, cradles, shells, retainer tabs, cap bolts,
-cam covers or bucket bores - 113 head meshes against the DOHC head's 391 - and its bulkheads are
-machined down to the plane `ohvRockerLayout()` derives for the rocker shafts, where it casts one
+cam covers or bucket bores - `test/ohv-head.test.mjs` gates that absence against the DOHC
+census - and its bulkheads are machined down to the plane `ohvRockerLayout()` derives for the
+rocker shafts, where it casts one
 boot per journal pair (`shaft-boss-L-1..5` / `shaft-boss-R-1..5`) with both shaft bores bored
 through it as tunnels. Four turned shafts turn in those bores, each carrying its
 `SPEC.oil.feedDrillR` way and one outlet per journal, and the drilling that feeds them is
