@@ -100,6 +100,15 @@ const holdsCavity = (cav, inner, pad, footA) =>
   cav.out0 <= inner.out0 - pad && cav.out1 >= inner.out1 + pad &&
   cav.along0 <= Math.max(inner.along0, footA) + EPS && cav.along1 >= inner.along1 + pad;
 const fmt = (b) => `x ${b.x0.toFixed(4)}..${b.x1.toFixed(4)} along ${b.along0.toFixed(4)}..${b.along1.toFixed(4)} out ${b.out0.toFixed(4)}..${b.out1.toFixed(4)}`;
+// Two DERIVED boxes compared for coincidence: a drawn solid posed through the bank-frame matrix
+// reads its own planes at 1e-6 cm off where they were authored (tmp/8n-bootsdiag.mjs measured
+// 9.607e-7 cm worst over the five boots of a bank), so a face may stand no further out than
+// this. Not air: cover air is gated by holdsCavity with the published number as the pad.
+const FIT = 1e-4;
+const fits = (outer, inner) =>
+  outer.x0 <= inner.x0 + FIT && outer.x1 >= inner.x1 - FIT &&
+  outer.along0 <= inner.along0 + FIT && outer.along1 >= inner.along1 - FIT &&
+  outer.out0 <= inner.out0 + FIT && outer.out1 >= inner.out1 - FIT;
 const stationsOf = (bank) => SPEC.cylinders.filter((c) => c.bank === bank).map((c) => SPEC.block.stations[c.station]);
 
 const build = (variant = 'ohv') => {
@@ -113,12 +122,14 @@ const build = (variant = 'ohv') => {
 
 const meshesOf = (root, keep, skip) => {
   const out = [];
-  const walk = (o) => {
-    if (skip && skip.test(String(o.name))) return;
+  // the root is never skipped: laws call this with a Group whose own name is the family they
+  // are measuring, and they want what hangs under it.
+  const walk = (o, isRoot) => {
+    if (!isRoot && skip && skip.test(String(o.name))) return;
     if (o.isMesh && keep.test(String(o.name))) out.push(o);
-    for (const kid of o.children) walk(kid);
+    for (const kid of o.children) walk(kid, false);
   };
-  walk(root);
+  walk(root, true);
   return out;
 };
 
@@ -255,8 +266,16 @@ test(`${LAW} covers: the OHV head draws one rocker cover per bank and no cam cov
     const cover = heads.getObjectByName(`rocker-cover-${bank}`);
     assert.ok(cover, `rocker-cover-${bank} missing from the OHV head`);
     const named = meshesOf(cover, /.*/, /^rocker-cover-[LR]$/).map((o) => String(o.name));
-    for (const piece of ['plate', 'wall-fore', 'wall-aft', 'wall-in', 'wall-out', 'bolts'])
+    for (const piece of ['plate', 'wall-fore', 'wall-aft', 'wall-in', 'wall-out'])
       assert.ok(named.includes(`rocker-cover-${bank}-${piece}`), `rocker-cover-${bank} carries no ${piece} (it draws ${named.join(', ')})`);
+    // No fastener is drawn on this cover today, and that is the honest shape of the slice:
+    // ohvCoverLayout publishes the 8 seats per bank and clause (6) gates every one of them onto
+    // crown land, but issue #80 measures that this head carries no sealing land between the
+    // bulkheads and no drilled bolt holes anywhere - a cap screw long enough to thread into this
+    // crown would end up cast inside the iron it is supposed to bolt to.
+    const drawnBolts = named.filter((n) => /bolt/.test(n));
+    assert.equal(drawnBolts.length, 0,
+      `rocker-cover-${bank} draws ${drawnBolts.join(', ')} while neither this cover's flanges nor the crown it stands on carries the drillings issue #80 says they need`);
     const feet = named.filter((n) => /-foot-/.test(n));
     assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads; tmp/v8-8n-land.out measured that this head machines crown land only on its fore and aft bulkheads and on the 0.30 cm gallery spine, so this cover has exactly a fore pad and an aft pad and its flank walls are cantilevered (issue #80)`);
     const lay = ohvCoverLayout('ohv', STEPS).banks[bank];
@@ -298,7 +317,22 @@ test(`${LAW} cavity: the cover encloses the swept lever iron, the shaft boots an
     let bootBox = box();
     for (const o of drawnBoots) bootBox = union(bootBox, frameBox(o, bank));
     need.push({ at: `the ${bank} rocker-shaft boots as drawn`, box: bootBox });
-    assert.ok(holds(lay.banks[bank].boots, bootBox), `ohvCoverLayout().banks.${bank}.boots ${fmt(lay.banks[bank].boots)} does not hold the drawn boot iron ${fmt(bootBox)}: the cover would be sized on an envelope that misses cast iron`);
+    assert.ok(fits(lay.banks[bank].boots, bootBox), `ohvCoverLayout().banks.${bank}.boots ${fmt(lay.banks[bank].boots)} does not hold the drawn boot iron ${fmt(bootBox)}: the cover would be sized on an envelope that misses cast iron`);
+    // The spring row: the inboard-most iron this cover stands over. Its upper coils reach past
+    // the lever sweep inboard, so a cavity sized on the sweep alone puts the inboard wall through
+    // them (test/heads.test.mjs caught 24 vertices of spring-cyl1-intake inside such a wall).
+    const bankCyls = SPEC.cylinders.filter((k) => k.bank === bank).map((k) => k.num);
+    const drawnSprings = meshesOf(valvetrain, /^spring-cyl\d+-(intake|exhaust)$/)
+      .filter((o) => bankCyls.includes(Number(/cyl(\d+)/.exec(String(o.name))[1])));
+    assert.equal(drawnSprings.length, bankCyls.length * valves.length,
+      `bank ${bank} draws ${drawnSprings.length} valve springs; the cover's inboard wall is sized on this row and has to see all of it`);
+    let rowBox = box();
+    for (const o of drawnSprings) {
+      const b = frameBox(o, bank);
+      rowBox = union(rowBox, { ...b, along0: Math.max(b.along0, cav.footA) });
+    }
+    assert.ok(fits(lay.banks[bank].valveRow, rowBox), `ohvCoverLayout().banks.${bank}.valveRow ${fmt(lay.banks[bank].valveRow)} does not hold the drawn spring row ${fmt(rowBox)}: the cover would be sized on an envelope that misses valve iron`);
+    need.push({ at: 'the bank spring row as drawn', box: rowBox });
     // The plug hex and boot stand above the crown; the thread and nose below it belong to
     // the combustion chamber, and no cover has to hold them.
     for (const c of SPEC.cylinders.filter((k) => k.bank === bank)) {
@@ -423,18 +457,17 @@ test(`${LAW} foot: every cover foot pad and every bolt seat stands on crown land
     };
     const feet = meshesOf(cover, /-foot-/, /^rocker-cover-[LR]$/);
     assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads (issue #80: land exists at the fore and aft bulkhead crowns only)`);
-    const seats = [];
-    const bolts = cover.getObjectByName(`rocker-cover-${bank}-bolts`);
-    assert.ok(bolts?.isInstancedMesh, `rocker-cover-${bank} has no instanced rocker-cover-${bank}-bolts set`);
-    const m = new THREE.Matrix4();
-    for (let i = 0; i < bolts.count; i++) {
-      bolts.getMatrixAt(i, m);
-      const p = new THREE.Vector3().setFromMatrixPosition(m);
-      const f = { x: p.x, along: p.dot(up), out: p.dot(ou) };
-      assert.ok(Math.abs(f.along - (lay2.footA + C.foot)) < 1e-3,
-        `rocker-cover-${bank} bolt ${i} stands at along ${f.along.toFixed(4)}, not on the cover foot top face ${lay2.footA.toFixed(4)} + ${C.foot}`);
-      seats.push(f);
-    }
+    // The joint this cover publishes: 4 seats in the corners of each footed leg. They are
+    // published, not drawn - issue #80 carries the drilled holes a fastener stands in, and a cap
+    // screw long enough to thread into this crown would end up inside iron neither the flanges
+    // nor the crown has machined. Gating every seat onto crown land is the law a drawn bolt has
+    // to satisfy first, so the seats are measured here exactly as drawn iron would be.
+    const seats = lay2.seats;
+    assert.equal(seats.length, feet.length * 4,
+      `bank ${bank} publishes ${seats.length} cover seats for ${feet.length} footed legs: 4 per leg is the joint this cover is built on`);
+    for (const s of seats)
+      assert.ok(Math.abs(s.along - (lay2.footA + C.foot)) < EPS,
+        `bank ${bank} seat x ${s.x.toFixed(4)} out ${s.out.toFixed(4)} stands at along ${s.along.toFixed(4)}, not on the cover foot top face ${lay2.footA.toFixed(4)} + ${C.foot}`);
     for (const o of feet) {
       const b = frameBox(o, bank);
       const foot = lay2.feet.find((q) => q.name === o.name);
@@ -487,8 +520,12 @@ test(`${LAW} stand: no cover iron is cast inside the head it bolts onto, and uns
     const cover = heads.getObjectByName(`rocker-cover-${bank}`);
     assert.ok(cover, `rocker-cover-${bank} missing`);
     const iron = meshesOf(cover, /.*/, /^rocker-cover-[LR]$/).filter((o) => !o.isInstancedMesh);
-    const headParts = heads.children.filter((o) => String(o.name) !== `rocker-cover-${bank}`);
-    const tris = trisOf(headParts);
+    // the casting this cover bolts onto, and only the casting: the instanced deck bolts and the
+    // copper gasket rings are iron too but they are not the head this law keeps cover iron off
+    const casting = heads.getObjectByName(`head-${bank}`);
+    assert.ok(casting, `no head-${bank} casting to bolt this cover onto`);
+    const headIron = meshesOf(casting, /.*/);
+    const tris = trisOf(casting);
     const up = V3(bankUp(bank));
     // A mating face is coincident ON PURPOSE: the cover's foot face stands ON the crown plane
     // it bolts onto, so a probe that counted a head face at the vertex's own plane would read
@@ -518,7 +555,7 @@ test(`${LAW} stand: no cover iron is cast inside the head it bolts onto, and uns
     // under machinedTopA - keeps cover castAir off the cover's own iron.
     const coverShell = newShell();
     for (const o of iron) shellAdd(coverShell, o);
-    const rising = headParts.filter((o) => frameBox(o, bank).along1 > footA + DELTA);
+    const rising = headIron.filter((o) => frameBox(o, bank).along1 > footA + DELTA);
     assert.ok(rising.length >= 5, `bank ${bank}: only ${rising.length} drawn head meshes rise above the cover's foot plane ${footA.toFixed(4)}; the five rocker-shaft boots this cover stands between have to be measured against its iron`);
     let tightest = { d: Infinity, who: '', off: '' };
     for (const o of rising) {

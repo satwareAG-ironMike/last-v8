@@ -8,10 +8,12 @@
 // B); the follower path they were waiting on landed in slice 8I (issue #45:
 // SPEC.variants.ohv.rockerRatio = 1.5, the cam ground to maxLift / ratio).
 //
-// What this file does NOT draw and says so out loud: the 16 pushrods, the 16
-// rockers and the 2 rocker covers (slice 8K), and the head/block iron those
-// stand on. The lift law here stops at the valve tip, which is the interface 8K
-// presses a rocker pad onto.
+// What this file does not draw, and says so: the head and block iron the train stands on. The
+// 16 pushrods and 16 rockers landed in slices 8L-a and 8M-e and are measured here against the
+// drawn tree; the 2 rocker covers are head iron (src/render/heads.js), counted here off
+// createHeads because that is the only build that draws them, and gated part by part in
+// test/ohv-covers.test.mjs (slice 8N). The lift law here stops at the valve tip, which is the
+// interface a rocker pad presses onto.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -22,6 +24,7 @@ import { ohvLift, ohvValveLift, ohvValvePoint, ohvCamLiftCm } from '../src/engin
 import { plugStack, stackSegmentAt } from './support/plug-stack.mjs';
 import { rockerLine, armsAt } from './support/ohv-lever.mjs';
 import { createValvetrain } from '../src/render/valvetrain.js';
+import { createHeads } from '../src/render/heads.js';
 import { partLabel, explodeRules } from '../src/engine/view.js';
 
 const H = SPEC.head;
@@ -41,6 +44,18 @@ function ohvTrain() {
   const built = createValvetrain(mats(), 'ohv');
   built.group.updateMatrixWorld(true);
   return built;
+}
+
+/**
+ * The OHV head casting. Rocker covers are head iron - src/render/heads.js bolts them onto that
+ * casting's crown - so the family count that sizes pendingHardware has to be read off the build
+ * that draws them. Read off the valve train instead it stays 0 forever and the spec keeps naming
+ * a family the tree already draws (slice 8N, issue #46).
+ */
+function ohvHeads(variant = 'ohv') {
+  const built = createHeads(mats(), variant);
+  built.group.updateMatrixWorld(true);
+  return built.group;
 }
 
 /** Drawn meshes of one family, by the name pattern the DOHC row already uses. */
@@ -387,7 +402,9 @@ test(`${LAW}: pendingHardware names exactly the valvetrain families this build d
     springs: family(group, /^spring-cyl\d+-(intake|exhaust)$/).length,
     pushrods: anyFamily(group, /^pushrod-/).length,
     rockers: anyFamily(group, /^rocker(?!-cover)/).length,
-    covers: anyFamily(group, /rocker-cover|^cover-/).length,
+    // head iron, read off the head build: src/render/heads.js bolts one cover per bank onto its
+    // own crown, so this is the only tree the family exists in (slice 8N, issue #46)
+    covers: anyFamily(ohvHeads(), /^rocker-cover-[LR]$/).length,
   };
   for (const [name, n] of Object.entries(drawn)) {
     const listed = pending.some((p) => p.family === name);

@@ -123,7 +123,7 @@ test(`${LAW}: createHeads answers the variant it is given, and the OHV head draw
   }
   const covers = count(group, isCover);
   assert.equal(covers, 0,
-    `the OHV head draws ${covers} DOHC cam covers. SPEC.variants.ohv.pendingHardware names the rocker covers this variant owes; a cover bolted over an empty cam boss is neither.`);
+    `the OHV head draws ${covers} DOHC cam covers. Slice 8N bolts one rocker cover per bank onto this casting's crown instead (src/render/heads.js rockerCover, test/ohv-covers.test.mjs); a cover bolted over an empty cam boss is neither.`);
 });
 
 test(`${LAW}: the DOHC head still carries every cam-carrier solid the published bearing stack implies`, () => {
@@ -716,11 +716,11 @@ test(`${LAW}: ohvRockerLayout() publishes the four rocker shafts the boots it ca
 // drawn; it reads "the ohv valvetrain draws 0 rocker shaft solid(s) []", "shaft-L-intake shows
 // 0 vertices over 0 angular positions in its journal land x -21.9550..-21.0550" and "the ohv
 // valvetrain draws 0 rocker-shaft oil way(s) []".
-// The name is deliberately NOT "rocker-shaft-*": SPEC.variants.ohv.pendingHardware still
-// names the family "rockers" owed, and test/ohv-cam.test.mjs refuses any drawn valvetrain name
-// containing "rocker" while that row is open, test/ohv-valve.test.mjs counts drawn rockers
-// against it and test/screenshots.mjs census does the same. The shaft is the bearing the rockers
-// will ride, not one of them.
+// The name is deliberately NOT "rocker-shaft-*": the valvetrain census laws count every drawn
+// name containing "rocker" as a member of the rocker family (test/ohv-valve.test.mjs and
+// test/valvetrain.test.mjs match /^rocker(?!-cover)/, test/ohv-cam.test.mjs refuses the word
+// outright while a rocker family is owed, test/screenshots.mjs census does the same). The shaft
+// is the bearing the rockers ride, not one of them.
 const SHAFTFAM = /^shaft-[LR]-(intake|exhaust)/;
 const SHAFT = /^shaft-[LR]-(intake|exhaust)$/;
 // Slice 8M-e (issue #16): the 16 rockers. A rocker hub is a bore that rides the shaft, so its
