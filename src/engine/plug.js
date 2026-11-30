@@ -60,11 +60,24 @@ export function plugStack() {
  * does not have at that height, and this is a clearance measurement.
  */
 export function stackRadius(segs, along) {
-  let r = 0;
+  return stackSegmentAt(segs, along).r;
+}
+
+/**
+ * The same read as stackRadius, keeping the segment's NAME: a clearance message has to say
+ * which part of the plug it measured against (slice 8M-e, issue #16 - the rocker arm laws
+ * and the shaft row law in test/ohv-valve.test.mjs both name it, and a law that names the
+ * wrong band measures a plug the build does not draw).
+ */
+export function stackSegmentAt(segs, along) {
+  let hit = { name: 'above the stack', r: 0 };
   for (const s of segs) {
-    if (s.a0 - 1e-9 <= along && along <= s.a1 + 1e-9) r = Math.max(r, segRadius(s, along));
+    if (s.a0 - 1e-9 <= along && along <= s.a1 + 1e-9) {
+      const r = segRadius(s, along);
+      if (r > hit.r) hit = { name: s.name, r };
+    }
   }
-  return r;
+  return hit;
 }
 
 /**

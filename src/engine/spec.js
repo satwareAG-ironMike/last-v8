@@ -578,8 +578,7 @@ export const SPEC = {
       // refuses a family listed while drawn and a gap drawn while unlisted.
       drawn: true,
       pendingHardware: [
-        { family: 'rockers', issue: '#16', why: 'no rocker stud or pedestal is cast in this block' },
-        { family: 'covers', issue: '#16', why: 'the rocker covers that replace the cam bosses stand on the rocker iron this block does not cast yet' },
+        { family: 'covers', issue: '#16', why: 'the rocker covers that replace the cam bosses stand on the rocker iron slice 8M-e drew and this block does not cap yet' },
       ],
       belowCrankCm: 10.8, // cam axis on the V bisector, below the crank centre
       // Issue #45 (slice 8I): the rocker lever ratio, valve arm over pushrod arm.
@@ -613,6 +612,36 @@ export const SPEC = {
         supportHalfWidth: 0.45, // half the support the shaft turns in
         castWall: 0.30, // least cast wall between a machined bore and other iron
         stagger: 2.0, // fore-aft offset between the intake and exhaust shaft planes
+        // Slice 8M-e (issue #16): the boss each arm end carries where it presses its follower -
+        // a rocker tip pad and a pushrod cup. src/render/valvetrain.js builds it as a cylinder
+        // of armHalfWidth standing ON the follower's own axis with its outer face at the contact
+        // plane, so no iron reaches deck-ward of the point the follower is pressed at. It is
+        // published because test/ohv-head.test.mjs measures the arm's clearance through these
+        // ends, and a wall it has to reach is not a thing a law may guess at.
+        tipFoot: 0.12, // height of the foot boss each arm end stands on its follower with
+        // Slice 8M-e (issue #16): an intake valve arm running straight from the shaft line
+        // crosses its own cylinder's plug column. tmp/8me-elbow.mjs -> tmp/v8-8me-elbow.out
+        // (output-sha256=21a1810b816aaf30381c984acf1f5212be23b9590a3e7c9b943a110844217c35,
+        // the record sweeps keep radii 1.7500 .. 3.2000; every figure quoted here is read from
+        // its keep 2.9000 section) measured that crossing 0.3310 cm (left bank) and 0.9761 cm
+        // (right bank) off the plug axis at the shaft plane - straight through the plug's hex,
+        // r 1.05 - so the arm walks around the plug on a keep circle about the plug axis and
+        // takes the shorter of its two tangent arcs. Same floor test/ohv-valve.test.mjs holds
+        // the shaft itself to: SPEC.variants.ohv.rocker.plugAir of surface air to a plug.
+        plugAir: 1.0, // least surface air a rocker arm keeps to the spark plug it routes past
+        // Slice 8M-e (issue #16): the keep circle that arm's route walks. It is published
+        // beside plugAir instead of being hex.r + armHalfWidth + plugAir = 2.6000, because a
+        // lever TURNING about its shaft line moves that arc relative to the plug axis: at
+        // 2.6000 cm the rest arm keeps 1.2731 cm of surface air but its own swing carries it
+        // to 0.8883 cm against a plug hex, inside plugAir (tmp/8me-keep.mjs ->
+        // tmp/v8-8me-keep.out output-sha256=91bbeb25b7511c50e89b66269101b17c57d02665f77a33a6ad762c0a3d3948a2).
+        // At the published 2.9000 the arcs read from the record quoted above, keep 2.9000
+        // section: the chosen side gives rest air 1.4353 (left, 113.9 deg) and 1.4497 (right,
+        // 94.3 deg) against the plug hex and 1.5708 / 1.5794 at max lift against the boot,
+        // while the other side steps its bar into the shaft boot iron - 0.5433 against
+        // shaft-boss-L-1 and 0.5454 against shaft-boss-R-2. src/engine/layout.js refuses a
+        // plugKeep that no longer covers SPEC.plug.hex.r + armHalfWidth + plugAir.
+        plugKeep: 2.9,
       },
       // Issue #46 (slice 8L-a): the pushrod, the bore its guide machines, and the
       // route the exhaust runner has to take to get out of this head. Every number
