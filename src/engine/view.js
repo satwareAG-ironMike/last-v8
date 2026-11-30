@@ -482,6 +482,39 @@ export function partLabel(name) {
     return `Crown supply link - OHV wall-band way from the outboard gallery over the crown of the drum at radius `
       + `${SPEC.oil.galleryMidR}, bored in ${SPEC.oil.crownLinkStepDeg} degree legs at ${SPEC.oil.pumpDrillR} cm to the inboard gallery`;
   }
+  // The OHV head's own corridor (slice 8O-d, src/engine/oil.js ohvHeadCorridor): each
+  // label names the column, band and drill radius the published bore carries.
+  const oilHeadLink = /^oil-link-ohv-head-([LR])$/.exec(name);
+  if (oilHeadLink) {
+    const CV = ohvCoverLayout().banks[oilHeadLink[1]];
+    const boot = CV.bootBands[Math.floor(CV.bootBands.length / 2) + 1];
+    return `Head supply link - OHV corridor from this bank's flank gallery up the crankcase wall band on the `
+      + `${boot.name} column, through the bank's outboard gasket passage into the deck rail band at `
+      + `${SPEC.oil.feedDrillR} cm - the way that keeps the ${SPEC.coolant.webCm} cm SPEC.coolant.webCm web to `
+      + 'this block\'s water jacket';
+  }
+  const oilHeadGallery = /^oil-gallery-head-([LR])$/.exec(name);
+  if (oilHeadGallery) {
+    return `Head oil gallery - this bank's own gallery, bored along the machined deck rail band at `
+      + `${SPEC.oil.railBand} cm plane, ${SPEC.oil.feedDrillR} cm drill, feeding the shaft outlets fore and `
+      + 'aft of the riser column';
+  }
+  const oilHeadRiser = /^oil-riser-ohv-head-([LR])$/.exec(name);
+  if (oilHeadRiser) {
+    return `Head riser - up the same column from the head gallery to the machined pushrod band plane, standing `
+      + `${SPEC.oil.shaftFeed.guideClrCm} cm inboard of the nearest guide bore at ${SPEC.oil.feedDrillR} cm`;
+  }
+  const oilHeadBand = /^oil-band-ohv-head-([LR])$/.exec(name);
+  if (oilHeadBand) {
+    return `Head band way - bored along the machined pushrod band under the rocker shaft line, filling the `
+      + `outlets of the two boots the riser column stands between at ${SPEC.oil.feedDrillR} cm`;
+  }
+  const oilShaft = /^oil-feed-shaft-([LR])-(intake|exhaust)-(\d+)$/.exec(name);
+  if (oilShaft) {
+    return `Rocker shaft feed - journal ${oilShaft[3]} of the ${oilShaft[1] === 'L' ? 'left' : 'right'} bank `
+      + `${oilShaft[2]} shaft, breaking ${SPEC.oil.shaftFeed.standOffCm} cm inside its bearing land at `
+      + `${SPEC.oil.feedDrillR} cm`;
+  }
   const oilLifter = /^oil-feed-(lifter-cyl\d+-(intake|exhaust))$/.exec(name);
   if (oilLifter) {
     return `Lifter gallery feed - crown gallery to the rib that machines the ${oilLifter[1]} follower bore, breaking `
