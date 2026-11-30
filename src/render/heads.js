@@ -387,8 +387,8 @@ function headCasting(bank, materials, camCarrier) {
   // the bore they carry plus the published cast wall - and not to a ceiling plane.
   const webTop = camCarrier ? PORT_TOP : ohvPushrods().bandA0;
   for (const [name, x0, x1, o0, o1, mergeX] of [
-    [`chimney-${bank}-fore`, DECK_X1 - 2.0, EDGE, -H.webOut1, H.webOut1, null],
-    [`chimney-${bank}-aft`, -EDGE, -DECK_X1 + 2.0, -H.webOut1, H.webOut1, null],
+    [`chimney-${bank}-fore`, DECK_X1 - H.bulkheadInset, EDGE, -H.webOut1, H.webOut1, null],
+    [`chimney-${bank}-aft`, -EDGE, -DECK_X1 + H.bulkheadInset, -H.webOut1, H.webOut1, null],
     [`chimney-${bank}-mid1`, 9.0, 13.0, H.webOut0, H.webOut1, SPEC.manifold.exMergeX],
     [`chimney-${bank}-mid2`, -13.0, -9.0, H.webOut0, H.webOut1, -SPEC.manifold.exMergeX],
   ]) {

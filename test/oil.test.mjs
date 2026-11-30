@@ -76,8 +76,11 @@ import {
   camGroupNames,
   crankSwings,
   ohvBearings,
+  ohvCoverLayout,
   ohvHousing,
   ohvLifterGallery,
+  ohvPushrods,
+  ohvRockerLayout,
   panPlanes,
 } from '../src/engine/layout.js';
 import { readFileSync } from 'node:fs';
@@ -1156,4 +1159,249 @@ test('oil 8G: a drawn part cannot hide from the drawn warrant by its spelling', 
   assert.equal(src.includes('!/[+]/.test(name)'), false,
     'the known-part clause skipped every drawn name containing a plus sign; an exemption keyed on '
     + 'spelling lets a part dodge the map by what it is called, not by what it is');
+});
+
+/* ---- slice 8O-b (issue #75): the oil map has to know the OHV head's own iron ----
+ *
+ * headParts() has always been one variant-blind list: the rails, chimneys, deck ribs
+ * and the DOHC cam carriers cast by src/render/heads.js. In the OHV build that means
+ * two things at once. (1) The iron this head actually casts for its valvetrain - the
+ * ten shaft bores' bearing boots (slice 8M-c) and the sixteen pushrod guide bores'
+ * gallery (slice 8L-a) - is not in the map at all, and `boreOffenders` reads unnamed
+ * space as `air:`, which no bore may name in an allow list. That is why no way can be
+ * proven from the crown gallery up to a rocker shaft today. (2) The map hands the OHV
+ * oracle DOHC cam-carrier iron that this variant does not draw: tmp/v8-8ob-top.out
+ * sampled the column x 23 out 9.0 in the ohv oracle and read `iron:housing-L-exhaust-22`
+ * at along 30.0..33.25 against a casting whose head tops at out 7.95 there. A map that
+ * invents iron is worse than a map that omits it: a route probe would trust it.
+ *
+ * Every extent asserted below is the published one - ohvCoverLayout()'s boot bands,
+ * ohvPushrods()'s gallery band, SPEC.head's planes - never a number typed here.
+ */
+
+// the rectangles a map member decomposes into: the same member `warrant()` measures
+// against the drawn mesh, read here as the pieces the casting is made of
+const rectsOf = (e) => (Array.isArray(e.rects) && e.rects.length ? e.rects : null);
+const bboxOf = (rs) => rs.reduce((b, r) => ({
+  a0: Math.min(b.a0, r.a0), a1: Math.max(b.a1, r.a1),
+  o0: Math.min(b.o0, r.o0), o1: Math.max(b.o1, r.o1),
+  x0: Math.min(b.x0, r.x0), x1: Math.max(b.x1, r.x1),
+}), { a0: Infinity, a1: -Infinity, o0: Infinity, o1: -Infinity, x0: Infinity, x1: -Infinity });
+const inRect = (r, q, eps = 1e-9) => q.a >= r.a0 - eps && q.a <= r.a1 + eps
+  && q.o >= r.o0 - eps && q.o <= r.o1 + eps && q.x >= r.x0 - eps && q.x <= r.x1 + eps;
+
+test('oil 8O-b: the OHV oracle maps the bearing boots the OHV head casts for its ten shaft bores', async () => {
+  const L = ohvRockerLayout();
+  const C = ohvCoverLayout();
+  const room = L.shaftBoreR + SPEC.variants.ohv.rocker.castWall; // 0.78: the iron each bore is machined in
+  const iron = oilOracle('ohv').iron;
+  const wrong = [];
+  for (const bank of ['L', 'R']) {
+    const shafts = L.shafts.filter((s) => s.bank === bank);
+    const world = (a, o, x) => [x, a * bankUp(bank)[1] + o * bankOut(bank)[1], a * bankUp(bank)[2] + o * bankOut(bank)[2]];
+    for (const want of C.banks[bank].bootBands) {
+      const tag = want.name;
+      const entries = iron.filter((e) => (e.drawn ?? e.name) === tag);
+      if (entries.length !== 1) { wrong.push(`${tag}: ${entries.length} iron entries for the one boot the tree draws`); continue; }
+      const e = entries[0];
+      const rects = rectsOf(e);
+      if (!rects || !rects.length) { wrong.push(`${tag}: claim ${JSON.stringify(e.claim)} states no rectangles`); continue; }
+      // 1. the published boot, measured as its own bounding box: a claim that
+      //    disagrees with ohvCoverLayout() mis-states the iron a shaft feed drills
+      const box = bboxOf(rects);
+      for (const [k, got, wantv] of [['along0', box.a0, want.along0], ['along1', box.a1, want.along1], ['out0', box.o0, want.out0], ['out1', box.o1, want.out1], ['x0', box.x0, want.x0], ['x1', box.x1, want.x1]]) {
+        if (Math.abs(got - wantv) > 1e-6) wrong.push(`${tag}: claim ${k} ${got.toFixed(4)} against the published ${wantv.toFixed(4)}`);
+      }
+      // 2. the L the casting presents: the boot is narrow under the exhaust line and
+      //    full width crown-ward of it (src/render/heads.js shaftBoot(): the column
+      //    starts at `exhaust along + room`), so the map has to decompose it the same
+      //    way or a route probe reads iron in the corner the arm sweeps through
+      const notch = L.sides.exhaust.along + room;
+      const legs = rects.filter((r) => r.a1 <= notch + 1e-6);
+      const cols = rects.filter((r) => r.a0 >= notch - 1e-6);
+      if (!legs.length || !cols.length) wrong.push(`${tag}: ${rects.length} rectangles, none under / none crown-ward of the column plane ${notch.toFixed(4)}`);
+      const at = (a, o, x) => rects.some((r) => inRect(r, { a, o, x }));
+      const ex = L.sides.exhaust, ie = L.sides.intake;
+      if (!at(ex.along, ex.pivotOut + L.shaftBoreR + SPEC.variants.ohv.rocker.castWall / 2, want.x0 + 0.5)) wrong.push(`${tag}: no iron in the wall outside its exhaust journal's bore`);
+      if (!at(ie.along, ie.pivotOut + L.shaftBoreR + SPEC.variants.ohv.rocker.castWall / 2, want.x0 + 0.5)) wrong.push(`${tag}: no iron in the wall outside its intake journal's bore`);
+      // the leg the boot's exhaust line stands on is only as wide as that bore plus
+      // its wall: the corner under the column plane is the casting's narrow end
+      if (at(want.along0 + 0.01, ex.pivotOut + room + 0.01, want.x0 + 0.5)) wrong.push(`${tag}: iron ${room.toFixed(4)} cm outboard of its exhaust line under the column plane, where the drawn casting is narrow (tmp/v8-8ob-boot.out read the leg at out ${(ex.pivotOut - room).toFixed(4)}..${(ex.pivotOut + room).toFixed(4)})`);
+      if (!at(want.along1 - 0.01, want.out1 - 0.01, want.x0 + 0.5)) wrong.push(`${tag}: no iron in the outboard column crown-ward of the notch`);
+      if (!at(notch + 0.01, ie.pivotOut - room, want.x0 + 0.5)) wrong.push(`${tag}: no iron inboard of its intake line crown-ward of the notch, where the arm reaches`);
+      // 3. the two shaft bores are machined OUT of this iron: neither bore axis may
+      //    read as the boot, at either end of the boot or at its own journal station
+      // only the journal pair this boot was cast around: a shaft line runs through
+      // several boots, and probing another boot's journal here tests that other boot
+      const own = shafts.filter((sh) => sh.journals.some((jx) => jx >= want.x0 && jx <= want.x1));
+      if (own.length !== 2) wrong.push(`${tag}: ${own.length} journal stations inside its own x band, the layout promises the pair it was cast around`);
+      for (const s of own) {
+        for (const x of [want.x0 + 0.5, want.x1 - 0.5]) {
+          if (e.test(world(s.along, s.pivotOut, x))) wrong.push(`${tag}: iron on the ${s.valve} shaft bore axis it machines (x ${x.toFixed(4)})`);
+        }
+        // the published cast wall beside each bore IS iron, all four ways around it
+        const w = SPEC.variants.ohv.rocker.castWall;
+        const jx = s.journals.find((v) => v >= want.x0 && v <= want.x1);
+        for (const [a, o, what] of [
+          [s.along, s.pivotOut + L.shaftBoreR + w / 2, 'outboard'],
+          [s.along, s.pivotOut - L.shaftBoreR - w / 2, 'inboard'],
+          [s.along + L.shaftBoreR + w / 2, s.pivotOut, 'crown-ward'],
+        ]) {
+          if (!e.test(world(a, o, jx))) wrong.push(`${tag}: no iron in the ${w.toFixed(4)} cm ${what} wall of the ${s.valve} bore at its journal x ${jx.toFixed(4)}`);
+        }
+        for (const [a, o, what] of [
+          [s.along, s.pivotOut, 'axis'],
+          [s.along, s.pivotOut + L.shaftBoreR - 0.01, 'bore crown'],
+          [s.along, s.pivotOut - L.shaftBoreR + 0.01, 'bore sole'],
+          [s.along + L.shaftBoreR - 0.01, s.pivotOut, 'bore inboard end'],
+        ]) {
+          if (e.test(world(a, o, jx))) wrong.push(`${tag}: iron inside its own ${L.shaftBoreR.toFixed(4)} cm ${s.valve} shaft bore (${what})`);
+        }
+      }
+    }
+  }
+  const variant = SPEC.variants.ohv.id;
+  const ohv = createHeads(mats(), variant).group;
+  const drawn = [];
+  ohv.traverse((o) => { if (o.isMesh && /^shaft-boss-[LR]-\d+$/.test(o.name)) drawn.push(o.name); });
+  assert.equal(drawn.length, 10, 'the OHV head has to draw ten shaft boots before this law means anything');
+  assert.deepEqual(wrong, [], 'a boot claim that disagrees with ohvCoverLayout() mis-states the iron a shaft feed has to be bored in');
+});
+
+test('oil 8O-b: the OHV oracle maps the pushrod gallery iron the OHV head bores its sixteen guide ways in', async () => {
+  const P = ohvPushrods();
+  const K = SPEC.variants.ohv.pushrod;
+  const bossR = P.boreRadius + K.castWall;
+  const iron = oilOracle('ohv').iron;
+  const wrong = [];
+  for (const bank of ['L', 'R']) {
+    const own = P.rods.filter((r) => r.bank === bank);
+    const axisOut = own[0].out;
+    const a0 = Math.min(...own.map((r) => r.bandFrom - r.bandLen / 2));
+    const a1 = Math.max(...own.map((r) => r.bandFrom + r.bandLen / 2));
+    const tag = `pushrod-gallery-${bank}`;
+    const entries = iron.filter((e) => (e.drawn ?? e.name) === tag);
+    if (entries.length !== 1) { wrong.push(`${tag}: ${entries.length} iron entries for the one gallery the tree draws`); continue; }
+    const e = entries[0];
+    const rects = rectsOf(e);
+    if (!rects || !rects.length) { wrong.push(`${tag}: claim ${JSON.stringify(e.claim)} states no rectangles`); continue; }
+    const box = bboxOf(rects);
+    for (const [k, got, wantv] of [['a0', box.a0, a0], ['a1', box.a1, a1], ['o0', box.o0, axisOut - bossR], ['o1', box.o1, axisOut + bossR], ['x0', box.x0, Math.min(...own.map((r) => r.x)) - bossR], ['x1', box.x1, Math.max(...own.map((r) => r.x)) + bossR]]) {
+      if (Math.abs(got - wantv) > 1e-6) wrong.push(`${tag}: claim ${k} ${got.toFixed(4)} against the published ${wantv.toFixed(4)}`);
+    }
+    const world = (o, a, x) => [x, a * bankUp(bank)[1] + o * bankOut(bank)[1], a * bankUp(bank)[2] + o * bankOut(bank)[2]];
+    for (const r of own) {
+      const mid = r.bandFrom;
+      // the guide bore is machined out of the gallery: its whole tunnel is not iron
+      for (const a of [a0 + 0.01, mid, a1 - 0.01]) {
+        if (e.test(world(axisOut, a, r.x))) wrong.push(`${tag}: iron inside its own ${P.boreRadius} cm guide bore at x ${r.x.toFixed(4)} along ${a.toFixed(4)}`);
+      }
+      // the published cast wall stands all four ways around the bore
+      const d = P.boreRadius + K.castWall / 2;
+      for (const [o, x, what] of [[axisOut + d, r.x, 'outboard'], [axisOut - d, r.x, 'inboard'], [axisOut, r.x, 'axis']]) {
+        void what;
+        if (!e.test(world(o, mid, x)) && !(what === 'axis')) wrong.push(`${tag}: no iron in its ${K.castWall.toFixed(4)} cm ${what} wall at x ${r.x.toFixed(4)}`);
+      }
+      if (!e.test(world(axisOut + P.boreRadius + K.castWall / 2, mid, r.x))) wrong.push(`${tag}: no iron outboard of its bore at x ${r.x.toFixed(4)}`);
+      if (!e.test(world(axisOut - P.boreRadius - K.castWall / 2, mid, r.x))) wrong.push(`${tag}: no iron inboard of its bore at x ${r.x.toFixed(4)}`);
+      // the hub ends at bossR: nothing of the gallery reaches past its published wall
+      for (const o of [axisOut + bossR + 0.01, axisOut - bossR - 0.01]) {
+        if (e.test(world(o, mid, r.x))) wrong.push(`${tag}: iron ${o.toFixed(4)} out, past the ${bossR.toFixed(4)} cm hub it machines its bores in`);
+      }
+      for (const a of [a0 - 0.01, a1 + 0.01]) {
+        if (e.test(world(axisOut + P.boreRadius + K.castWall / 2, a, r.x))) wrong.push(`${tag}: iron at along ${a.toFixed(4)} outside its own band ${a0.toFixed(4)}..${a1.toFixed(4)}`);
+      }
+    }
+    // the hubs are one casting, not sixteen islands: in the x gap between two
+    // neighbouring hubs the only iron is the spine bar standing on the bores' own
+    // tangent planes (src/render/heads.js: two bars from boreR to bossR each side)
+    const ordered = [...own].sort((x, y) => x.x - y.x);
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const gap = (ordered[i].x + ordered[i + 1].x) / 2;
+      if (ordered[i + 1].x - ordered[i].x <= 2 * bossR) continue; // hubs already overlap
+      for (const [o, what] of [[axisOut + P.boreRadius + K.castWall / 2, 'outboard'], [axisOut - P.boreRadius - K.castWall / 2, 'inboard']]) {
+        if (!e.test(world(o, a0 + 0.01, gap)) || !e.test(world(o, a1 - 0.01, gap))) {
+          wrong.push(`${tag}: no iron at x ${gap.toFixed(4)} between its hubs ${ordered[i].x.toFixed(4)} and ${ordered[i + 1].x.toFixed(4)} on the ${what} spine - the gallery would be ${ordered.length} separate hubs with nothing carrying them`);
+        }
+      }
+    }
+  }
+  const drawn = [];
+  createHeads(mats(), SPEC.variants.ohv.id).group.traverse((o) => { if (o.isMesh && /^pushrod-gallery-[LR]$/.test(o.name)) drawn.push(o.name); });
+  assert.equal(drawn.length, 2, 'the OHV head has to draw one guide gallery per bank before this law means anything');
+  assert.deepEqual(wrong, [], 'a gallery claim that disagrees with ohvPushrods() mis-states the iron a shaft feed would have to miss');
+});
+
+test('oil 8O-b: the OHV oracle states the head planes this variant actually casts, and no DOHC cam-carrier iron', async () => {
+  const oracle = oilOracle('ohv');
+  const P = ohvPushrods();
+  const floor = Math.min(...P.rods.map((r) => r.bandFrom - r.bandLen / 2)); // 30.25: the webs' machined top
+  const crown = ohvRockerLayout().machinedTopA; // 30.7513: the face the shaft boots stand on
+  const bad = [];
+  // 1. the planes an OHV head machines are its own: the fore/aft bulkheads are topped at
+  //    the crown face the shaft boots stand on, the two bored centre webs carry the pushrod
+  //    gallery and are machined down to that gallery's floor (src/render/heads.js casts
+  //    portTop = ohvRockerLayout().machinedTopA for the bulkheads and webTop =
+  //    ohvPushrods().bandA0 for the webs; tmp/v8-8ob-drawn.out measures the drawn meshes
+  //    at a1 30.7513 and 30.2500 in the bank frame). The DOHC build tops every one of
+  //    them at its port plane instead - a map that states the other variant's plane is a
+  //    map a route probe would trust for more than 2 cm of iron that is not there, and its
+  //    x windows are typed insets rather than the published SPEC.head.bulkheadInset.
+  const inset = SPEC.block.stations[0] + SPEC.block.pitch / 2 - SPEC.head.bulkheadInset;
+  for (const bank of ['L', 'R']) {
+    for (const [tag, want] of [
+      ['fore', [inset, SPEC.head.edgeX, crown]],
+      ['aft', [-SPEC.head.edgeX, -inset, crown]],
+      ['mid1', [SPEC.manifold.exMergeX - 2.0, SPEC.manifold.exMergeX + 2.0, floor]],
+      ['mid2', [-SPEC.manifold.exMergeX - 2.0, -SPEC.manifold.exMergeX + 2.0, floor]],
+    ]) {
+      const e = oracle.iron.find((x) => (x.drawn ?? x.name) === `chimney-${bank}-${tag}`);
+      if (!e) { bad.push(`chimney-${bank}-${tag} is not an iron entry`); continue; }
+      const c = e.claim;
+      if (Math.abs(c.a1 - want[2]) > 1e-6) bad.push(`chimney-${bank}-${tag}: the ohv map tops it at along ${c.a1.toFixed(4)} against the ${want[2].toFixed(4)} this variant machines it to`);
+      if (Math.abs(c.a0 - (SPEC.block.deckA + SPEC.head.gasketT)) > 1e-6) bad.push(`chimney-${bank}-${tag}: the map stands it at along ${c.a0.toFixed(4)} against the head deck face ${(SPEC.block.deckA + SPEC.head.gasketT).toFixed(4)}`);
+      if (Math.abs(c.x0 - want[0]) > 1e-6 || Math.abs(c.x1 - want[1]) > 1e-6) bad.push(`chimney-${bank}-${tag}: the map's x window ${c.x0.toFixed(4)}..${c.x1.toFixed(4)} against the published ${want[0].toFixed(4)}..${want[1].toFixed(4)}`);
+      for (const [k, o] of [['out0', -SPEC.head.webOut1], ['out1', SPEC.head.webOut1]]) {
+        if (Math.abs(c[k] - o) > 1e-6) bad.push(`chimney-${bank}-${tag}: the map's ${k} ${c[k]} against SPEC.head.webOut${k === 'out0' ? 1 : 1} ${o}`);
+      }
+    }
+  }
+  // 2. the OHV head casts no cam carrier: no housing, cradle, cap or the shell/tab family
+  //    bolted to them may exist in this variant's map - not as iron, not as a solid, not
+  //    as a named void and not as a named oil space. A bore the casting does not have is
+  //    as wrong as iron it does not have: a route probe trusts a void to drill through.
+  //    The block's own main shells (main-shell-x*) are a different family and stay.
+  const camCarrierMember = (x) => {
+    const n = String(x.drawn ?? x.name);
+    return /^(housing|cradle|cap)-[LR]-(intake|exhaust)-/.test(n)
+      || /^(shell|tab|bolt-hole)-[LR]-(intake|exhaust)-/.test(n)
+      || /^(cam-bore|oil-sump-cam|oil-corner-cam|oil-film-cam|film-cam|oil-trough-cam)-[LR]-/.test(n);
+  };
+  const invented = [...oracle.iron, ...oracle.solids, ...oracle.holes, ...oracle.spaces].filter(camCarrierMember).map((x) => String(x.drawn ?? x.name));
+  if (invented.length) bad.push(`the ohv map names ${invented.length} DOHC cam-carrier members this variant does not draw, first: ${invented.slice(0, 6).join(', ')}`);
+  // 3. the drawn bulkheads are measured against the published inset, not against a typed
+  //    number that happens to equal it today: SPEC.head.bulkheadInset is 2.0000, so a
+  //    render that types 2.0 in its place reads identical until SPEC moves. The control
+  //    pair (tmp/v8-8ob-inset.out) pokes SPEC itself and watches which side follows.
+  const built = createHeads(mats(), SPEC.variants.ohv.id);
+  built.group.updateMatrixWorld(true, true);
+  for (const bank of ['L', 'R']) {
+    for (const [tag, want] of [['fore', [inset, SPEC.head.edgeX]], ['aft', [-SPEC.head.edgeX, -inset]]]) {
+      const o = built.group.getObjectByName(`chimney-${bank}-${tag}`);
+      if (!o) { bad.push(`chimney-${bank}-${tag} is not drawn, so the map's window for it is unmeasured`); continue; }
+      const v = new THREE.Vector3();
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+        v.fromBufferAttribute(o.geometry.attributes.position, i).applyMatrix4(o.matrixWorld);
+        lo = Math.min(lo, v.x); hi = Math.max(hi, v.x);
+      }
+      const e = oracle.iron.find((x) => (x.drawn ?? x.name) === `chimney-${bank}-${tag}`);
+      if (Math.abs(lo - want[0]) > 1e-6 || Math.abs(hi - want[1]) > 1e-6) {
+        bad.push(`chimney-${bank}-${tag}: the tree draws x ${lo.toFixed(4)}..${hi.toFixed(4)} against the published inset window ${want[0].toFixed(4)}..${want[1].toFixed(4)} (SPEC.head.bulkheadInset ${SPEC.head.bulkheadInset})`);
+      } else if (e && (Math.abs(e.claim.x0 - lo) > 1e-6 || Math.abs(e.claim.x1 - hi) > 1e-6)) {
+        bad.push(`chimney-${bank}-${tag}: the map states x ${e.claim.x0.toFixed(4)}..${e.claim.x1.toFixed(4)} against the drawn ${lo.toFixed(4)}..${hi.toFixed(4)}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, [], 'a variant-blind head map lets an OHV route probe trust iron that is not drawn - the wrong direction for a map to be wrong');
 });
