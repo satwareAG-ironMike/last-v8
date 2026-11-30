@@ -21,6 +21,22 @@
 // the two box by box: 18 of 18 checks read "contains", 0 fail, tightest margin 0.0049 cm.
 // The first law below re-derives that inside the suite.
 //
+// RE-SCOPE, measured before any cover iron was drawn (the intermediate tmp/v8-8n-red3.out is
+// superseded by tmp/v8-8n-red5.out and cites nothing). Three probes had to change: (a) frameBox
+// measures the union of the DRAWN meshes under a part - a Group carries no geometry of its own,
+// and an InstancedMesh's own vertices say nothing about where its instances stand; (b) the drawn
+// swept iron is the authored rest solid turned about the lever's published hub line, which IS
+// src/render/valvetrain.js buildOhvRockers' own pose law (quaternion = turn about x, position =
+// hub - turn(hub)) and is asserted mesh by mesh here - a first version compounded a second turn
+// onto the crank-0 pose and read 0.4496 cm of iron no swing reaches; (c) every cover wall stands
+// on the OUTSIDE of the cavity face it publishes, so the face a wall owes is its inner face.
+// tmp/v8-8n-red5.out reads tests 9 pass 1 fail 8 at exit 1: the pass is clause (1), because
+// ohvRockerSweep() landed with this law at 3cf5b58, and its negative control
+// tmp/v8-8n-negctl-sweep.out (output-sha256
+// 275a4cb285f8a53e0273ffd277b5047d1ae97dca85d093a5789cc4f4fb487b3e) drops
+// SPEC.variants.ohv.rocker.tipFoot out of the arm-end padding and watches clause (1) fail at
+// rocker-cyl7-intake out0 by 0.0123 cm. The 8 failures are the cover itself.
+//
 // WHERE THE COVER CAN BOLT is measured too. tmp/8n-land.mjs -> tmp/v8-8n-land.out
 // (output-sha256 873e0911be8e8ea49470814ba31cb67df7c1f2486b1a7e1b8965d46126906b0a) ray-casts
 // the drawn head's crown on a 0.5 cm grid in both bank frames and names the owner of every
@@ -32,6 +48,14 @@
 //   - and nowhere else: at out -5.0..6.6 between x -20.5 and 20.5 the crown is open and the
 //     iron there tops at 27.00..30.45. The hub bores are tunnels along `along`, so their
 //     mouths open straight through the gallery crown at every published lifter axis.
+// A refined 0.25 cm pass, tmp/8n-crown2.mjs -> tmp/v8-8n-crown2.out (output-sha256
+// 0d04c03a4d7da368456a6f3d0c1c7059366f4a6c3a2c9b41db1f74b0020eb3eb), sharpens that bulkhead land
+// to x 20.30..28.24 at out -7.64..7.64 (1791 cells fore, 1814 aft on bank L, mirrored on bank R)
+// and reads the outboard gallery crown at out 8.20..8.44. Every one of those edges is the probe
+// stepping inward of a published casting plane, so this law sizes on the planes: SPEC.head.edgeX
+// 28.55, the deck end less SPEC.head.bulkheadInset 2.0, and SPEC.head.webOut1 7.95, each less
+// the 0.30 cm cast fillet src/render/parts.js boxInBank builds those bulkheads with - published
+// here as SPEC.variants.ohv.cover.landFillet.
 // That missing inboard sealing land, and the 0.30 cm width of the one outboard strip, is
 // issue #80. It is why this cover is footed on two named bulkhead pads instead of on a
 // rectangle, and why no bolt seat of this cover stands on the gallery spine.
@@ -57,7 +81,7 @@ const EPS = 1e-6;
 const mats = () => new Proxy({}, { get: (t, k) => (t[k] ??= new THREE.MeshStandardMaterial({ name: String(k) })) });
 const V3 = (a) => (a instanceof THREE.Vector3 ? a : new THREE.Vector3(a[0], a[1], a[2]));
 const XHAT = new THREE.Vector3(1, 0, 0);
-const box = () => ({ x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: Infinity });
+const box = () => ({ x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: -Infinity });
 const eat = (b, f) => {
   b.x0 = Math.min(b.x0, f.x); b.x1 = Math.max(b.x1, f.x);
   b.along0 = Math.min(b.along0, f.along); b.along1 = Math.max(b.along1, f.along);
@@ -98,27 +122,44 @@ const meshesOf = (root, keep, skip) => {
   return out;
 };
 
-/** Bank-frame box of what a mesh's authored vertices actually reach once posed. */
-function frameBox(o, bank, transform = (m) => { m.updateWorldMatrix(true, false); return [m.matrixWorld]; }) {
+/**
+ * Bank-frame box of what the meshes under `o` actually reach once posed: a mesh measures
+ * itself, a Group measures the union of the meshes it holds. Instanced sets are skipped on
+ * purpose - an InstancedMesh's own geometry says nothing about where its instances stand
+ * (src/render/primitives.js instancedBolts poses each one), and the laws that care about a
+ * bolt measure the instance matrices directly (clause 6 reads getMatrixAt).
+ */
+function frameBox(o, bank) {
   const up = V3(bankUp(bank)), ou = V3(bankOut(bank));
   const b = box();
-  o.updateWorldMatrix(true, false);
-  const pos = o.geometry.attributes.position;
-  for (const mat of transform(o)) {
+  let solids = 0;
+  o.traverse((m) => {
+    if (!m.isMesh || m.isInstancedMesh) return;
+    m.updateWorldMatrix(true, false);
+    const pos = m.geometry.attributes.position;
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
-      const w = v.fromBufferAttribute(pos, i).applyMatrix4(mat);
+      const w = v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
       eat(b, { x: w.x, along: w.dot(up), out: w.dot(ou) });
     }
-  }
+    solids += 1;
+  });
+  if (!solids) throw new Error(`frameBox(${o.name}, ${bank}): no drawn mesh under it to measure`);
   return b;
 }
 
 /**
  * The drawn swept iron of one bank's levers: every authored vertex of every drawn lever
- * mesh, turned about its own shaft line by the renderer's own pose law (src/render/
- * valvetrain.js buildOhvRockers turns the authored solid about the shaft axis; the posed
- * crank-0 angle is not the sweep, see test/ohv-head.test.mjs), sampled at STEPS angles.
+ * mesh, turned about its own shaft line through the full 0..maxLift swing at STEPS angles.
+ *
+ * src/render/valvetrain.js buildOhvRockers bakes each lever at rest and poses it by
+ * `quaternion = turn about world x` plus `position = hub - turn(hub)`, which is a rotation
+ * about the published shaft LINE - not about the mesh's own origin. So the authored
+ * vertices ARE the rest solid, and the sweep below is exactly the range that pose law can
+ * put it through. It is deliberately NOT the crank-0 pose (test/ohv-head.test.mjs measures
+ * that one): a lever whose valve happens to be open at crank 0 is already mid-swing, and
+ * sweeping from there would turn it twice. The law this file checks against is asserted
+ * here mesh by mesh, so the measurement cannot drift away from the renderer.
  */
 function sweptDrawn(valvetrain, bank) {
   const L = ohvRockerLayout();
@@ -138,6 +179,16 @@ function sweptDrawn(valvetrain, bank) {
     const sgn = dir.dot(XHAT.clone().cross(tip.clone().sub(hub))) > 0 ? -1 : 1;
     const turn = sgn * camLift / s.armPushrod;
     o.updateWorldMatrix(true, false);
+    // (a) the mesh is a child of an unposed group, so its authored vertices are bank-frame
+    // iron; (b) its live pose is the published rotation about this lever's own shaft line.
+    const parent = o.parent;
+    assert.ok(parent, `${o.name} is drawn outside any group, so its authored vertices have no frame`);
+    const id = new THREE.Matrix4();
+    assert.ok(parent.matrixWorld.equals(id), `${o.name} hangs off a posed group; its authored vertices are no longer the rest solid this law turns`);
+    const q0 = o.quaternion.clone();
+    const wanted = hub.clone().add(hub.clone().applyQuaternion(q0).multiplyScalar(-1));
+    assert.ok(wanted.distanceTo(o.position) < 1e-9,
+      `${o.name} is posed at ${o.position.toArray().map((n) => n.toFixed(4))} instead of the hub-line compensation ${wanted.toArray().map((n) => n.toFixed(4))} src/render/valvetrain.js buildOhvRockers poses a lever with`);
     const pos = o.geometry.attributes.position;
     const up = V3(bankUp(bank)), ou = V3(bankOut(bank));
     const q = new THREE.Quaternion();
@@ -146,7 +197,7 @@ function sweptDrawn(valvetrain, bank) {
       q.setFromAxisAngle(XHAT, turn * (k / STEPS));
       const v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {
-        const w = v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).sub(hub).applyQuaternion(q).add(hub);
+        const w = v.fromBufferAttribute(pos, i).sub(hub).applyQuaternion(q).add(hub);
         eat(b, { x: w.x, along: w.dot(up), out: w.dot(ou) });
       }
     }
@@ -172,7 +223,10 @@ test(`${LAW} sweep: the derived envelope holds the drawn swept iron of all 16 le
       const der = S.levers.find((r) => r.cyl === d.cyl && r.valve === d.valve && r.bank === bank);
       assert.ok(der, `bank ${bank} ${d.valve} cyl ${d.cyl}: no derived lever envelope to check ${d.name} against`);
       for (const face of ['x0', 'x1', 'along0', 'along1', 'out0', 'out1']) {
-        const m = face.endsWith('0') ? der.box[face] - d.box[face] : d.box[face] - der.box[face];
+        // a face margin is how far the DERIVED box stands outside the drawn iron it has to
+        // hold: on a low face (x0, along0, out0) that is drawn minus derived, on a high face
+        // the other way round. Read the other way this law fails on the padding it adds.
+        const m = face.endsWith('0') ? d.box[face] - der.box[face] : der.box[face] - d.box[face];
         margins.push({ m, at: `${d.name} ${face}` });
         assert.ok(m >= -EPS, `${d.name} ${face}: the drawn swept iron reaches ${(-m).toFixed(4)} cm past the derived box face ${der.box[face].toFixed(4)} - a cover sized on the derived box would not contain that iron`);
       }
@@ -206,10 +260,7 @@ test(`${LAW} covers: the OHV head draws one rocker cover per bank and no cam cov
     const feet = named.filter((n) => /-foot-/.test(n));
     assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads; tmp/v8-8n-land.out measured that this head machines crown land only on its fore and aft bulkheads and on the 0.30 cm gallery spine, so this cover has exactly a fore pad and an aft pad and its flank walls are cantilevered (issue #80)`);
     const lay = ohvCoverLayout('ohv', STEPS).banks[bank];
-    const top = frameBox(cover, bank, (o) => {
-      o.updateWorldMatrix(true, false);
-      return o.isInstancedMesh ? [] : [o.matrixWorld];
-    });
+    const top = frameBox(cover, bank);
     assert.ok(Math.abs(top.along1 - (lay.ceilingA + C.wall)) < 1e-3,
       `rocker-cover-${bank} tops at along ${top.along1.toFixed(4)} against its published roof plane ohvCoverLayout().banks.${bank}.ceilingA ${lay.ceilingA.toFixed(4)} plus the ${C.wall} cm plate`);
     assert.ok(Math.abs(top.along0 - lay.footA) < 1e-3,
@@ -227,10 +278,11 @@ test(`${LAW} cavity: the cover encloses the swept lever iron, the shaft boots an
     const cav = lay.banks[bank].cavity;
     const cover = heads.getObjectByName(`rocker-cover-${bank}`);
     assert.ok(cover, `rocker-cover-${bank} missing`);
-    // the published cavity is the void the drawn wall iron bounds, face by face
+    // the published cavity is the void the drawn wall iron bounds: every wall stands on the
+    // OUTSIDE of its cavity face, so the face each one publishes is the wall's inner face.
     for (const [piece, face, want] of [
-      ['wall-fore', 'x1', cav.x1], ['wall-aft', 'x0', cav.x0],
-      ['wall-out', 'out1', cav.out1], ['wall-in', 'out0', cav.out0],
+      ['wall-fore', 'x0', cav.x1], ['wall-aft', 'x1', cav.x0],
+      ['wall-out', 'out0', cav.out1], ['wall-in', 'out1', cav.out0],
     ]) {
       const o = cover.getObjectByName(`rocker-cover-${bank}-${piece}`);
       assert.ok(o, `rocker-cover-${bank} has no ${piece} to bound the cavity face ${face}`);
@@ -426,15 +478,25 @@ test(`${LAW} foot: every cover foot pad and every bolt seat stands on crown land
 });
 
 /** (7) The cover is cast iron and head iron occupy different space. */
-test(`${LAW} stand: no cover iron is cast inside the head it bolts onto`, () => {
+test(`${LAW} stand: no cover iron is cast inside the head it bolts onto, and unseated cover iron keeps cover castAir off that head`, () => {
+  const C = SPEC.variants.ohv.cover;
   const lay = ohvCoverLayout('ohv', STEPS);
   const { heads } = build();
   for (const bank of banks) {
+    const footA = lay.banks[bank].footA;
     const cover = heads.getObjectByName(`rocker-cover-${bank}`);
     assert.ok(cover, `rocker-cover-${bank} missing`);
     const iron = meshesOf(cover, /.*/, /^rocker-cover-[LR]$/).filter((o) => !o.isInstancedMesh);
-    const tris = trisOf(heads.children.filter((o) => String(o.name) !== `rocker-cover-${bank}`));
+    const headParts = heads.children.filter((o) => String(o.name) !== `rocker-cover-${bank}`);
+    const tris = trisOf(headParts);
     const up = V3(bankUp(bank));
+    // A mating face is coincident ON PURPOSE: the cover's foot face stands ON the crown plane
+    // it bolts onto, so a probe that counted a head face at the vertex's own plane would read
+    // the joint the cover exists to make as interpenetration. The probe therefore starts DELTA
+    // below the point and counts only crossings from 2*DELTA up: iron a cover vertex is really
+    // inside still shows up (its own plane is below DELTA deep, the enclosing face above), and
+    // the cover's own foot plane (clause 5: no cover solid dips under it) keeps the seam honest.
+    const DELTA = 1e-3;
     let inside = 0, tested = 0, worst = null;
     for (const o of iron) {
       o.updateWorldMatrix(true, false);
@@ -442,16 +504,36 @@ test(`${LAW} stand: no cover iron is cast inside the head it bolts onto`, () => 
       const v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {
         const p = v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-        const near = raycast(tris, p.clone().addScaledVector(up, 8), up.clone().negate(), 0, 8);
+        const hits = raycast(tris, p.clone().addScaledVector(up, -DELTA), up, 2 * DELTA, 8);
         tested += 1;
-        if (near.length % 2 === 1) {
+        if (hits.length % 2 === 1) {
           inside += 1;
-          if (!worst) worst = `${o.name} at along ${p.dot(up).toFixed(4)}: ${near[0].label}`;
+          if (!worst) worst = `${o.name} at along ${p.dot(up).toFixed(4)} out ${p.dot(V3(bankOut(bank))).toFixed(4)}: the first head face above it is ${hits[0].label}`;
         }
       }
     }
-    assert.equal(inside, 0, `rocker-cover-${bank} carries ${inside} vertex/instance point(s) of cover iron inside head iron (${worst}) - a cover cannot be cast through the casting it seals`);
-    console.log(`${LAW} stand ${bank}: ${tested} cover surface points probed against ${tris.length} head-iron triangles, 0 inside`);
+    assert.equal(inside, 0, `rocker-cover-${bank} carries ${inside} cover point(s) inside head iron (${worst}) - a cover cannot be cast through the casting it seals`);
+    // castAir: the head iron that rises INTO the cover's volume - here the five rocker-shaft
+    // boots per bank, since tmp/v8-8n-crown2.out measured every other head plane topping at or
+    // under machinedTopA - keeps cover castAir off the cover's own iron.
+    const coverShell = newShell();
+    for (const o of iron) shellAdd(coverShell, o);
+    const rising = headParts.filter((o) => frameBox(o, bank).along1 > footA + DELTA);
+    assert.ok(rising.length >= 5, `bank ${bank}: only ${rising.length} drawn head meshes rise above the cover's foot plane ${footA.toFixed(4)}; the five rocker-shaft boots this cover stands between have to be measured against its iron`);
+    let tightest = { d: Infinity, who: '', off: '' };
+    for (const o of rising) {
+      const r = closestToShell(o, coverShell);
+      if (r.d < tightest.d) tightest = { d: r.d, who: o.name, off: r.into ?? '' };
+      assert.ok(r.d >= C.castAir - 1e-3,
+        `head part ${o.name} stands ${r.d.toFixed(4)} cm off cover iron ${r.into ?? ''} of rocker-cover-${bank}, inside the ${C.castAir} cm SPEC.variants.ohv.cover.castAir this cover publishes for head iron it does not seat on`);
+    }
+    // and the flank wall beside the one gallery crown this cover does not sit on
+    const spine = lay.banks[bank].land.find((q) => /gallery/.test(q.owner));
+    assert.ok(spine, `bank ${bank} publishes no gallery land patch to keep cover iron off`);
+    const beside = lay.banks[bank].cavity.out1 - spine.out1;
+    assert.ok(beside >= C.castAir - EPS,
+      `rocker-cover-${bank} bounds its cavity at out ${lay.banks[bank].cavity.out1.toFixed(4)} against the pushrod gallery crown at out ${spine.out1.toFixed(4)}: ${beside.toFixed(4)} cm of iron-to-iron air is under the ${C.castAir} cm castAir this variant publishes`);
+    console.log(`${LAW} stand ${bank}: ${tested} cover points probed against ${tris.length} head-iron triangles, 0 inside; ${rising.length} head meshes rise above the foot plane, tightest cover castAir ${tightest.d.toFixed(4)} cm at ${tightest.who} -> ${tightest.off}; flank wall beside the gallery crown ${beside.toFixed(4)} cm`);
   }
 });
 
