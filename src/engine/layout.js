@@ -811,6 +811,126 @@ export function ohvRockerLayout(id = 'ohv') {
 }
 
 /**
+ * Slice 8N (issue #46): the iron an OHV rocker lever carries through the whole lift its
+ * published ratio allows, boxed per bank in the frame the layout already works in.
+ *
+ * A lever turns about its own shaft line, so the envelope it owes a cover is not the rest pose
+ * plus a guess. Every centreline point ohvRockerLayout() publishes for the valve arm
+ * (`rockers[].route.arm`), plus the pad end that arm's lever presses on (ohvPushrods().rods),
+ * is rotated about that line from 0 to camLift / armPushrod and boxed, each bar point padded by
+ * SPEC.variants.ohv.rocker.armHalfWidth because the route is a centreline and the iron is the
+ * pipe src/render/valvetrain.js buildOhvRockers() draws around it. The hub is the disc that
+ * renderer draws - shaftBoreR + castWall across, 2 * supportHalfWidth wide along x - and a disc
+ * whose axis IS the turn axis is invariant under the turn, so it enters the box unmoved.
+ * camLift = SPEC.valves.maxLift / SPEC.variants.ohv.rockerRatio is the follower-side lift the
+ * published ratio allows (slice 8I, issue #45), and the sign of the turn is the one that carries
+ * this valve's tip down its own published axis, which is how src/render/valvetrain.js poses it.
+ *
+ * MEASURED AGAINST THE SCENE, both banks (tmp/8n-true.mjs -> tmp/v8-8n-true.out, output-sha256
+ * 52c34ea2ec7a4de46ba82d9e009e135665f0a617a5774a13663701af79cbe1b1): every authored vertex of
+ * every drawn lever mesh, turned about its own shaft line in the bank frame through 48 steps by
+ * the renderer's own pose law, reads bank L x -17.0500..19.9446 along 30.6505..34.9313 out
+ * -5.5864..8.3173, bank R x -19.9442..17.0500 along 30.6461..34.9313 out -5.5864..8.2797. The
+ * two banks are not mirror images: the plug-keep arc routeOf() solves per bank, and the arc the
+ * left bank takes swings 0.6051 cm lower and 0.6065 cm higher in `along` than the right bank's
+ * does. An envelope mirrored from one bank onto the other would miss that much swept iron, which
+ * is why the box is solved per bank here. (An earlier probe turned the meshes by their
+ * `matrixWorld` on top of the turn and read bank L along 29.7704..35.5378 out -5.5864..8.3171 -
+ * that record, tmp/v8-8n-fit.out, double-poses the iron and is superseded.)
+ *
+ * AND CHECKED LEVER BY LEVER (tmp/8n-sweepsound.mjs -> tmp/v8-8n-sweepsound.out, output-sha256
+ * 54e0b3b30f9ef46dd49ad57173b207f2b15f1bee3cdee29b4d3b825f13d379e3): the 16 derived boxes contain
+ * the 16 drawn swept boxes at every one of the six faces - 18 of 18 checks read "contains", 0
+ * fail, the tightest margin 0.0049 cm at an intake tip foot and the loosest 0.2398 cm.
+ *
+ * AND MEASURED AGAINST THE HEAD (tmp/8n-pen.mjs -> tmp/v8-8n-pen.out, output-sha256
+ * 5a9ee760dd869ca42110a55e501a819223294116a3111908b8e9714dc1a5f194): 214,113 swept lever points
+ * tested by ray parity against the 95,032 triangles of the head's own iron, 0 of them inside -
+ * the room this sweep needs is machined already (slices 8K and 8M-c), which is what a rocker
+ * cover may be stood on.
+ */
+export function ohvRockerSweep(id = 'ohv', steps = 24) {
+  const v = variantEntry(id);
+  const L = ohvRockerLayout(id);
+  const P = ohvPushrods();
+  const iron = v.rocker;
+  const camLift = SPEC.valves.maxLift / v.rockerRatio;
+  const hubR = L.shaftBoreR + iron.castWall;
+  const hubHalfX = iron.supportHalfWidth;
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const banks = {};
+  const levers = [];
+  for (const valve of ['intake', 'exhaust']) {
+    const s = L.sides[valve];
+    for (const rk of s.rockers) {
+      const bank = rk.bank;
+      const up = bankUp(bank), ou = bankOut(bank);
+      const k = dot3([1, 0, 0], cross3(up, ou)); // +1 or -1: this bank's turn sense in (along, out)
+      const C = SPEC.cylinders.find((c) => c.num === rk.cyl);
+      const rod = P.rods.find((r) => r.cyl === rk.cyl && r.valve === valve);
+      const tip = rk.route.arm.at(-1);
+      const maxTurn = camLift / s.armPushrod;
+      // The turn that OPENS this valve: of the two ways the lever can swing, the one whose tip
+      // displacement has a negative component along this valve's own published axis. src/render/
+      // valvetrain.js buildOhvRockers() picks the same one off the world cross product; picking it
+      // here off the displacement instead of off a hand-derived (along, out) sign keeps the two
+      // in step - a signed (along, out) turn picked from bank handedness alone put the exhaust tip
+      // on the wrong side of its hub and read the swept `out` 0.5429 cm short of the drawn iron.
+      const dir = valveAxisDir(C, valve);
+      const rot = (p, th) => {
+        const a = p.along - s.along, o = p.out - s.pivotOut;
+        const c = Math.cos(th), si = Math.sin(th);
+        return { x: p.x, along: s.along + (a * c - k * o * si), out: s.pivotOut + (k * a * si + o * c) };
+      };
+      const opens = (th) => {
+        const q = rot(tip, th);
+        const da = q.along - tip.along, do2 = q.out - tip.out;
+        return dir[0] * (da * up[0] + do2 * ou[0]) + dir[1] * (da * up[1] + do2 * ou[1]) + dir[2] * (da * up[2] + do2 * ou[2]) < 0;
+      };
+      if (!opens(maxTurn) && !opens(-maxTurn))
+        throw new Error(`ohvRockerSweep(): neither swing moves cyl ${rk.cyl} ${valve} down its valve axis`);
+      const swing = opens(maxTurn) ? maxTurn : -maxTurn;
+      // The two arm ends carry a foot each (SPEC.variants.ohv.rocker.tipFoot): a boss of the
+      // arm's own radius standing ON the follower's axis with its outer face at the contact
+      // point. A foot can reach no further from its end point than its radius plus its height,
+      // so the two end points are padded by armHalfWidth + tipFoot and the interior points by
+      // armHalfWidth - conservative by construction, and it is why the derived box stands
+      // 0.1077 cm of extra air in `out` at the intake tips against the drawn iron measured below.
+      const tipR = iron.armHalfWidth + iron.tipFoot;
+      const pts = [...rk.route.arm.map((p) => ({ ...p, r: iron.armHalfWidth })),
+        { x: rod.x, along: rod.to, out: rod.out, r: tipR }];
+      pts[pts.length - 2] = { ...pts[pts.length - 2], r: tipR }; // this arm's tip
+      const box = { x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: -Infinity };
+      const eat = (aLo, aHi, oLo, oHi, xLo, xHi) => {
+        box.x0 = Math.min(box.x0, xLo); box.x1 = Math.max(box.x1, xHi);
+        box.along0 = Math.min(box.along0, aLo); box.along1 = Math.max(box.along1, aHi);
+        box.out0 = Math.min(box.out0, oLo); box.out1 = Math.max(box.out1, oHi);
+      };
+      // Every bar point is carried through the opening turn at `steps` samples and its iron is
+      // padded by armHalfWidth on all three axes. Sampling the angle - rather than only the ends
+      // of the turn - is what catches an arc that crosses one of the frame's axes: the exhaust
+      // row's tip side crosses the -along axis inside its 40.794 deg turn, and at `steps` the
+      // sag left unmeasured is rho * (1 - cos(swing / 2 / steps)) = 0.0087 cm at this row's
+      // largest rho 7.9342, which is what the drawn meshes are checked against below.
+      for (const p of pts) {
+        for (let i = 0; i <= steps; i++) {
+          const q = rot(p, swing * (i / steps));
+          eat(q.along - p.r, q.along + p.r, q.out - p.r, q.out + p.r, p.x - p.r, p.x + p.r);
+        }
+      }
+      // the hub disc itself: its axis IS the turn axis, so it enters the box unmoved
+      eat(s.along - hubR, s.along + hubR, s.pivotOut - hubR, s.pivotOut + hubR, rk.x - hubHalfX, rk.x + hubHalfX);
+      const b = (banks[bank] ??= { x0: Infinity, x1: -Infinity, along0: Infinity, along1: -Infinity, out0: Infinity, out1: -Infinity });
+      for (const key of ['x0', 'along0', 'out0']) b[key] = Math.min(b[key], box[key]);
+      for (const key of ['x1', 'along1', 'out1']) b[key] = Math.max(b[key], box[key]);
+      levers.push({ cyl: rk.cyl, bank, valve, x: rk.x, maxTurnDeg: maxTurn / DEG, box });
+    }
+  }
+  return { camLift, steps, banks, levers };
+}
+
+/**
  * The bolt planes each variant casts, and the sump that hangs off them. The DOHC
  * build reads the published planes; the OHV build reads its own skirt.
  */
