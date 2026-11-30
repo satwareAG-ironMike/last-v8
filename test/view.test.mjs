@@ -91,6 +91,25 @@ function buildWorld() {
 const world = buildWorld();
 const { engine, materials, units, scene, stand, camera, rig, view } = world;
 
+/**
+ * The members the OTHER build of this engine presents. explodeRules() is one variant-
+ * independent table, so a rule that only lands in the OHV build - the rocker covers slice 8N
+ * bolts onto that head's crown in place of its cam bosses - has to be seen by the coverage law
+ * too, and an OHV member that no rule claims has to show up here rather than only in a browser.
+ */
+function membersOf(variantId) {
+  const mats = proxyMaterials();
+  const u = engineUnits(mats, variantId);
+  const cast = u.block;
+  cast.name = `${variantId}-block`;
+  cast.add(u.cranktrain, u.valvetrain, u.heads, u.manifolds);
+  if (u.plugs) cast.add(u.plugs.group);
+  if (u.oil) cast.add(u.oil);
+  if (u.coolant) cast.add(u.coolant);
+  cast.updateMatrixWorld(true);
+  return buildMembers(cast).members;
+}
+
 /** Fingerprint of the whole engine tree: identity, parent, and local transforms. */
 const fingerprint = () => {
   const rows = [];
@@ -232,7 +251,11 @@ test('cutaway: the section is private to the engine, and reversible', (t) => {
 // ==================================================== 3. the teardown table ===
 test('explode table: every rule lands on real parts, and no part is moved twice', () => {
   const rules = explodeRules();
-  const names = [...view.members.keys()];
+  // both builds of this engine: the table is shared, so a rule may only be called dead if it
+  // selects nothing in either of them
+  const ohvMembers = membersOf('ohv');
+  const names = [...new Set([...view.members.keys(), ...ohvMembers.keys()])];
+  const memberMap = new Map([...view.members, ...ohvMembers]);
   for (const r of rules) {
     const familyOf = (n) => (typeof r.family === 'function' ? r.family(n) : r.family);
     const hit = names.filter((n) => r.re.test(n) && explodeRuleFor(n)?.family === familyOf(n) && explodeRuleFor(n)?.stage === r.stage);
@@ -251,7 +274,7 @@ test('explode table: every rule lands on real parts, and no part is moved twice'
   assert.ok(claimed.size >= 100, `expected the teardown to cover the internals, got ${claimed.size} members`);
   // disjoint members: no moved part may be an ancestor of another moved part,
   // or an offset would be applied twice through the tree
-  for (const [name, obj] of view.members) {
+  for (const [name, obj] of memberMap) {
     let p = obj.parent;
     while (p && p !== engine) {
       assert.ok(!view.members.has(p.name) || p.name === name, `"${name}" is nested inside moved member "${p.name}"`);
