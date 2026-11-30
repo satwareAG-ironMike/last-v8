@@ -119,6 +119,15 @@ export function engineTriangles(materials = proxyMaterials(), opts = {}) {
     ? (opts.skip instanceof RegExp ? (n) => opts.skip.test(n) : opts.skip)
     : null;
   const units = engineUnits(materials, opts.variant);
+  // opts.extraUnits merges caller-built Object3Ds into the unit map under a name the law
+  // then names in opts.units. The reason is a real trap: engineUnits builds its `heads`
+  // unit with the tree's own SPEC.build.variant (that is what every closed row's shell is),
+  // so an OHV law asking for units ['heads'] with variant 'ohv' measures DOHC bearing
+  // housings and bucket bores - tmp/8me-ironcheck.mjs measured 214640 tris / 391 meshes
+  // against the 113 meshes this variant's own createHeads draws, and 275 shell labels that
+  // are not OHV head iron at all. A variant law that gates its own casting names its own
+  // build here.
+  if (opts.extraUnits) Object.assign(units, opts.extraUnits);
   const keep = opts.units ?? Object.keys(units);
   for (const k of keep) {
     // A unit is either an Object3D or a renderer unit that hands back one
@@ -250,6 +259,25 @@ function gather(shell, lo, hi, pad) {
     }
   }
   return out;
+}
+
+/**
+ * Distance from a world point to the nearest engine triangle WITHIN `pad`, with its owner.
+ * Same exact measure as triDistance, but the candidate set is the box around the probe
+ * expanded by `pad` instead of a fixed 5x5x5 block of TRI_CELL cells, and a point whose
+ * nearest iron is further than `pad` reports Infinity. That is the same contract
+ * boxTriangleWorst documents: a triangle can only win a probe if its AABB reaches within
+ * pad, so every real gap below pad is found exactly and "further than pad" is the honest
+ * answer for a member that keeps its distance. Laws whose floors are well under pad
+ * (the rocker arm's castWall + armHalfWidth = 0.85 cm) gate the same violations at a
+ * fraction of the probe cost: tmp/8me-cost.mjs measured 14 ms per full-radius triDistance
+ * probe against the 100664-triangle OHV head, which is what a 15000-position arm sweep
+ * cannot afford.
+ */
+export function triDistanceNear(shell, p, pad = 2.0) {
+  const cand = gather(shell, p, p, pad);
+  const r = nearestTri(shell, cand, p, pad);
+  return { d: r.d, who: r.who, at: p };
 }
 
 /** Exact distance from a world point to the nearest engine triangle, with its owner. */
