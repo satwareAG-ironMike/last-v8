@@ -857,6 +857,26 @@ function oilSpaces(id) {
         });
       }
     }
+    // Slice 8O-d (issue #75): the twenty bearing lands the four rocker-shaft lines are
+    // machined into ARE the cavity a shaft feed breaks into - the same step
+    // oil-gallery-lifter-* took in 8O-a, for the same reason: the bore-clean law forbids
+    // a void or air allow entry, so a feed that provably opens in a machined bearing bore
+    // has to name it as the oil space it fills. Each land is one journal station of one
+    // published shaft line: the machined bore disc, bounded along the shaft by the
+    // published support window ohvRockerLayout() places it in. The iron map above already
+    // carves these discs out of every boot (voids() and the boot claims both stop at
+    // shaftBoreR), so naming them here changes what the cavity is CALLED, not where iron
+    // stands.
+    const RL = ohvRockerLayout();
+    for (const s of RL.shafts) {
+      s.journals.forEach((jx, i) => {
+        push(`oil-land-${s.bank}-${s.valve}-${i + 1}`, (p) => {
+          const q = F[s.bank].of(p);
+          return Math.hypot(q.a - s.along, q.o - s.pivotOut) <= s.boreR + EPS
+            && Math.abs(q.x - jx) <= RL.supportHalfWidth + EPS;
+        });
+      });
+    }
   }
   // the one plane every block-to-head oil passage must cross: the compressed gasket
   // band between the block deck and the head deck, outboard of the gasket bore

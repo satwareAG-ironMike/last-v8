@@ -1528,9 +1528,16 @@ test('oil 8O-c: the OHV oracle names the four rocker-shaft tunnels and the sixte
     for (const jx of s.journals) {
       const b = bands.find((bb) => jx >= bb.x0 && jx <= bb.x1);
       if (!b) { bad.push(`${name}: journal x ${jx.toFixed(4)} stands in no drawn bearing boot`); continue; }
-      const axis = ohv.classify(world(s.bank, s.along, s.pivotOut, jx));
-      if (axis.state !== 'void' || axis.name !== name)
-        bad.push(`${name}: its axis at journal ${jx.toFixed(4)} of ${b.name} reads ${axis.state}:${axis.name ?? 'air'}, not its own named tunnel`);
+      // The tunnel still CLAIMS its own bore at the axis. What the map STATES there is
+      // now the bearing-land oil space slice 8O-d feeds its journal: oil outranks void
+      // in classify, so the fed land is what a route probe reads on the axis.
+      const axisPoint = world(s.bank, s.along, s.pivotOut, jx);
+      const land = `oil-land-${s.bank}-${s.valve}-${s.journals.indexOf(jx) + 1}`;
+      if (!claims(ohv, name, axisPoint))
+        bad.push(`${name}: its axis at journal ${jx.toFixed(4)} of ${b.name} no longer claims its own named tunnel`);
+      const axis = ohv.classify(axisPoint);
+      if (axis.state !== 'oil' || axis.name !== land)
+        bad.push(`${name}: its axis at journal ${jx.toFixed(4)} of ${b.name} reads ${axis.state}:${axis.name ?? 'air'}, not the ${land} bearing land its feed opens in`);
       for (let k = 0; k < 8; k++) {
         const th = k * Math.PI / 4;
         const q = ohv.classify(world(s.bank, s.along + (L.shaftBoreR + K.castWall / 2) * Math.cos(th),
