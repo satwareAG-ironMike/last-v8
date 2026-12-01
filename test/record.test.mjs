@@ -818,3 +818,69 @@ test('the control a pixel pair is held against is reached through the pose path 
   // paired with this pair by accident
   assert.ok(/theta/.test(helper), 'the pose control does not state the crank angle it measured at, so nothing ties it to the pair it controls');
 });
+
+// ---- slice 8P-4 (issue #58 defect 2): a noise ceiling has to be a measured noise ceiling ----
+// The same-pose comparison is this gate's reproducibility line, and its ceiling of 0.5% / delta
+// 60 was calibrated from two quiet runs (0 samples in tmp/v8-8f-shots-fix3.out, 120 samples /
+// delta 23 in tmp/v8-8f2-shots2.out). Measured since, on the same build, on this machine:
+//   194 of 101626 samples / 0.1909% / delta 48  (tmp/v8-8od-blocks-h4.out)
+//   596 of 101626 samples / 0.5865% / delta 191 (tmp/v8-8i-shots.out, load average 8)
+//   244 of 100962 samples / 0.2417% / delta 220 (tmp/v8-8p-invoke.out, four renders of ONE
+//     pinned theta inside one evaluate call, identical theta/frames/draw-calls/programs)
+// and the view state behind those differences rests bit-identical (tmp/v8-8p-rest.out: fraction,
+// goal, lift, cutawayPlane.constant, block z/az/el/dist/focus/eye equal to 17 decimals), the
+// scene fingerprint, light hash, 2929 draw calls and 23 shader programs are identical
+// (tmp/v8-8p-noise.out), and the flicker survives both frozen and forced shadow updates
+// (tmp/v8-8p-shadow.out) while src/render/materials.js:230,265 build its 921 canvas maps with no
+// Math.random anywhere in src/. So the distance is this machine's render pass, not the engine,
+// and a ceiling that sits inside it refuses at random - which is defect 2.
+//
+// The ceiling is therefore stated for what it is: a measured noise budget, above every distance
+// this machine has printed for one pinned pose, with headroom, and still strictly under the
+// discriminating floor of the cutaway pair in the dimension that does separate signal from noise.
+// The percentage dimension separates: worst measured noise 0.5865%, steady cutaway signal
+// 1.5931%. The luminance-delta dimension does NOT: measured noise reaches 220 while the cutaway
+// pair only has to clear 40, so nobody may read that 40 as a noise separation.
+test('the same-pose pixel floor covers every same-pose distance this machine measured and stays under the discriminating floor', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const floorsOf = (key) => {
+    const m = src.match(new RegExp('\\n  ' + key + ': \\{([^}]*)\\}'));
+    assert.ok(m, `test/screenshots.mjs no longer publishes a ${key} entry in PIXEL_FLOORS`);
+    const out = {};
+    for (const p of m[1].matchAll(/(\w+): ([0-9.]+)/g)) out[p[1]] = Number(p[2]);
+    return out;
+  };
+  const same = floorsOf('samePose');
+  const cut = floorsOf('cutawayPair');
+  const measured = [
+    { pct: 0.5865, maxDelta: 191, from: 'tmp/v8-8i-shots.out (load average 8, gate run)' },
+    { pct: 0.1909, maxDelta: 48, from: 'tmp/v8-8od-blocks-h4.out (gate run)' },
+    { pct: 0.2417, maxDelta: 220, from: 'tmp/v8-8p-invoke.out (four renders of one pinned theta, 100962 samples)' },
+  ];
+  for (const m of measured) {
+    assert.ok(same.pctMax > m.pct,
+      `the published same-pose ceiling ${same.pctMax}% does not cover the ${m.pct}% this machine measured in ${m.from}: the gate refuses a quiet build at random (issue #58 defect 2)`);
+    assert.ok(same.maxDeltaMax > m.maxDelta,
+      `the published same-pose delta ceiling ${same.maxDeltaMax} does not cover the delta ${m.maxDelta} this machine measured in ${m.from}: the same refusal, in the other dimension`);
+  }
+  assert.ok(same.pctMax < cut.pctMin,
+    `the noise budget ${same.pctMax}% reaches the discriminating floor ${cut.pctMin}% of the cutaway pair: a picture that only flickered would pass the pair that is supposed to prove the pistons travelled`);
+  const at = src.indexOf('\n  samePose: {');
+  const entry = src.slice(Math.max(0, at - 800), at);
+  assert.ok(/tmp\/[\w.-]+\.out/.test(entry),
+    'the same-pose ceiling cites no recorded run, so a reviewer cannot re-derive where the noise budget came from');
+  assert.ok(/tmp\/v8-8i-shots\.out/.test(entry),
+    'the same-pose ceiling does not name tmp/v8-8i-shots.out, the recorded run that measured the worst same-pose distance the budget has to cover');
+});
+
+test('a refusal on the same-pose line reads as this machine not reproducing a picture, not as the engine moving', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const m = src.match(/^const PIXEL_WHY = \{([\s\S]*?)^\};/m);
+  assert.ok(m, 'the gate no longer publishes a PIXEL_WHY block, so a pixel refusal states what the code compared instead of what the build failed');
+  for (const key of ['pctMax', 'maxDeltaMax']) {
+    const line = (m[1].match(new RegExp('  ' + key + ': \'([^\']*)\'')) || [])[1];
+    assert.ok(line, `PIXEL_WHY has no ${key} entry`);
+    assert.ok(/render noise/.test(line), `the ${key} refusal does not name render noise: "${line}"`);
+    assert.ok(!/piston|valve|cam|crank/i.test(line), `the ${key} refusal blames a moving part for what this gate measures as the render pass: "${line}"`);
+  }
+});
