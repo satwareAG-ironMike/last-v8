@@ -1,0 +1,93 @@
+// The radial-oil-way probe every machined bearing carrier in this repo is gated by.
+//
+// A law that claims "this carrier is drilled through" has to prove the ray actually
+// crosses a void: Möller-Trumbore on the part's own baked world triangles
+// (test/support/ray-triangles.mjs), walked along a radial line at an azimuth about
+// world X - psi measured from +y toward +z, the convention src/render/machining.js
+// bored every ring in and the convention src/engine/oil.js publishes a feed's arrival
+// in. `edge` bisects outward from the published azimuth to the tangent of the opening,
+// so the implied drilling radius is read off the carrier's own surface instead of
+// being asserted from the number the law was written beside.
+//
+// It lives here because the same cut is drawn in three places - the DOHC head's cam
+// shells (test/heads.test.mjs law 16), the block's main bearing shells and the OHV
+// tunnel bushings (test/block.test.mjs), and the crank's own bored main journals and
+// crankpins (test/cranktrain.test.mjs, slice 8Q-b) - and a probe written three times
+// drifts.
+//
+// `roots` is one mesh or a list of them: a passage that runs through a journal, a web
+// and a pin is proved over the parts it actually crosses, while a hole bored in one
+// carrier is proved against that carrier's own triangles alone. `axis` is a point on
+// the axis the ray is radial about: a ray stood on another station's axis reads open
+// because it never meets the part at all, which is a probe bug, not a drilling.
+import * as THREE from 'three';
+import { raycast, trisOf } from './ray-triangles.mjs';
+
+export const DEG = Math.PI / 180;
+export const AZ_EPS = 1e-6; // a published azimuth against the one the iron carries
+export const REACH_DEG = 20; // past this azimuth a void in the band is not a drilled
+// hole: it stands outside the footprint of the machined cuts, so a ring with a piece
+// missing rather than a hole bored in it is caught here
+
+/** The azimuth a published feed walks in from, read off its own last leg against the
+ * axis of the carrier it is bored in: `axis` is that axis' [y, z], the pair the
+ * carrier's own bore stands off world X by. */
+export const fedAz = (path, axis = [0, 0]) => {
+  const [ay, az] = axis;
+  const last = path.at(-1);
+  return (Math.atan2(last[2] - az, last[1] - ay) / DEG + 360) % 360;
+};
+
+export const sameAz = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < AZ_EPS;
+
+/** Radial-way probe: crossings along one radial line from just inside the bore to
+ * just outside the OD band, the widest open azimuth either side of `az`, and the
+ * drilling radius the part's own surface implies at that tangent. */
+export const drilledWay = async (roots, axis, az, rIn, rOut) => {
+  const names = new Set((Array.isArray(roots) ? roots : [roots]).map((m) => m.name));
+  const own = trisOf(roots).filter((t) => names.has(t.label));
+  const o = new THREE.Vector3(...axis);
+  const dirAt = (psi) => new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG));
+  const hitsAt = (psi) => raycast(own, o, dirAt(psi), rIn - 0.02, rOut + 0.02).length;
+  const open = (psi) => hitsAt(psi) === 0;
+  const edge = (sign) => {
+    let near = az;
+    for (let step = REACH_DEG / 2; step > 1e-4; step /= 2) if (open(near + sign * step)) near += sign * step;
+    return Math.abs(near - az);
+  };
+  return {
+    tris: own.length,
+    hits: hitsAt(az),
+    wall: [hitsAt(az - REACH_DEG), hitsAt(az + REACH_DEG)],
+    half: [edge(-1), edge(1)],
+    holeR: Math.sin(edge(-1) * DEG) * rOut,
+  };
+};
+
+/** The wall band a carrier holds about its own axis, and how many of 360 deg of that
+ * band is actually iron: the band a drilling has to be bored through, and how much of
+ * a facet pitch a drill of the published radius opens. */
+export const drilledBand = async (roots, axis, rIn, rOut) => {
+  const names = new Set((Array.isArray(roots) ? roots : [roots]).map((m) => m.name));
+  const own = trisOf(roots).filter((t) => names.has(t.label));
+  const o = new THREE.Vector3(...axis);
+  const list = Array.isArray(roots) ? roots : [roots];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const mesh of list) {
+    mesh.updateWorldMatrix(true, false);
+    const p = mesh.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
+      const r = Math.hypot(v.y - o.y, v.z - o.z);
+      lo = Math.min(lo, r);
+      hi = Math.max(hi, r);
+    }
+  }
+  let iron = 0;
+  for (let psi = 0; psi < 360; psi += 1) {
+    const d = new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG));
+    if (raycast(own, o, d, rIn - 0.02, rOut + 0.02).length > 0) iron += 1;
+  }
+  return { lo, hi, iron };
+};

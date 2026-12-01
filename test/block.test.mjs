@@ -19,6 +19,7 @@ import {
   bankOut,
 } from '../src/engine/spec.js';
 import { housingInRel, housingOutRel } from '../src/engine/bearings.js';
+import { REACH_DEG, drilledBand, drilledWay, fedAz, sameAz } from './support/drilled-way.mjs';
 
 const B = SPEC.block;
 const HD = SPEC.head;
@@ -599,68 +600,9 @@ const OIL_WAY = 'A1-G4/issue #8 item 5 slice 8D-2b: the bearing iron carries its
 const DEG = Math.PI / 180;
 const SHELL_IN = SPEC.crank.mainRadius + SPEC.oil.mainShell.filmCm; // 2.75: journal + published film
 const SHELL_OUT = SPEC.block.mainSeat.boreCm; // 3.45 the seat bore the block machines, main-shell-* OD
-const REACH_DEG = 20; // past this azimuth a void in the band is not a drilled hole:
-// it stands outside the footprint of the machined cuts, so a ring with a piece
-// missing rather than a hole bored in it is caught here
-
-/**
- * Radial-way probe over one drawn carrier: `rays` walks the carrier's own
- * triangles along a radial line at an azimuth about world X (psi measured from
- * +y toward +z, the convention src/render/block.js rings are bored at), from
- * just inside the bore to just outside the OD band. `edge` bisects outward from
- * the published azimuth to the tangent of the opening, so the implied drilling
- * radius is read off the carrier's own surface. `axis` is a point on THIS
- * carrier's own axis: a ray stood on another station's axis reads open because
- * it never meets this shell at all, which is a probe bug, not a drilling.
- */
-const drilledWay = async (mesh, axis, az, rIn, rOut) => {
-  const THREE = await import('three');
-  const { raycast, trisOf } = await import('./support/ray-triangles.mjs');
-  const own = trisOf(mesh).filter((t) => t.label === mesh.name);
-  const o = new THREE.Vector3(...axis);
-  const dirAt = (psi) => new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG));
-  const hitsAt = (psi) => raycast(own, o, dirAt(psi), rIn - 0.02, rOut + 0.02).length;
-  const open = (psi) => hitsAt(psi) === 0;
-  const edge = (sign) => {
-    let near = az;
-    for (let step = REACH_DEG / 2; step > 1e-4; step /= 2) if (open(near + sign * step)) near += sign * step;
-    return Math.abs(near - az);
-  };
-  return { tris: own.length, hits: hitsAt(az), wall: [hitsAt(az - REACH_DEG), hitsAt(az + REACH_DEG)], half: [edge(-1), edge(1)], holeR: Math.sin(edge(-1) * DEG) * rOut };
-};
-
-/** The azimuth the published feed walks in from, read off its own last leg
- * against the axis of the carrier it is bored in. */
-const fedAz = (path, axisZ = 0) => {
-  const last = path.at(-1);
-  return (Math.atan2(last[2] - axisZ, last[1]) * 180 / Math.PI + 360) % 360;
-};
-const sameAz = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < GEOM_EPS;
-
-/** The wall band a carrier holds about its own axis, and how many of 360 deg of
- * azimuth that band is actually iron at: the band a drilling has to be bored
- * through, and how much of a facet pitch a drill of the published radius opens. */
-const drilledBand = async (mesh, axis, rIn, rOut) => {
-  const THREE = await import('three');
-  const { raycast, trisOf } = await import('./support/ray-triangles.mjs');
-  mesh.updateWorldMatrix(true, false);
-  const own = trisOf(mesh).filter((t) => t.label === mesh.name);
-  const o = new THREE.Vector3(...axis);
-  const p = mesh.geometry.attributes.position;
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < p.count; i++) {
-    const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
-    const r = Math.hypot(v.y - o.y, v.z - o.z);
-    lo = Math.min(lo, r);
-    hi = Math.max(hi, r);
-  }
-  let iron = 0;
-  for (let psi = 0; psi < 360; psi += 1) {
-    const d = new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG));
-    if (raycast(own, o, d, rIn - 0.02, rOut + 0.02).length > 0) iron += 1;
-  }
-  return { lo, hi, iron };
-};
+// The probes themselves are in test/support/drilled-way.mjs: the same cut is drawn in
+// the DOHC head's cam shells, in this block's carriers and in the crank's own bored
+// journals and pins (slice 8Q-b), and a probe written three times drifts.
 
 test(`${OIL_WAY}: every drawn main bearing shell is drilled through at the azimuth its published feed arrives from, with the published drilling`, async () => {
   const O = await import('../src/engine/oil.js');
@@ -729,8 +671,8 @@ test(`${OIL_WAY}: the five OHV tunnel bushings each name the azimuth and the wal
     assert.ok(Array.isArray(azList) && azList.length >= 1,
       `${feed.part}: the drawn bushing names no oil azimuth of its own, so the tree cannot say where its front-insert shell has to be drilled`);
     const az = azList[0];
-    assert.ok(sameAz(az, fedAz(feed.path, -C)),
-      `${feed.id}: ${feed.part} carries its oil azimuth at ${az} deg while the published feed walks in at ${fedAz(feed.path, -C).toFixed(4)} deg`);
+    assert.ok(sameAz(az, fedAz(feed.path, [0, -C])),
+      `${feed.id}: ${feed.part} carries its oil azimuth at ${az} deg while the published feed walks in at ${fedAz(feed.path, [0, -C]).toFixed(4)} deg`);
     const band = await drilledBand(mesh, [feed.x, 0, -C], G.shellIdR, G.boreR);
     assert.ok(Math.abs(band.lo - G.shellIdR) < 1e-3 && Math.abs(band.hi - G.boreR) < 1e-3,
       `${feed.part} holds a ${band.lo.toFixed(4)}..${band.hi.toFixed(4)} cm wall band, not the ${G.shellIdR.toFixed(4)} shell bore to ${G.boreR.toFixed(4)} line bore its feed has to be drilled through`);
