@@ -29,11 +29,16 @@ export const REACH_DEG = 20; // past this azimuth a void in the band is not a dr
 // hole: it stands outside the footprint of the machined cuts, so a ring with a piece
 // missing rather than a hole bored in it is caught here
 
+/** An axis point: [y, z] about world X (the block and head carriers stand on it), or
+ * [x, y, z] for a carrier whose axis stands off world X in x too - a crankpin at its
+ * throw stands at its station's x, and probing it at x 0 reads another part. */
+const axisPoint = (axis) => (axis.length === 3 ? axis : [0, axis[0], axis[1]]);
+
 /** The azimuth a published feed walks in from, read off its own last leg against the
- * axis of the carrier it is bored in: `axis` is that axis' [y, z], the pair the
- * carrier's own bore stands off world X by. */
+ * axis of the carrier it is bored in: `axis` is that axis' [y, z] (or [x, y, z]), the
+ * pair the carrier's own bore stands off world X by. */
 export const fedAz = (path, axis = [0, 0]) => {
-  const [ay, az] = axis;
+  const [, ay, az] = axisPoint(axis);
   const last = path.at(-1);
   return (Math.atan2(last[2] - az, last[1] - ay) / DEG + 360) % 360;
 };
@@ -46,7 +51,7 @@ export const sameAz = (a, b) => Math.abs(((a - b + 540) % 360) - 180) < AZ_EPS;
 export const drilledWay = async (roots, axis, az, rIn, rOut) => {
   const names = new Set((Array.isArray(roots) ? roots : [roots]).map((m) => m.name));
   const own = trisOf(roots).filter((t) => names.has(t.label));
-  const o = new THREE.Vector3(...axis);
+  const o = new THREE.Vector3(...axisPoint(axis));
   const dirAt = (psi) => new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG));
   const hitsAt = (psi) => raycast(own, o, dirAt(psi), rIn - 0.02, rOut + 0.02).length;
   const open = (psi) => hitsAt(psi) === 0;
@@ -70,7 +75,7 @@ export const drilledWay = async (roots, axis, az, rIn, rOut) => {
 export const drilledBand = async (roots, axis, rIn, rOut) => {
   const names = new Set((Array.isArray(roots) ? roots : [roots]).map((m) => m.name));
   const own = trisOf(roots).filter((t) => names.has(t.label));
-  const o = new THREE.Vector3(...axis);
+  const o = new THREE.Vector3(...axisPoint(axis));
   const list = Array.isArray(roots) ? roots : [roots];
   let lo = Infinity;
   let hi = -Infinity;
@@ -90,4 +95,17 @@ export const drilledBand = async (roots, axis, rIn, rOut) => {
     if (raycast(own, o, d, rIn - 0.02, rOut + 0.02).length > 0) iron += 1;
   }
   return { lo, hi, iron };
+};
+
+/** The wall a carrier presents at one azimuth about its axis, read as the first crossing
+ * of a ray stood on the axis and walked outward: a bored carrier reads its bore wall, a
+ * carrier still solid reads its own OD, and a carrier whose bore vents reads Infinity.
+ * This is how a law tells a bored window from a plugged land without naming either. */
+export const firstIron = async (roots, axis, psi, rOut) => {
+  const names = new Set((Array.isArray(roots) ? roots : [roots]).map((m) => m.name));
+  const own = trisOf(roots).filter((t) => names.has(t.label));
+  const [ax, ay, az] = axisPoint(axis);
+  const o = new THREE.Vector3(ax, ay, az);
+  const hits = raycast(own, o, new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG)), 0.02, rOut + 0.02);
+  return hits.length ? hits[0].t : Infinity;
 };
