@@ -5,11 +5,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SPEC, ID, wrap720 } from '../src/engine/spec.js';
+import { SPEC, ID, MAIN_CAPS_X, wrap720 } from '../src/engine/spec.js';
 import { crankPinPoint, pistonPinPoint, pistonAlong, firingOrder } from '../src/engine/timing.js';
 import { totalAdvance } from '../src/engine/ignition.js';
+import { DEG, REACH_DEG, drilledWay, firstIron } from './support/drilled-way.mjs';
 
 const C = SPEC.crank;
+const B = SPEC.block;
 const EPS = 1e-3;
 
 // ---- state machine --------------------------------------------------------
@@ -367,4 +369,173 @@ test('flywheel and sprocket sit outside the casting envelope', async () => {
   assert.ok(Math.max(fbb.max.y, fbb.max.z) <= C.flywheel.radius + 0.56, 'flywheel radial');
   const sbb = new THREE.Box3().setFromObject(sp);
   assert.ok(Math.abs(sbb.min.x - 28.6) < 1e-3 && Math.abs(sbb.max.x - 29.8) < 1e-3, `sprocket x ${sbb.min.x}..${sbb.max.x}`);
+});
+
+// ---- the crank's own internal oil way (slice 8Q-b3, issue #8, GATES row A1-G4) ----
+//
+// A rod bearing is fed through the crank's own metal: the crankcase gallery enters a main
+// journal, the journal carries it along its axis to the one window where its iron and the
+// pin's iron stand together, a branch drilling turns out through that window, and the pin's
+// own bore runs it out to one exit drilling per rod. Warrant tmp/8qb3-warrant.mjs ->
+// tmp/v8-8qb3-warrant.out: the window is 0.45 cm of x at the pin end past its branch-side
+// web and nowhere else. The branch-side web fills the line that bore has to run along: unbored
+// it crossed the pin's own axis at 1.400 and 2.500 cm from x s - its two faces, the whole
+// 1.10 cm slab (tmp/8qb3-web-before-after.mjs -> tmp/v8-8qb3-web-before-after.out, the
+// pre-slice crank read out of git beside the drawn one), so the web is bored at the bore too.
+// And a radial drilling is only bored where the band stands wider than the drilling itself: a
+// 0.18 cm band reads 2 wall crossings and a 0.0000 cm implied hole, identical to the same band
+// with no drilling, where a 0.30 cm band reads open at 0.1011 cm (tmp/8qb3-band-host.mjs ->
+// tmp/v8-8qb3-band-host.out). That is why SPEC.oil.crankThrow.branchDrillR is the published
+// 0.10 cm way and not the 0.50 cm gallery it feeds from: a 0.5 cm hole would need a 1.0 cm
+// band, and the branch window is 0.45.
+const LAW = 'crank internal oil way';
+const OIL = SPEC.oil;
+const T = OIL.crankThrow;
+const mainFor = (s) => MAIN_CAPS_X.find((c) => Math.abs(c - s) <= B.pitch / 2 + EPS);
+const pinAxis = (s, x = s) => {
+  const a = C.pinAz[B.stations.indexOf(s)] * DEG;
+  return [x, C.radius * Math.sin(a), C.radius * Math.cos(a)];
+};
+const psiOut = (s) => {
+  const [, y, z] = pinAxis(s);
+  return (Math.atan2(z, y) / DEG + 360) % 360; // crank axis -> this pin's axis
+};
+const psiIn = (s) => (psiOut(s) + 180) % 360; // every drilling on this throw stands at this
+const branchX = (s) => s + Math.sign(mainFor(s) - s) * T.branchStandCm;
+const band = (mesh, axis) => {
+  const [, ay, az] = axis;
+  let lo = Infinity;
+  let hi = -Infinity;
+  eachVertex(mesh, (v) => {
+    const r = Math.hypot(v.y - ay, v.z - az);
+    lo = Math.min(lo, r);
+    hi = Math.max(hi, r);
+  });
+  return { lo, hi };
+};
+
+async function crankParts() {
+  const { group } = await buildCranktrain();
+  const crank = group.getObjectByName('crank');
+  assert.ok(crank, 'crank group missing');
+  const get = (name) => {
+    const m = crank.getObjectByName(name);
+    assert.ok(m, `the crank draws no ${name}`);
+    return m;
+  };
+  const oil = await import('../src/engine/oil.js');
+  return { crank, get, net: oil.oilNetwork('dohc') };
+}
+
+test(`${LAW}: every main journal a rod rides on is bored hollow along its own axis, broken into at its own bearing cap, and plugged at its own faces`, async () => {
+  const { crank, get, net } = await crankParts();
+  const fed = [...new Set(B.stations.map(mainFor))];
+  assert.deepEqual(fed, [11, 0, -11], `the rods ride on mains ${fed.join(', ')}: the internal way is machined in the journals that carry them`);
+  const drawnMains = crank.children.filter((c) => c.name.startsWith('main-'));
+  assert.equal(drawnMains.length, MAIN_CAPS_X.length, `the crank draws ${drawnMains.length} main journals, not the ${MAIN_CAPS_X.length} this casting caps`);
+  for (const x of fed) {
+    const m = get(`main-x${x}`);
+    const bb = new THREE.Box3().setFromObject(m);
+    assert.ok(Math.abs(band(m, [x, 0, 0]).hi - C.mainRadius) < 5e-3,
+      `main-x${x} stands ${band(m, [x, 0, 0]).hi.toFixed(4)} from the crank axis, not the ${C.mainRadius} cm journal the shells run on: a bored journal keeps its turned OD`);
+    const branches = B.stations.filter((s) => mainFor(s) === x)
+      .map((s) => ({ s, x: branchX(s), psi: psiOut(s) }));
+    for (const b of branches) {
+      const px = x + Math.sign(b.x - x) * 1.5; // mid the bored window beside the branch way
+      const iron = await firstIron([m], [px, 0, 0], b.psi + 90, C.mainRadius);
+      assert.ok(Math.abs(iron - T.galleryR) < 5e-3,
+        `main-x${x} presents its iron at ${iron.toFixed(4)} cm from the crank axis at x ${px}, not the ${T.galleryR} cm gallery it is bored hollow to: the gallery the rod feeds start in is not bored`);
+    }
+    const feed = net.feeds.find((f) => f.kind === 'main' && f.x === x);
+    assert.ok(feed, `no published main feed stands at cap ${x}, so the crank gallery has no published supply`);
+    const hole = await drilledWay([m], [x, 0, 0], feed.az, T.galleryR, C.mainRadius);
+    assert.equal(hole.hits, 0, `main-x${x} is not broken into at its cap: at ${feed.az} deg, where the published main feed arrives, the journal presents ${hole.hits} wall crossings, so oil cannot get from its bearing into the crank`);
+    assert.ok(hole.wall[0] > 0 && hole.wall[1] > 0, `main-x${x} is open at ${feed.az} deg and at +/-${REACH_DEG} deg of it: that is a sector missing from the journal, not a drilling bored in it`);
+    assert.ok(Math.abs(hole.holeR - OIL.feedDrillR) < 3e-2,
+      `the hole main-x${x} carries at its cap reads ${hole.holeR.toFixed(4)} cm in radius, not the published ${OIL.feedDrillR} cm feed drilling`);
+    for (const fx of [bb.min.x + 0.03, bb.max.x - 0.03]) {
+      const near = branches.reduce((a, b) => (Math.abs(b.x - fx) < Math.abs(a.x - fx) ? b : a));
+      const iron = await firstIron([m], [fx, 0, 0], near.psi + 180, C.mainRadius);
+      assert.ok(iron > C.mainRadius - 0.15, `main-x${x} presents ${iron === Infinity ? 'nothing' : `${iron.toFixed(4)} cm`} of iron across its axis at x ${fx.toFixed(3)}: the gallery runs out through the journal face instead of stopping in the iron the drill did not reach`);
+    }
+  }
+  for (const m of drawnMains.filter((c) => {
+    const bb = new THREE.Box3().setFromObject(c);
+    return !fed.some((x) => Math.abs((bb.min.x + bb.max.x) / 2 - x) < 1.0);
+  })) {
+    const cx = (new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3())).x;
+    const iron = await firstIron([m], [cx, 0, 0], 90, C.mainRadius);
+    assert.ok(iron > C.mainRadius - 0.15, `${m.name} feeds no rod bearing, yet it is bored hollow: iron stands ${iron === Infinity ? 'nothing' : `${iron.toFixed(4)} cm`} out instead of the ${C.mainRadius} cm turned journal`);
+  }
+});
+
+test(`${LAW}: the turn out of a main journal and into its pin is bored in the window where their iron stands together, and reads as one open channel`, async () => {
+  const { get } = await crankParts();
+  for (const s of B.stations) {
+    const main = get(`main-x${mainFor(s)}`);
+    const pin = get(`pin-s${s}`);
+    const bx = branchX(s);
+    const way = await drilledWay([main, pin], [bx, 0, 0], psiOut(s), 0.05, C.radius);
+    assert.equal(way.hits, 0, `at x ${bx.toFixed(2)}, ${way.hits} wall crossings stand on the line of centres between the crank axis and the pin axis of throw ${s}: the branch drilling that turns the gallery into the pin bore is not bored through journal and pin`);
+    assert.ok(way.wall[0] > 0 && way.wall[1] > 0, `throw ${s}: the line of centres at x ${bx.toFixed(2)} reads open at +/-${REACH_DEG} deg of its drilling too - that is a sawn gap in the journal and pin, not a branch drilling`);
+    // and the window it is bored in is the measured one: journal iron and pin iron together
+    const jb = new THREE.Box3().setFromObject(main);
+    const pb = new THREE.Box3().setFromObject(pin);
+    const lo = Math.max(jb.min.x, pb.min.x);
+    const hi = Math.min(jb.max.x, pb.max.x);
+    assert.ok(bx >= lo - EPS && bx <= hi + EPS, `throw ${s}: its branch drilling stands at x ${bx.toFixed(2)}, outside the ${lo.toFixed(2)}..${hi.toFixed(2)} window where journal and pin carry metal together`);
+  }
+});
+
+test(`${LAW}: every fed pin is bored along its own axis, fed through the web beside its branch window, and drilled once per rod at the x and azimuth its own feed names`, async () => {
+  const { get, net } = await crankParts();
+  for (const s of B.stations) {
+    const pin = get(`pin-s${s}`);
+    const sig = Math.sign(mainFor(s) - s);
+    const web = get(`web-s${s}${sig > 0 ? 'out' : 'in'}`);
+    const bore = await firstIron([pin], pinAxis(s), psiIn(s) + 90, C.pinRadius);
+    assert.ok(Math.abs(bore - T.pinBoreR) < 5e-3, `pin-s${s} presents its iron at ${bore.toFixed(4)} cm off its own axis at x ${s}, not the ${T.pinBoreR} cm bore the published route runs along`);
+    const b = band(pin, pinAxis(s));
+    assert.ok(Math.abs(b.hi - C.pinRadius) < 5e-3, `pin-s${s} stands ${b.hi.toFixed(4)} off its own axis, not the ${C.pinRadius} cm pin its rod bearings run on`);
+    // the passage the bore is fed through runs open along the pin axis, through the web
+    const tris = await import('./support/ray-triangles.mjs');
+    const own = tris.trisOf([pin, web]).filter((t) => t.label === pin.name || t.label === web.name);
+    const reach = Math.abs(branchX(s) - s);
+    const o = new THREE.Vector3(...pinAxis(s));
+    const walk = tris.raycast(own, o, new THREE.Vector3(sig, 0, 0), 0.02, reach);
+    assert.equal(walk.length, 0, `pin-s${s}: the way from its bore to its branch window at x ${branchX(s).toFixed(2)} crosses ${walk.map((h) => `${h.t.toFixed(2)} ${h.label}`).join(', ')} - the feed passage is not bored through the pin and the web it stands in`);
+    const eyes = SPEC.cylinders.filter((c) => B.stations[c.station] === s);
+    assert.equal(eyes.length, 2, `throw ${s} carries ${eyes.length} rod eyes, not the two a pin feeds`);
+    for (const cyl of eyes) {
+      const feed = net.feeds.find((f) => f.kind === 'rod' && f.cyl === cyl.num);
+      assert.ok(feed, `rod ${cyl.num} on throw ${s} has no published feed to machine an exit drilling from`);
+      const way = await drilledWay([pin], pinAxis(s, feed.x), feed.az, T.pinBoreR, C.pinRadius);
+      assert.equal(way.hits, 0, `pin-s${s} is not drilled for rod ${cyl.num}: at its own x ${feed.x} and azimuth ${feed.az.toFixed(1)} the pin presents ${way.hits} wall crossings between the bore and its OD`);
+      assert.ok(way.wall[0] > 0 && way.wall[1] > 0, `pin-s${s} is open at ${feed.az.toFixed(1)} deg and +/-${REACH_DEG} deg of it: the exit for rod ${cyl.num} is a piece missing from the pin, not a drilling`);
+      assert.ok(Math.abs(way.holeR - feed.drillR) < 3e-2, `the exit drilling pin-s${s} carries for rod ${cyl.num} reads ${way.holeR.toFixed(4)} cm in radius, not the published ${feed.drillR} cm`);
+    }
+  }
+});
+
+test(`${LAW}: every bore in the crank is plugged - neither the pin bore nor the journal gallery runs out along its own axis`, async () => {
+  const { get } = await crankParts();
+  const { raycast, trisOf } = await import('./support/ray-triangles.mjs');
+  for (const s of B.stations) {
+    const pin = get(`pin-s${s}`);
+    const sig = Math.sign(mainFor(s) - s); // toward the main that feeds this throw
+    const own = trisOf([pin]).filter((t) => t.label === pin.name);
+    const ends = [
+      { what: 'its branch-side end face', dir: sig }, // out toward the face the branch window stands at
+      { what: 'its far end face', dir: -sig },
+    ];
+    for (const e of ends) {
+      const o = new THREE.Vector3(...pinAxis(s));
+      const hits = raycast(own, o, new THREE.Vector3(e.dir, 0, 0), 0.02, C.pinWidth);
+      const iron = hits.length ? hits[0].t : Infinity;
+      const at = s + e.dir * iron;
+      assert.ok(iron < C.pinWidth, `pin-s${s}: walking out of its ${T.pinBoreR} cm bore toward ${e.what} crosses nothing for ${C.pinWidth} cm - the bore runs out through the pin's own face and a pressurised feed would empty into the crankcase instead of the rod bearing`);
+      assert.ok(at > s - C.pinWidth / 2 + 1e-6 && at < s + C.pinWidth / 2 - 1e-6,
+        `pin-s${s}: its bore is stopped by iron at x ${at.toFixed(3)}, outside the pin's own faces ${s - C.pinWidth / 2}..${s + C.pinWidth / 2}: the plug is the pin face itself, not iron left short of it by the drill`);
+    }
+  }
 });

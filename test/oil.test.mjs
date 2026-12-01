@@ -661,6 +661,15 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
   assert.deepEqual(bad, [], `the iron test/support/oil-iron.mjs maps is not the iron src/render/block.js casts:\n  ${bad.join('\n  ')}`);
 });
 
+// Slice 8Q-b (issue #8 item 5, GATES row A1-G4). The warrant for every number here is
+// tmp/8qb-warrant.mjs -> tmp/v8-8qb-warrant.out: each pin is drawn solid to its own OD,
+// each pin's iron and the iron of the main journal that feeds it stand together over
+// 0.45 cm of x and nowhere else, and each rod eye stands at s +/- SPEC.rod.pinOffCm
+// while the published route put every endpoint on the pin axis, in the gap between the
+// two rods that share the pin. So the route is published per rod, at its own x, and it
+// turns into the pin inside the measured window.
+const azGap = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
 test('oil: every rod bearing is fed through the crank from the main journal its big end rides on', async () => {
   const o = await O();
   for (const id of ['dohc', 'ohv']) {
@@ -676,8 +685,8 @@ test('oil: every rod bearing is fed through the crank from the main journal its 
       assert.ok(feed, `${id}: rod ${cyl.num} at station ${s} has no feed drilling`);
       assert.equal(feed.throughCrank, true, `rod ${cyl.num}: its feed does not run through the crank`);
 
-      const pin = boxOf(partOf(ct, `pin-s${s}`));
-      const centre = pin.getCenter(new THREE.Vector3());
+      const pin = radialBand(ct, `pin-s${s}`);
+      const centre = pin.x.getCenter(new THREE.Vector3());
       // the pin's own AXIS stands at the crank throw: a through-crank way is bored
       // in that throw, which is what the rod feed follows
       const off = Math.hypot(centre.y, centre.z);
@@ -689,22 +698,108 @@ test('oil: every rod bearing is fed through the crank from the main journal its 
       assert.ok(Math.hypot(start[1], start[2]) < EPS, `rod ${cyl.num}: the feed does not start on the crank axis`);
       assert.ok(MAIN_CAPS_X.includes(start[0]), `rod ${cyl.num}: the feed starts at x ${start[0]}, which is not a main station`);
       // the main that carries it is the published one a half cylinder pitch away
+      const mainJournal = radialBand(ct, `main-x${start[0]}`);
       assert.ok(Math.abs(start[0] - s) <= B.pitch / 2 + EPS,
         `rod ${cyl.num}: main ${start[0]} stands more than half the ${B.pitch} cm cylinder pitch from its big end at station ${s}`);
-      // and ends in the rod bore, in the film over the pin
-      const d = Math.hypot(last[0] - centre.x, last[1] - centre.y, last[2] - centre.z);
+
+      // the drawn rod stands off the pin axis in x by the published pin offset: two
+      // rods share one pin, so the bearing this feed fills is NOT on the pin axis
+      const eye = radialBand(ct, `rod-cyl${cyl.num}-big`, [centre.y, centre.z]);
+      const eyeX = (eye.x.min.x + eye.x.max.x) / 2;
+      const rodOff = (cyl.bank === 'R' ? 1 : -1) * SPEC.rod.pinOffCm;
+      assert.ok(Math.abs(eyeX - (s + rodOff)) < EPS,
+        `rod ${cyl.num} (${cyl.bank} bank): its drawn big end is centred at x ${eyeX.toFixed(4)}, not the published s ${s} +/- SPEC.rod.pinOffCm ${rodOff}`);
+      assert.equal(feed.x, s + rodOff,
+        `rod ${cyl.num}: its feed names x ${feed.x}, not the ${s + rodOff} its own rod eye stands at - a route that ends between the two rods feeds neither`);
+
+      // the window this passage has to turn through: where the pin's x band meets its
+      // main journal's x band. Nowhere else do both parts carry metal (warrant probe 3).
+      const w0 = Math.max(pin.x.min.x, mainJournal.x.min.x);
+      const w1 = Math.min(pin.x.max.x, mainJournal.x.max.x);
+      assert.ok(w1 > w0 && w1 - w0 <= 1,
+        `rod ${cyl.num}: pin x ${pin.x.min.x.toFixed(2)}..${pin.x.max.x.toFixed(2)} and main-x${start[0]} x ${mainJournal.x.min.x.toFixed(2)}..${mainJournal.x.max.x.toFixed(2)} do not leave a window under 1 cm wide to bore the turn in`);
+
+      // and the published route has to name a point in that window, standing at the
+      // wall of the bore it turns into: at SPEC.oil.crankThrow.pinBoreR about the pin axis
+      const boreR = SPEC.oil.crankThrow.pinBoreR;
+      const turn = feed.path.find((p) => p[0] >= w0 - EPS && p[0] <= w1 + EPS
+        && Math.abs(Math.hypot(p[1] - centre.y, p[2] - centre.z) - boreR) < EPS);
+      assert.ok(turn, `rod ${cyl.num}: no point of its route stands in the ${w0.toFixed(3)}..${w1.toFixed(3)} window at the ${boreR} cm pin bore - the way out of the main journal and into the pin is not published`);
+
+      // the published way is four machined features and each one is either along an
+      // axis or radial about it: a leg that is neither is a bend no single boring
+      // makes. The gallery way and the pin bore run along their own axes - both axes
+      // are parallel to X - so those legs move in nothing else; the branch drilling
+      // and the exit drilling are radial, so they stand at one x.
+      const legs = feed.path.slice(1).map((p, i) => p.map((v, k) => v - feed.path[i][k]));
+      const FEATURES = [
+        'gallery way along the crank axis',
+        'branch drilling radial about the crank axis',
+        'pin bore along the pin axis',
+        'exit drilling radial about the pin axis',
+      ];
+      assert.equal(legs.length, FEATURES.length,
+        `rod ${cyl.num}: its route is ${legs.length} legs, not the ${FEATURES.length} features (${FEATURES.join(', ')})`);
+      legs.forEach((l, i) => {
+        const ok = i % 2 === 0
+          ? Math.abs(l[1]) < EPS && Math.abs(l[2]) < EPS
+          : Math.abs(l[0]) < EPS;
+        assert.ok(ok, `rod ${cyl.num}: its ${FEATURES[i]} is not one: its leg moves x ${l[0].toFixed(4)}, y ${l[1].toFixed(4)}, z ${l[2].toFixed(4)} cm`);
+      });
+
+      // and the exit drilling leaves the pin bore along the line of centres, so its own
+      // direction and the point it lands on read the same azimuth about the pin axis.
+      // A leg that walks in at any other azimuth opens a hole the feed does not run in.
+      const prev = feed.path.at(-2);
+      const legAz = Math.atan2(last[2] - prev[2], last[1] - prev[1]) * 180 / Math.PI;
+      const endAz = Math.atan2(last[2] - centre.z, last[1] - centre.y) * 180 / Math.PI;
+      assert.ok(azGap(legAz, endAz) < EPS,
+        `rod ${cyl.num}: its exit leg walks in at ${legAz.toFixed(4)} deg while its endpoint stands at ${endAz.toFixed(4)} deg about the pin axis - a drilling bored along one line and landing on another is not the same hole`);
+      const inAz = Math.atan2(-centre.z, -centre.y) * 180 / Math.PI;
+      assert.ok(azGap(endAz, inAz) < EPS,
+        `rod ${cyl.num}: its exit stands ${azGap(endAz, inAz).toFixed(4)} deg off the line of centres at ${inAz.toFixed(4)} deg, so the drilling does not face the main journal it is fed from`);
+
+      // and it ends in the rod bore, in the film over the pin, at its own x
+      const d = Math.hypot(last[1] - centre.y, last[2] - centre.z);
       assert.ok(d >= CR.pinRadius - EPS && d <= ROD_BORE_IN + EPS,
         `rod ${cyl.num}: the feed ends ${d.toFixed(4)} from the pin axis, outside the ${CR.pinRadius}..${ROD_BORE_IN} bore`);
+      assert.ok(last[0] >= eye.x.min.x - EPS && last[0] <= eye.x.max.x + EPS,
+        `rod ${cyl.num}: the feed ends at x ${last[0]}, outside its own rod eye (${eye.x.min.x.toFixed(2)}..${eye.x.max.x.toFixed(2)})`);
       // the whole drill stays inside the crank's own radial footprint: a through-
       // crank way is bored in the throw, it may not reach past the throw it feeds
       const far = Math.max(...feed.path.map((p) => Math.hypot(p[1], p[2])));
       assert.ok(far <= CR.radius + EPS,
         `rod ${cyl.num}: the through-crank drill runs ${far.toFixed(4)} from the crank axis, past the ${CR.radius} cm throw it is bored in`);
       // the drawn rod big-end bore is the film this feed fills, about its own pin axis
-      const band = radialBand(ct, `rod-cyl${cyl.num}-big`, [centre.y, centre.z]);
-      assert.ok(Math.abs(band.lo - ROD_BORE_IN) < EPS, `rod-cyl${cyl.num}-big drawn bore ${band.lo} is not ${ROD_BORE_IN}`);
+      assert.ok(Math.abs(eye.lo - ROD_BORE_IN) < EPS, `rod-cyl${cyl.num}-big drawn bore ${eye.lo} is not ${ROD_BORE_IN}`);
     }
   }
+});
+
+// The crank's internal way is a published machining claim before it is a drawn one:
+// each number has to leave the wall the part is machined in, and the two rods sharing a
+// pin have to fit in the gap the webs leave.
+test('oil: the crank throw way the rod feeds are bored in is published with walls that machine', async () => {
+  assert.ok(SPEC.oil.crankThrow, 'SPEC.oil.crankThrow is not published: the crank internal way the rod feeds run in has no numbers of its own');
+  const T = SPEC.oil.crankThrow;
+  assert.equal(T.pinBoreR > 0 && T.pinBoreR < CR.pinRadius, true,
+    `SPEC.oil.crankThrow.pinBoreR ${T.pinBoreR} is not a bore inside the ${CR.pinRadius} cm pin`);
+  assert.ok(CR.pinRadius - T.pinBoreR >= SPEC.oil.mainShell.wallCm,
+    `a ${T.pinBoreR} bore in a ${CR.pinRadius} pin leaves ${CR.pinRadius - T.pinBoreR} cm of wall, under the ${SPEC.oil.mainShell.wallCm} cm this repo machines a bearing wall at`);
+  assert.equal(T.galleryR, SPEC.oil.galleryR,
+    `the crank's own gallery is ${T.galleryR} while the gallery it is fed from is ${SPEC.oil.galleryR}: one way, one radius`);
+  // the two internal voids may not merely touch: the pin bore's near wall has to stand
+  // outside the main journal's turned OD, or the way between them is one tangent line
+  // rather than a drilled passage (the reading recorded on #8), and the gap it leaves
+  // has to be narrower than the drilling that bridges it
+  const gap = CR.radius - T.pinBoreR - CR.mainRadius;
+  assert.ok(gap > 0, `the ${T.pinBoreR} pin bore reaches ${CR.radius - T.pinBoreR} from the axis, inside the ${CR.mainRadius} main journal OD: the two bores would touch along a line, not open into one another`);
+  assert.ok(gap < T.galleryR, `the ${gap.toFixed(4)} cm of wall between the journal OD and the pin bore is wider than the ${T.galleryR} cm drilling that has to bridge it in one straight boring`);
+  // the two rod eyes on one pin, each 1.3 cm wide and stood off by pinOffCm, have to
+  // stand in the rod gap the webs leave: SPEC.crank.webIn either side of the pin centre
+  const reach = SPEC.rod.pinOffCm + 0.65; // the drawn eye half width this slice machines at
+  assert.ok(reach <= CR.webIn, `a rod eye reaches ${reach} cm from the pin centre, past the ${CR.webIn} cm rod gap the webs leave`);
+  assert.ok(SPEC.rod.pinOffCm > 0, `SPEC.rod.pinOffCm ${SPEC.rod.pinOffCm} does not name the offset the drawn rods stand at`);
 });
 
 test('oil: every DOHC cam bearing - 4 camshafts x 7 journals - is fed from a gallery to its line bore', async () => {

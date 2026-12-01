@@ -56,7 +56,12 @@ export const SPEC = {
     sense: -1,
   },
 
-  rod: { length: 14.5, bigEndRadius: 3.1, capRadius: 3.1, smallEndRadius: 1.7, beamWidth: 2.4 },
+  // pinOffCm: each crank pin carries two rods, one per bank, stood off from the pin
+  // centre by this. src/render/cranktrain.js places every rod eye at station +/- this
+  // and test/oil.test.mjs measures the drawn eye's own bbox centre against it, so the
+  // number is read off the tree rather than typed beside it (slice 8Q-b, issue #8;
+  // tmp/v8-8qb-red.out: cyl 1 (L bank) at station 16.5 measures x 15.8000).
+  rod: { length: 14.5, bigEndRadius: 3.1, capRadius: 3.1, smallEndRadius: 1.7, beamWidth: 2.4, pinOffCm: 0.7 },
 
   // Skirt must clear the counterweight tips: at BDC the pin sits 10.5 up the
   // bore, the skirt bottom 10.5 - skirtLength = 6.5 > counterRadius + 0.15.
@@ -909,18 +914,66 @@ export const endDiscFaceX = () =>
  * drilling radius with only its own named terminus part and its own named oil space
  * allowed). They route the drills; they add no geometry of their own.
  */
+// the gallery radius this build machines in the crankcase wall band, and the same
+// radius the crank's own internal gallery stands at (SPEC.oil.crankThrow, slice 8Q-b):
+// one way, one radius, so the two bores meet without a step in them
+const OIL_GALLERY_R =
+  (SPEC.block.caseOuterRadius - SPEC.block.crankcaseRadius) / 2 - SPEC.cam.bearing.housingWall;
+// the radial way radius every feed drilling in this build is bored at: the same radius
+// SPEC.cam.bearing.oilHoleR machines in every bearing shell, and the same radius the crank's
+// own internal way is bored at (SPEC.oil.crankThrow, slice 8Q-b3)
+const OIL_FEED_R = SPEC.cam.bearing.oilHoleR; // 0.10
+// the x a branch drilling stands at: mid the 0.40 cm of pin end past its branch-side web face,
+// derived from SPEC.crank.webOut and SPEC.crank.pinWidth (warrant tmp/v8-8qb-warrant.out)
+const CRANK_BRANCH_STAND_CM = (SPEC.crank.webOut + SPEC.crank.pinWidth / 2) / 2; // 2.70
+
 SPEC.oil = {
   // the crankcase wall band the main gallery is bored in: at its mid radius, leaving
   // the published housing wall of iron between the bore and every machined face
   galleryMidR: (SPEC.block.crankcaseRadius + SPEC.block.caseOuterRadius) / 2,
   wallMinCm: SPEC.cam.bearing.housingWall,
-  galleryR:
-    (SPEC.block.caseOuterRadius - SPEC.block.crankcaseRadius) / 2 - SPEC.cam.bearing.housingWall,
+  galleryR: OIL_GALLERY_R,
   galleryFaceClrCm: 0.5, // the gallery stops this inside the block's own end faces
-  feedDrillR: SPEC.cam.bearing.oilHoleR, // the published radial shell way, every feed
+  feedDrillR: OIL_FEED_R, // the published radial shell way, every feed
   pumpDrillR: 0.3, // the pump's own discharge way
   mainShell: { filmCm: 0.05, wallCm: 0.7 }, // the shell src/render/block.js presses in
   rodFilmMidCm: 0.025, // a through-crank way ends mid the film over the pin
+  // Slice 8Q-b (issue #8 item 5, row A1-G4): the internal way the crank is machined so
+  // its own rod bearings are fed from the mains that carry them. Warrant
+  // tmp/8qb-warrant.mjs -> tmp/v8-8qb-warrant.out: every pin is drawn solid to its own
+  // OD, and a pin's iron plus the iron of the main journal that feeds it stand together
+  // over 0.45 cm of x - the pin end that runs past the web - and nowhere else. So the
+  // turn out of the journal and into the pin is bored in that window, and the rest of
+  // the way runs along the pin's own axis in a bore, out through one exit drilling per
+  // rod at the x that rod's eye stands at.
+  crankThrow: {
+    galleryR: OIL_GALLERY_R, // one way, one radius: the crank's longitudinal gallery
+    // is the bore the block's gallery feeds it from
+    branchDrillR: OIL_FEED_R, // 0.10: the drilling that bridges journal void to pin
+    // bore is bored at the same way radius every other feed in this build is bored at, and it is
+    // the widest one the 0.40 cm branch window can host at all: a cut has to stand wider than the
+    // hole it carries (measured 0.22 cm of cut in a 0.45 cm band, tmp/8qb3-cutwidth.mjs ->
+    // tmp/v8-8qb3-cutwidth.out), and a 0.5 cm gallery drilling would need a 1.0 cm band.
+    pinBoreR: 1.2, // bored down each fed pin's axis: leaves SPEC.crank.pinRadius -
+    // pinBoreR = 1.2 cm of wall, over the SPEC.oil.mainShell.wallCm this repo
+    // machines a bearing wall at, and the same wall its machined carriers stand in
+    branchStandCm: CRANK_BRANCH_STAND_CM, // 2.70: the x a branch drilling stands at, mid the
+    // 0.40 cm of pin end past the web face
+    branchBandHalfCm: (SPEC.crank.pinWidth / 2 - SPEC.crank.webOut) / 2, // 0.20: half of that
+    // 0.40 cm window, which is the widest band the branch drilling can be bored in without
+    // cutting into the web face or running out through the journal face
+    mainBandHalfCm: 0.4, // half the band the cap feed is broken into the gallery at
+    exitBandHalfCm: 0.3, // half the band a rod's exit drilling is bored in, at SPEC.rod.pinOffCm
+    entryBandHalfCm: OIL_FEED_R + 0.05, // 0.15: half the band the entry drilling is bored in. A
+    // machined band has to stand wider than the hole it carries: measured over one cut at this
+    // drilling radius, a band standing 1e-9 short of it read 2 wall crossings and a 0.0000 cm
+    // implied hole - the drilling simply was not bored (tmp/8qb3-band-host.mjs ->
+    // tmp/v8-8qb3-band-host.out). 0.15 leaves the 0.05 cm of iron between the drilling and the
+    // pin's own face, which is what plugs the bore against that face.
+    farLandCm: SPEC.crank.pinWidth / 2 - SPEC.crank.webIn, // 1.50: how far inboard of a pin's
+    // far end face its bore stops - the land starts at the far web face, so the bore never
+    // has to be bored through a web that carries no passage
+  },
   // the head deck rail the block->head legs and the cam galleries share, derived
   railOut: (SPEC.head.gasketId + SPEC.head.gasketOd) / 2,
   railBand: (SPEC.block.deckA + SPEC.head.gasketT + SPEC.head.railTopA) / 2,
@@ -1018,15 +1071,17 @@ SPEC.oil = {
   pending: {
     drawnHoles: {
       // 8D-2a drew the oil assembly; 8D-2b drills the iron it feeds: main shells
-      // and the OHV tunnel bushings are done (test/block.test.mjs), these two are not.
+      // and the OHV tunnel bushings are done (test/block.test.mjs), these are not.
       // Slice 8O-d removed the third clause: the corridor each OHV head drills stands on
       // its own flank gallery and bores through that bank's outboard gasket passage
       // (oil-link-ohv-head-L/R), so the way through the deck is a published bore now.
+      // Slice 8Q-b3 removed the crank clause: the three mains a rod rides on and the four
+      // pins they feed are bored in the drawn crank (src/render/cranktrain.js, read back by
+      // test/cranktrain.test.mjs).
       issue: '#8',
       open: [
         'the 5 OHV tunnel bushings (their bore is measured at 48 turned facets by '
         + 'test/ohv-cam.test.mjs; the drilling collides with that grid, options on #8)',
-        'the crank throw way that feeds the rod bearings',
       ],
     },
     // slice 8Q-a closed the ohvMains clause this carried for #28: both end walls cast
