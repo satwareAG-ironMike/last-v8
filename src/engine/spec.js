@@ -1071,15 +1071,17 @@ SPEC.oil = {
   pending: {
     drawnHoles: {
       // 8D-2a drew the oil assembly; 8D-2b drills the iron it feeds: main shells
-      // and the OHV tunnel bushings are done (test/block.test.mjs), these two are not.
+      // and the OHV tunnel bushings are done (test/block.test.mjs), these are not.
       // Slice 8O-d removed the third clause: the corridor each OHV head drills stands on
       // its own flank gallery and bores through that bank's outboard gasket passage
       // (oil-link-ohv-head-L/R), so the way through the deck is a published bore now.
+      // Slice 8Q-b3 removed the crank clause: the three mains a rod rides on and the four
+      // pins they feed are bored in the drawn crank (src/render/cranktrain.js, read back by
+      // test/cranktrain.test.mjs).
       issue: '#8',
       open: [
         'the 5 OHV tunnel bushings (their bore is measured at 48 turned facets by '
         + 'test/ohv-cam.test.mjs; the drilling collides with that grid, options on #8)',
-        'the crank throw way that feeds the rod bearings',
       ],
     },
     // slice 8Q-a closed the ohvMains clause this carried for #28: both end walls cast
