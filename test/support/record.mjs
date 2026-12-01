@@ -38,6 +38,67 @@ export const LIVE_POSE = ['running'];
  *  `[.WebGL-0xafc00379a00]` against `[.WebGL-0x134400e6de00]` for one run pair). */
 const PROCESS_HANDLE = /0x[0-9a-f]{6,}/gi;
 
+/** A floor compares a number. A measurement that does not carry it was never taken, and a
+ *  formatter printing a verdict for it would state a law that ran nowhere (slice 8P, issue #58:
+ *  tmp/v8-8od-shots-r1.out:48 printed `clears the published floors (at most 0.5% ..., worst
+ *  luminance delta at most 60)` for a comparison compareLine had not evaluated at all, and the
+ *  same record refused at line 60 with the measurement at 146). */
+const number = (what, field, value) => {
+  assert(typeof value === 'number' && Number.isFinite(value),
+    `${what} holds a floor on "${field}" against a measurement carrying ${JSON.stringify(value)}: that measurement was never taken`);
+  return value;
+};
+
+/** The floors one pixel comparison is held to, evaluated against the measurement - and for the
+ *  slack floors, against the paired measurement they are distances to. `met` and `missed` are
+ *  phrased as floors, never as the numbers measured, so a verdict line stays hashable. */
+export const compareVerdict = (cmp, floors, paired = null) => {
+  assert(cmp && typeof cmp === 'object', 'a pixel comparison was asked for a verdict with no comparison to evaluate');
+  number('a pixel comparison', 'of', cmp.of);
+  const met = [];
+  const missed = [];
+  const at = (claim, ok) => (ok ? met : missed).push(claim);
+  if (floors.pctMin !== undefined)
+    at(`at least ${floors.pctMin}% of the samples differing`, number('a pixel comparison', 'pct', cmp.pct) >= floors.pctMin);
+  if (floors.maxDeltaMin !== undefined)
+    at(`worst luminance delta at least ${floors.maxDeltaMin}`, number('a pixel comparison', 'maxDelta', cmp.maxDelta) >= floors.maxDeltaMin);
+  if (floors.pctSlack !== undefined) {
+    const other = number('the paired pixel comparison', 'pct', paired?.pct);
+    at(`differing percentage within ${floors.pctSlack} points of the paired measurement`,
+      Math.abs(number('a pixel comparison', 'pct', cmp.pct) - other) <= floors.pctSlack);
+  }
+  if (floors.slack !== undefined) {
+    const other = number('the paired pixel comparison', 'maxDelta', paired?.maxDelta);
+    at(`worst luminance delta within ${floors.slack} of the paired measurement`,
+      Math.abs(number('a pixel comparison', 'maxDelta', cmp.maxDelta) - other) <= floors.slack);
+  }
+  if (floors.pctMax !== undefined)
+    at(`at most ${floors.pctMax}% of the samples differing`, number('a pixel comparison', 'pct', cmp.pct) <= floors.pctMax);
+  if (floors.maxDeltaMax !== undefined)
+    at(`worst luminance delta at most ${floors.maxDeltaMax}`, number('a pixel comparison', 'maxDelta', cmp.maxDelta) <= floors.maxDeltaMax);
+  assert(met.length || missed.length, 'compareLine was given no published floor to state');
+  return { met, missed };
+};
+
+/** The floors one shot is held to, evaluated against the shot's own pixel read: the sample
+ *  count, the lit coverage, and the flatness (`contrast` above 0) the line has always claimed. */
+export const shotVerdict = (s, floors) => {
+  const p = s && s.pixels;
+  assert(p && typeof p === 'object', 'shotLine was asked for a verdict on a shot with no pixel read to evaluate');
+  const met = [];
+  const missed = [];
+  const at = (claim, ok) => (ok ? met : missed).push(claim);
+  if (floors.samplesMin !== undefined)
+    at(`at least ${floors.samplesMin} pixels sampled`, number('a shot read', 'samples', p.samples) >= floors.samplesMin);
+  if (floors.litMin !== undefined)
+    at(`at least ${(floors.litMin * 100).toFixed(0)}% lit`, number('a shot read', 'litFraction', p.litFraction) >= floors.litMin);
+  // met it reads as the verdict the gate has always printed; missed it names the floor, so a
+  // refusal says what was not reached instead of repeating the claim it just broke.
+  const flat = number('a shot read', 'contrast', p.contrast) > 0;
+  at(flat ? 'not flat' : 'contrast above zero', flat);
+  return { met, missed };
+};
+
 /**
  * The stable shot line: buffer, sample count and the verdicts the shot's own floors reach.
  * Nothing else - not the coverage, not the lit span, not the luminance trio.
@@ -82,14 +143,12 @@ const PROCESS_HANDLE = /0x[0-9a-f]{6,}/gi;
  */
 export const shotLine = (name, s, floors = {}) => {
   const base = `shot ${name.padEnd(9)} ${s.pixels.w}x${s.pixels.h} buffer, ${s.pixels.samples} samples`;
-  const cleared = [];
-  if (floors.samplesMin !== undefined) cleared.push(`at least ${floors.samplesMin} pixels sampled`);
-  if (floors.litMin !== undefined) cleared.push(`at least ${(floors.litMin * 100).toFixed(0)}% lit`);
-  cleared.push('not flat');
-  assert(cleared.length, 'shotLine was given a shot and no published floor to state');
-  if (LIVE_POSE.includes(name))
-    return `${base}, clears the published floors (${cleared.join(', ')}) (live rpm, pose not pinned)`;
-  return `${base}, clears the published floors (${cleared.join(', ')})`;
+  const { met, missed } = shotVerdict(s, floors);
+  const verdict = missed.length
+    ? `MISSES the published floors (${missed.join(', ')})`
+    : `clears the published floors (${met.join(', ')})`;
+  if (LIVE_POSE.includes(name)) return `${base}, ${verdict} (live rpm, pose not pinned)`;
+  return `${base}, ${verdict}`;
 };
 
 /** The volatile extras, for a human reading the gate rather than for a record. Everything a
@@ -103,19 +162,19 @@ export const detailLine = (name, s) => format(
   s.pixels.drawCalls,
 );
 
-/** One pixel comparison of two renders, printed as the verdict its laws state against
- *  the published floors - never as the counts, which are stopwatch readings (see
- *  VOLATILE). The stable half (how many pixels the gate sampled) stays. */
-export const compareLine = (label, cmp, floors) => {
-  const cleared = [];
-  if (floors.pctMin !== undefined) cleared.push(`at least ${floors.pctMin}% of the samples differing`);
-  if (floors.maxDeltaMin !== undefined) cleared.push(`worst luminance delta at least ${floors.maxDeltaMin}`);
-  if (floors.pctSlack !== undefined) cleared.push(`differing percentage within ${floors.pctSlack} points of the paired measurement`);
-  if (floors.slack !== undefined) cleared.push(`worst luminance delta within ${floors.slack} of the paired measurement`);
-  if (floors.pctMax !== undefined) cleared.push(`at most ${floors.pctMax}% of the samples differing`);
-  if (floors.maxDeltaMax !== undefined) cleared.push(`worst luminance delta at most ${floors.maxDeltaMax}`);
-  assert(cleared.length, 'compareLine was given no published floor to state');
-  return `pixels ${label}: ${cmp.of} sampled, clears the published floors (${cleared.join(', ')})`;
+/** One pixel comparison of two renders, printed as the verdict its floors reach against the
+ *  measurement - never as the counts, which are stopwatch readings (see VOLATILE). The stable
+ *  half (how many pixels the gate sampled) stays. Slice 8P (issue #58): the verdict is
+ *  evaluated here, from `cmp` and `paired`, because the line a GATES.md row hashes is the
+ *  claim itself - `tmp/v8-8od-shots-r1.out` hashed a clearance this gate refused 12 lines
+ *  later in the same record. Slack floors are distances to a paired measurement, so the pair
+ *  is part of the call. */
+export const compareLine = (label, cmp, floors, paired = null) => {
+  const { met, missed } = compareVerdict(cmp, floors, paired);
+  const verdict = missed.length
+    ? `MISSES the published floors (${missed.join(', ')})`
+    : `clears the published floors (${met.join(', ')})`;
+  return `pixels ${label}: ${cmp.of} sampled, ${verdict}`;
 };
 
 /** The same comparison's measured numbers, for a human reading the gate. */
