@@ -553,8 +553,8 @@ test('oil: every published bore is bored in iron and touches nothing it names wr
   for (const id of ['dohc', 'ohv']) {
     const net = o.oilNetwork(id);
     const oracle = oilOracle(id);
-    const bores = [net.supply, ...net.galleries, ...(net.camGalleries ?? []), ...(net.links ?? []),
-      ...(net.bridges ?? []), ...net.feeds].filter(Boolean);
+    const bores = [net.supply, ...net.galleries, ...(net.camGalleries ?? []), ...(net.headGalleries ?? []),
+      ...(net.links ?? []), ...(net.bridges ?? []), ...net.feeds].filter(Boolean);
     assert.equal(bores.length > 10, true, `${id}: ${bores.length} published bores is not a network`);
     const bad = [];
     for (const b of bores) {
@@ -587,8 +587,8 @@ test('oil: the network is connected from the pump and no bearing in either varia
   for (const id of ['dohc', 'ohv']) {
     const net = o.oilNetwork(id);
     const seen = new Set(['oil-pump']);
-    const ways = [net.supply, ...net.galleries, ...(net.camGalleries ?? []), ...(net.links ?? []),
-      ...(net.bridges ?? []), ...net.feeds].filter(Boolean);
+    const ways = [net.supply, ...net.galleries, ...(net.camGalleries ?? []), ...(net.headGalleries ?? []),
+      ...(net.links ?? []), ...(net.bridges ?? []), ...net.feeds].filter(Boolean);
     let grew = true;
     while (grew) {
       grew = false;
@@ -600,12 +600,13 @@ test('oil: the network is connected from the pump and no bearing in either varia
     const orphan = ways.filter((w) => !seen.has(w.id));
     assert.deepEqual(orphan.map((w) => `${w.kind ?? 'way'} ${w.id} <- ${w.from ?? w.gallery}`), [],
       `${id}: ${orphan.length} bored ways have no path back to the pump`);
-    const galleries = net.galleries.concat(net.camGalleries ?? []);
+    const galleries = net.galleries.concat(net.camGalleries ?? [], net.headGalleries ?? []);
     assert.deepEqual(galleries.filter((g) => !seen.has(g.id)).map((g) => g.id), [], `${id}: a gallery is not filled by the pump`);
 
     // every bearing the published positions name is fed exactly once. A follower bore
     // is a bearing station too: the OHV lifter bores are machined in the block's own
-    // iron, and slice 8O-a opens a drilling inside each of them (issue #75).
+    // iron, and slice 8O-a opens a drilling inside each of them (issue #75). Slice 8O-d
+    // adds the last class: the twenty rocker-shaft bearing lands this head machines.
     const keys = new Set();
     for (const c of MAIN_CAPS_X) keys.add(`main@${c}`);
     for (const cyl of SPEC.cylinders) keys.add(`rod@${cyl.num}`);
@@ -613,11 +614,14 @@ test('oil: the network is connected from the pump and no bearing in either varia
     else {
       for (const x of ohvBearings().stations) keys.add(`cam@${x}`);
       for (const [bank, b] of Object.entries(ohvLifterGallery().banks)) for (const r of b.bores) keys.add(`lifter@${bank}@${r.name}`);
+      for (const s of ohvRockerLayout().shafts) for (const jx of s.journals) keys.add(`shaft@${s.bank}@${s.valve}@${jx}`);
     }
-    const bearingFeeds = net.feeds.filter((f) => ['main', 'rod', 'cam', 'lifter'].includes(f.kind));
+    const bearingFeeds = net.feeds.filter((f) => ['main', 'rod', 'cam', 'lifter', 'shaft'].includes(f.kind));
     assert.equal(net.feeds.length, bearingFeeds.length, `${id}: a feed drilling feeds no bearing the published positions name`);
     const fed = bearingFeeds.map((f) => (f.kind === 'main' ? `main@${f.x}` : f.kind === 'rod' ? `rod@${f.cyl}`
-      : f.kind === 'lifter' ? `lifter@${f.bank}@${f.bore}` : (f.group ? `cam@${f.group}@${f.x}` : `cam@${f.x}`)));
+      : f.kind === 'lifter' ? `lifter@${f.bank}@${f.bore}`
+        : f.kind === 'shaft' ? `shaft@${f.bank}@${f.valve}@${f.x}`
+          : (f.group ? `cam@${f.group}@${f.x}` : `cam@${f.x}`)));
     assert.equal(new Set(fed).size, fed.length, `${id}: a bearing is fed more than once`);
     const pendingMain = (net.pendingMains ?? []).map((p) => `main@${p.x}`);
     const wanted = [...keys].filter((k) => !pendingMain.includes(k)).sort();
@@ -633,15 +637,20 @@ test('oil: every oil count is generated from the published position lists and ma
     const net = o.oilNetwork(id);
     const cams = id === 'dohc' ? camGroupNames(id).length * CAM.bearings.length : ohvBearings().stations.length;
     const want = { mains: MAIN_CAPS_X.length, rods: SPEC.cylinders.length, cams };
-    // the OHV build carries one more bearing station class: the follower bores
-    if (id === 'ohv') want.lifters = Object.values(ohvLifterGallery().banks).reduce((n, b) => n + b.bores.length, 0);
+    // the OHV build carries two more bearing station classes: the follower bores, and
+    // the bearing lands the four rocker-shaft lines are machined into (slice 8O-d)
+    if (id === 'ohv') {
+      want.lifters = Object.values(ohvLifterGallery().banks).reduce((n, b) => n + b.bores.length, 0);
+      want.shafts = ohvRockerLayout().shafts.reduce((n, s) => n + s.journals.length, 0);
+    }
     assert.deepEqual(net.counts, want, `${id}: counts ${JSON.stringify(net.counts)} are not the generated ${JSON.stringify(want)}`);
     assert.deepEqual(SPEC.oil.counts[id], want, `${id}: SPEC.oil.counts.${id} is not generated from the position lists`);
     // a bearing is either fed or named pending; there is no third state
     const pending = (net.pendingMains ?? []).length;
-    assert.equal(net.feeds.length, want.mains + want.rods + want.cams + (want.lifters ?? 0) - pending,
+    const extra = Object.entries(want).filter(([k]) => !['mains', 'rods', 'cams'].includes(k));
+    assert.equal(net.feeds.length, Object.values(want).reduce((n, v) => n + v, 0) - pending,
       `${id}: ${net.feeds.length} feed drillings for ${want.mains} mains + ${want.rods} rods + ${want.cams} cams`
-      + `${want.lifters ? ` + ${want.lifters} follower bores` : ''} less ${pending} named pending`);
+      + extra.map(([k, v]) => ` + ${v} ${k}`).join('') + ` less ${pending} named pending`);
   }
   // the numbers the row quotes are the drawn ones, measured live
   const drawn = drawnCamBearings();
@@ -780,7 +789,7 @@ async function drawnOil(variant) {
 
 /** Every bore the published network says must be drawn, in route order. */
 function publishedBores(net) {
-  return [net.supply, ...net.galleries, ...net.camGalleries, ...net.links, ...net.bridges, ...net.feeds];
+  return [net.supply, ...net.galleries, ...net.camGalleries, ...(net.headGalleries ?? []), ...net.links, ...net.bridges, ...net.feeds];
 }
 
 /** Where a world point stands on one published leg: r off its axis, t along it. */
@@ -1044,7 +1053,10 @@ test('oil 8D-2a: every drawn oil member is inspectable by name and only the sump
     // the iron the feeds are bored in, as the live world draws it: a feed whose
     // userData.part names nothing in the tree is a provenance claim with no object
     const iron = posed(createBlock(mats(), variant));
-    iron.add(posed(createCranktrain(mats()).group), posed(createHeads(mats(), SPEC.build.variant).group));
+    // the heads of the variant under test, not of whatever SPEC.build defaults to: a
+    // shaft boot is a casting feature of the OHV head, so measuring the ohv feeds
+    // against DOHC iron could never find the boss they are bored in
+    iron.add(posed(createCranktrain(mats()).group), posed(createHeads(mats(), variant).group));
     for (const bore of publishedBores(net)) {
       assert.equal(explodeRuleFor(bore.id), null, `a teardown rule moves ${bore.id} out of ${bore.part}, which it is drilled into`);
       assert.notEqual(partLabel(bore.id), bore.id, `${bore.id} has no menu label, so the inspection list drops it`);
@@ -1404,4 +1416,517 @@ test('oil 8O-b: the OHV oracle states the head planes this variant actually cast
     }
   }
   assert.deepEqual(bad, [], 'a variant-blind head map lets an OHV route probe trust iron that is not drawn - the wrong direction for a map to be wrong');
+});
+
+/* ---- slice 8O-c (issue #75): the map has to name the tunnels this head machines ----
+ *
+ * Slice 8O-b put the OHV head's iron in the map. Its bores are still unnamed, and an
+ * unnamed cavity reads `air:` to `boreOffenders`, which no allow list may name. So no
+ * way can open into a rocker shaft or a pushrod guide bore: tmp/v8-8oc-supply.out read
+ * a tip standing half-in `shaft-boss-L-2`'s bore as `air:air x6` and a tip on the axis
+ * as `air:air x87, void:bore-cyl5 x2` - the drilling reaching its bearing is invisible
+ * to the gate that is supposed to prove it. This slice names the tunnels the drawn
+ * tree already machines: the four rocker-shaft line bores (each bored through the five
+ * bearing boots it runs through, and nowhere in the gaps between them) and the sixteen
+ * pushrod guide bores. Every extent below is published - ohvRockerLayout().shafts,
+ * ohvPushrods().rods, ohvCoverLayout().banks[].bootBands - never typed here.
+ */
+
+/** Shortest distance between two 3D segments: how far apart two machined tunnels are. */
+function segGap(a0, a1, b0, b1) {
+  const d = (p, q) => [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const u = d(a0, a1), v = d(b0, b1), w = d(b0, a0);
+  const A = dot(u, u), E = dot(v, v), Cw = dot(u, v), D0 = dot(u, w), F0 = dot(v, w);
+  const denom = A * E - Cw * Cw;
+  let s = 0, t = 0;
+  if (denom > 1e-12) s = Math.max(0, Math.min(1, (Cw * F0 - D0 * E) / denom));
+  t = Math.max(0, Math.min(1, (Cw * s + F0) / E));
+  s = Math.max(0, Math.min(1, (Cw * t - D0) / A));
+  return Math.hypot(...d([a0[0] + u[0] * s, a0[1] + u[1] * s, a0[2] + u[2] * s],
+    [b0[0] + v[0] * t, b0[1] + v[1] * t, b0[2] + v[2] * t]));
+}
+
+test('oil 8O-c: the OHV oracle names the four rocker-shaft tunnels and the sixteen guide tunnels its head machines', async () => {
+  const L = ohvRockerLayout();
+  const C = ohvCoverLayout();
+  const P = ohvPushrods();
+  const ohv = oilOracle('ohv');
+  const dohc = oilOracle('dohc');
+  const K = SPEC.variants.ohv.rocker;
+  // a machined face is iron in this map, so the drawn surface has to sit ON the
+  // published bore radius; 1e-4 cm is a hundredth of the thinnest published wall
+  const CUT = 1e-4;
+  const shaftName = (s) => `ohv-shaft-bore-${s.bank}-${s.valve}`;
+  const guideName = (r) => `ohv-guide-bore-cyl${r.cyl}-${r.valve}`;
+  const bad = [];
+  const holeOf = (o, name) => o.holes.find((h) => h.name === name) ?? null;
+  // what the map CLAIMS at a point, before classify lets the iron in front of it win:
+  // a tunnel test that reaches past its published radius hides in that order
+  const claims = (o, name, p) => holeOf(o, name)?.test(p) === true;
+
+  // 1. the tunnels are named, one per published bore, and this variant names them alone
+  const want = [...L.shafts.map(shaftName), ...P.rods.map(guideName)];
+  const bankFrame = (bank, p) => ({
+    x: p[0], a: p[1] * bankUp(bank)[1] + p[2] * bankUp(bank)[2], o: p[1] * bankOut(bank)[1] + p[2] * bankOut(bank)[2],
+  });
+  const world = (bank, a, o, x) => [x, a * bankUp(bank)[1] + o * bankOut(bank)[1], a * bankUp(bank)[2] + o * bankOut(bank)[2]];
+  if (L.shafts.length !== 4) bad.push(`ohvRockerLayout() publishes ${L.shafts.length} shaft lines, this law maps 2 per bank`);
+  if (P.rods.length !== 16) bad.push(`ohvPushrods() publishes ${P.rods.length} guide bores, the train has 16`);
+  for (const n of want) if (!holeOf(ohv, n)) bad.push(`the ohv void map does not name ${n}`);
+  for (const n of want) if (holeOf(dohc, n)) bad.push(`the dohc void map names ${n}, a bore only the OHV head machines`);
+  for (const n of ['crankcase-void', 'main-bore-fore', 'main-bore-aft', 'ohv-cam-tunnel', ...SPEC.cylinders.map((c) => `bore-cyl${c.num}`)])
+    if (!holeOf(ohv, n)) bad.push(`naming the head's bores lost the block void ${n}`);
+
+  // 2. the drawn tree machines them: no drawn vertex of a boot or the guide gallery
+  //    stands inside the bore that member is cast around
+  const built = createHeads(mats(), SPEC.variants.ohv.id);
+  built.group.updateMatrixWorld(true, true);
+  const V = new THREE.Vector3();
+  const frameVerts = (mesh, bank) => {
+    const out = [];
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      V.fromBufferAttribute(mesh.geometry.attributes.position, i).applyMatrix4(mesh.matrixWorld);
+      out.push(bankFrame(bank, [V.x, V.y, V.z]));
+    }
+    return out;
+  };
+  for (const bank of ['L', 'R']) {
+    const shafts = L.shafts.filter((s) => s.bank === bank);
+    for (const band of C.banks[bank].bootBands) {
+      const mesh = built.group.getObjectByName(band.name);
+      if (!mesh) { bad.push(`${band.name} is not drawn, so its bores are unmeasured`); continue; }
+      const own = shafts.filter((s) => s.journals.some((jx) => jx >= band.x0 && jx <= band.x1));
+      if (own.length !== 2) { bad.push(`${band.name}: ${own.length} shaft lines bore through it`); continue; }
+      const verts = frameVerts(mesh, bank);
+      for (const s of own) {
+        const lo = Math.min(...verts.map((q) => Math.hypot(q.a - s.along, q.o - s.pivotOut)));
+        if (lo < L.shaftBoreR - CUT)
+          bad.push(`${band.name}: drawn iron stands ${lo.toFixed(4)} from the ${s.valve} shaft axis, inside its ${L.shaftBoreR.toFixed(4)} bore`);
+        if (lo > L.shaftBoreR + CUT)
+          bad.push(`${band.name}: its nearest iron to the ${s.valve} shaft axis is ${lo.toFixed(4)}, this member does not carry the ${L.shaftBoreR.toFixed(4)} bore it is published with`);
+      }
+    }
+    const gal = built.group.getObjectByName(`pushrod-gallery-${bank}`);
+    const rods = P.rods.filter((r) => r.bank === bank);
+    if (!gal) bad.push(`pushrod-gallery-${bank} is not drawn, so its ${rods.length} guide bores are unmeasured`);
+    else {
+      const verts = frameVerts(gal, bank);
+      for (const r of rods) {
+        const lo = Math.min(...verts.map((q) => Math.hypot(q.x - r.x, q.o - r.out)));
+        if (lo < P.boreRadius - CUT)
+          bad.push(`pushrod-gallery-${bank}: drawn iron stands ${lo.toFixed(4)} from cyl${r.cyl}'s ${r.valve} guide axis, inside its ${P.boreRadius.toFixed(4)} bore`);
+        if (lo > P.boreRadius + CUT)
+          bad.push(`pushrod-gallery-${bank}: its nearest iron to cyl${r.cyl}'s ${r.valve} guide axis is ${lo.toFixed(4)}, no member carries this published bore`);
+      }
+    }
+  }
+
+  // 3. the named void is the published bore: its axis reads the void, the wall around it
+  //    reads iron, and the member's own window bounds the void in the axis direction
+  for (const s of L.shafts) {
+    const name = shaftName(s);
+    const bands = C.banks[s.bank].bootBands.filter((b) => s.x0 < b.x1 && s.x1 > b.x0);
+    if (bands.length !== 5) bad.push(`${name}: ${bands.length} bearing boots bore it, the layout pairs five journal stations`);
+    for (const jx of s.journals) {
+      const b = bands.find((bb) => jx >= bb.x0 && jx <= bb.x1);
+      if (!b) { bad.push(`${name}: journal x ${jx.toFixed(4)} stands in no drawn bearing boot`); continue; }
+      // The tunnel still CLAIMS its own bore at the axis. What the map STATES there is
+      // now the bearing-land oil space slice 8O-d feeds its journal: oil outranks void
+      // in classify, so the fed land is what a route probe reads on the axis.
+      const axisPoint = world(s.bank, s.along, s.pivotOut, jx);
+      const land = `oil-land-${s.bank}-${s.valve}-${s.journals.indexOf(jx) + 1}`;
+      if (!claims(ohv, name, axisPoint))
+        bad.push(`${name}: its axis at journal ${jx.toFixed(4)} of ${b.name} no longer claims its own named tunnel`);
+      const axis = ohv.classify(axisPoint);
+      if (axis.state !== 'oil' || axis.name !== land)
+        bad.push(`${name}: its axis at journal ${jx.toFixed(4)} of ${b.name} reads ${axis.state}:${axis.name ?? 'air'}, not the ${land} bearing land its feed opens in`);
+      for (let k = 0; k < 8; k++) {
+        const th = k * Math.PI / 4;
+        const q = ohv.classify(world(s.bank, s.along + (L.shaftBoreR + K.castWall / 2) * Math.cos(th),
+          s.pivotOut + (L.shaftBoreR + K.castWall / 2) * Math.sin(th), jx));
+        if (q.state !== 'iron') bad.push(`${name}: at ${b.name} the wall at ${k * 45} deg reads ${q.state}:${q.name ?? 'air'}, not iron`);
+      }
+      // the boot's own iron name is the member this tunnel is bored through
+      const wall = ohv.classify(world(s.bank, s.along, s.pivotOut + L.shaftBoreR + K.castWall / 2, jx));
+      if (wall.state !== 'iron' || wall.name !== b.name)
+        bad.push(`${name}: the wall outboard of journal ${jx.toFixed(4)} reads ${wall.state}:${wall.name ?? 'air'}, not ${b.name}'s iron`);
+      // the claimed tunnel is the published bore: it reaches its radius, and it stops
+      // inside the boot's cast wall instead of eating it
+      for (let k = 0; k < 4; k++) {
+        const th = k * Math.PI / 2;
+        const at = (frac) => world(s.bank, s.along + (L.shaftBoreR * frac) * Math.cos(th),
+          s.pivotOut + (L.shaftBoreR * frac) * Math.sin(th), jx);
+        if (!claims(ohv, name, at(0.9)))
+          bad.push(`${name}: the map does not claim its own bore ${L.shaftBoreR.toFixed(4)} off the axis at journal ${jx.toFixed(4)} / ${k * 90} deg`);
+        if (claims(ohv, name, world(s.bank, s.along + (L.shaftBoreR + K.castWall * 0.4) * Math.cos(th),
+          s.pivotOut + (L.shaftBoreR + K.castWall * 0.4) * Math.sin(th), jx)))
+          bad.push(`${name}: the map claims bore space ${L.shaftBoreR.toFixed(4)} + ${(K.castWall * 0.4).toFixed(4)} off the axis at journal ${jx.toFixed(4)} / ${k * 90} deg, inside ${b.name}'s ${K.castWall.toFixed(4)} cm cast wall`);
+      }
+      for (const dx of [-(L.supportHalfWidth - 0.03), L.supportHalfWidth - 0.03, -(L.supportHalfWidth + 0.02), L.supportHalfWidth + 0.02]) {
+        const inLand = Math.abs(dx) < L.supportHalfWidth;
+        if (claims(ohv, name, world(s.bank, s.along, s.pivotOut, jx + dx)) !== inLand)
+          bad.push(`${name}: at x ${(jx + dx).toFixed(4)} the map ${inLand ? 'drops' : 'names'} bore space ${Math.abs(dx).toFixed(2)} from journal ${jx.toFixed(4)}, and the published bearing land is ${L.supportHalfWidth.toFixed(2)} wide`);
+      }
+    }
+    for (const x of [s.x0 - 0.3, s.x1 + 0.3, (C.banks[s.bank].bootBands[0].x1 + C.banks[s.bank].bootBands[1].x0) / 2]) {
+      const q = ohv.classify(world(s.bank, s.along, s.pivotOut, x));
+      if (q.state === 'void' && q.name === name)
+        bad.push(`${name}: the tunnel names space at x ${x.toFixed(4)}, outside the boots that bore it (a shaft line is bored through five boots, not through the gaps between them)`);
+    }
+  }
+  for (const r of P.rods) {
+    const name = guideName(r);
+    const a0 = r.bandFrom - r.bandLen / 2, a1 = r.bandFrom + r.bandLen / 2;
+    const axis = ohv.classify(world(r.bank, (a0 + a1) / 2, r.out, r.x));
+    if (axis.state !== 'void' || axis.name !== name)
+      bad.push(`${name}: its axis reads ${axis.state}:${axis.name ?? 'air'}, not its own named tunnel`);
+    for (let k = 0; k < 8; k++) {
+      const th = k * Math.PI / 4;
+      const q = ohv.classify(world(r.bank, (a0 + a1) / 2, r.out + (P.boreRadius + K.castWall / 2) * Math.sin(th),
+        r.x + (P.boreRadius + K.castWall / 2) * Math.cos(th)));
+      if (q.state !== 'iron') bad.push(`${name}: the hub wall at ${k * 45} deg reads ${q.state}:${q.name ?? 'air'}, not iron`);
+    }
+    for (const [tag, a] of [['floor', a0 - 0.2], ['crown', a1 + 0.2]]) {
+      const q = ohv.classify(world(r.bank, a, r.out, r.x));
+      if (q.state === 'void' && q.name === name)
+        bad.push(`${name}: the tunnel runs ${tag}ward past its ${a0.toFixed(4)}..${a1.toFixed(4)} band to along ${a.toFixed(4)}`);
+    }
+    // the claimed tunnel is the published bore: it reaches its radius in the plane
+    // perpendicular to the bore axis, and it stops inside the hub's cast wall
+    for (let k = 0; k < 4; k++) {
+      const th = k * Math.PI / 2;
+      const at = (rad) => world(r.bank, (a0 + a1) / 2, r.out + rad * Math.sin(th), r.x + rad * Math.cos(th));
+      if (!claims(ohv, name, at(P.boreRadius * 0.9)))
+        bad.push(`${name}: the map does not claim its own bore ${P.boreRadius.toFixed(4)} off the axis at ${k * 90} deg`);
+      if (claims(ohv, name, at(P.boreRadius + K.castWall * 0.4)))
+        bad.push(`${name}: the map claims bore space ${(P.boreRadius + K.castWall * 0.4).toFixed(4)} off the axis at ${k * 90} deg, inside the hub's ${K.castWall.toFixed(4)} cm cast wall`);
+    }
+    for (const [tag, da, want] of [['floor', -r.bandLen / 2 + 0.03, true], ['floor', -r.bandLen / 2 - 0.02, false],
+      ['crown', r.bandLen / 2 - 0.03, true], ['crown', r.bandLen / 2 + 0.02, false]]) {
+      if (claims(ohv, name, world(r.bank, (a0 + a1) / 2 + da, r.out, r.x)) !== want)
+        bad.push(`${name}: at along ${((a0 + a1) / 2 + da).toFixed(4)} the map ${want ? 'drops' : 'names'} bore space, and the machined pushrod band ends at ${a0.toFixed(4)}..${a1.toFixed(4)}`);
+    }
+  }
+
+  // 4. no two machined tunnels intersect: their axes stay further apart than their radii
+  const tunnels = [
+    ...L.shafts.map((s) => ({ name: shaftName(s), r: L.shaftBoreR, p0: world(s.bank, s.along, s.pivotOut, s.x0), p1: world(s.bank, s.along, s.pivotOut, s.x1) })),
+    ...P.rods.map((r) => ({ name: guideName(r), r: P.boreRadius, p0: world(r.bank, r.bandFrom - r.bandLen / 2, r.out, r.x), p1: world(r.bank, r.bandFrom + r.bandLen / 2, r.out, r.x) })),
+  ];
+  for (let i = 0; i < tunnels.length; i++) {
+    for (let j = i + 1; j < tunnels.length; j++) {
+      const a = tunnels[i], b = tunnels[j];
+      const gap = segGap(a.p0, a.p1, b.p0, b.p1);
+      if (gap < a.r + b.r)
+        bad.push(`${a.name} and ${b.name}: their axes come ${gap.toFixed(4)} cm apart, less than their ${a.r.toFixed(4)} + ${b.r.toFixed(4)} radii - one bore would eat the other`);
+    }
+  }
+  assert.deepEqual(bad, [], `${bad.length} clauses fail against the tunnels this head machines:\n  ${bad.join('\n  ')}`);
+  console.log(`oil ohv tunnels: ${ohv.holes.length} named voids (${want.length} machined bores: ${L.shafts.length} shaft lines x 5 boots, ${P.rods.length} guide bores), ${dohc.holes.length} in the dohc map`);
+});
+
+/* ---- slice 8O-d (issue #75): the corridor the OHV head drills for its own twenty
+ * rocker-shaft bearing lands, written RED first.
+ *
+ * 8O-c named the tunnels this head machines (4 shaft lines x 5 bearing lands, 16 guide
+ * bores) and proved a drilling opens in one; nothing routes oil to them yet. This slice
+ * publishes the route: the flank crown gallery the pump already fills -> a link up one
+ * bearing column over the drum and through the deck passage -> a gallery bored in the
+ * head's own deck rail band -> a riser up that column to the machined pushrod band plane
+ * -> a band way along it -> one outlet into every land. Every waypoint is derived from
+ * ohvRockerLayout() / ohvCoverLayout() / ohvPushrods() and SPEC.oil; none is typed.
+ *
+ * Measured before written, always at the real drilling radii against the drawn iron:
+ *   tmp/8od-corridor.mjs -> tmp/v8-8od-corridor.out: 28 bores, 28 CLEAN, and every
+ *     route re-probed with each allow entry it carries removed one at a time - the link
+ *     needs only its own bank's outboard deck passage, the gallery, the riser and the
+ *     band way need nothing at all (iron alone is enough), and each outlet needs nothing
+ *     but the land cavity it opens in;
+ *   tmp/8od-mid.mjs: a riser bored at a middle boot's own journal column reads open air
+ *     x995 at 0.05 cm sampling in all four middle columns, which is why the four middle
+ *     lands are fed laterally off the band way instead of straight up;
+ *   tmp/8od-rail.mjs -> tmp/v8-8od-rail.out: on its own mid line the deck rail band is
+ *     1.45 cm of iron, so the head gallery carries the 0.1 cm feed drilling (0.60/0.65 cm
+ *     of wall past it) and NOT the block's 0.5 cm gallery radius (0.225 cm of wall).
+ * The fed lands become oil spaces in the map - the step oil-gallery-lifter-* took in
+ * 8O-a - because a fed land is a machined bore the drilling breaks into, and the
+ * bore-clean law forbids a void or air allow entry.
+ */
+
+/** The bank frame one head way is measured in: x along the head, up and outboard. */
+function bankFrames(bank) {
+  const up = bankUp(bank), ou = bankOut(bank);
+  return {
+    bp: (x, a, oo) => [x, a * up[1] + oo * ou[1], a * up[2] + oo * ou[2]],
+    at: (p) => ({ x: p[0], a: p[1] * up[1] + p[2] * up[2], o: p[1] * ou[1] + p[2] * ou[2] }),
+  };
+}
+
+/** How far a point stands off a published polyline: 0 means the way opens inside it. */
+function offPolyline(p, path) {
+  let best = Infinity;
+  for (let i = 0; i + 1 < path.length; i++) best = Math.min(best, onLeg(p, path[i], path[i + 1]).r);
+  return best;
+}
+
+test('oil 8O-d: the OHV head drills its own supply corridor - a link up one bearing column, a gallery in its deck rail, a riser and a band way', async () => {
+  const o = await O();
+  const net = o.oilNetwork('ohv');
+  const oracle = oilOracle('ohv');
+  const L = ohvRockerLayout(), C = ohvCoverLayout(), P = ohvPushrods();
+  const R = SPEC.oil.feedDrillR;
+  const bad = [];
+
+  // 1. the waypoints are published facts, derived from stand-offs this build already
+  //    publishes rather than numbers chosen for the route
+  assert.ok(SPEC.oil.shaftFeed, 'SPEC.oil names no shaftFeed block, so the head corridor has no published waypoints');
+  const SF = SPEC.oil.shaftFeed;
+  assert.equal(SF.standOffCm, SPEC.oil.lifterFeed.standOffCm,
+    `a shaft feed stands ${SF.standOffCm} off the bore wall it opens in, not the published half-in stand off ${SPEC.oil.lifterFeed.standOffCm}`);
+  assert.equal(SF.inboardRunCm, 2 * R, `the approach column stands ${SF.inboardRunCm} off the machined shaft bore, not two ${R} cm feed drillings`);
+  assert.ok(SF.guideClrCm > 0 && SF.bossClearCm > 0 && SF.notchLeadCm > 0,
+    `SPEC.oil.shaftFeed ${JSON.stringify(SF)} names no clearance for the guide bores, the machined top plane or the intake notch`);
+  const guideOut = Math.min(...P.rods.map((r) => r.out));
+  const spineOut = guideOut - P.boreRadius - R - SF.guideClrCm; // the column row, clear of every guide bore
+  const bandAlong = (P.bandA0 + P.bandA1) / 2; // the machined pushrod band's own mid plane
+  const soleUp = L.machinedTopA + SF.bossClearCm;
+  const inRun = L.sides.exhaust.pivotOut - L.shaftBoreR - SF.inboardRunCm;
+  const notch = L.sides.exhaust.along + L.shaftBoreR + VAR.ohv.rocker.castWall;
+
+  // 2. four link ways (a supply link and a riser per bank) and four head galleries
+  //    (the rail gallery and the band way per bank); the 8O-a crown link stays put
+  const headLinks = net.links.filter((w) => /^oil-(link|riser)-ohv-head-[LR]$/.test(w.id));
+  const galleries = net.headGalleries ?? [];
+  assert.ok(net.links.some((w) => w.id === 'oil-link-ohv-crown'), 'the corridor census lost the 8O-a crown link');
+  assert.equal(headLinks.length, 4, `the OHV network bores ${headLinks.length} head link ways, not a supply link and a riser per bank`);
+  assert.equal(galleries.length, 4, `the OHV head carries ${galleries.length} bored gallery ways, not a rail gallery and a band way per bank`);
+  assert.deepEqual(galleries.filter((g) => g.kind !== 'gallery').map((g) => `${g.id}=${g.kind}`), [],
+    'a head gallery is published with a kind no gallery carries');
+
+  for (const bank of ['L', 'R']) {
+    const F = bankFrames(bank);
+    const flank = net.galleries.find((g) => Math.sign(g.y) === Math.sign(bankOut(bank)[1]));
+    const link = headLinks.find((w) => w.id === `oil-link-ohv-head-${bank}`);
+    const riser = headLinks.find((w) => w.id === `oil-riser-ohv-head-${bank}`);
+    const gallery = galleries.find((w) => w.id === `oil-gallery-head-${bank}`);
+    const band = galleries.find((w) => w.id === `oil-band-ohv-head-${bank}`);
+    for (const [tag, w] of [['link', link], ['riser', riser], ['gallery', gallery], ['band', band]])
+      if (!w) bad.push(`${bank}: the head bores no ${tag} way (${tag === 'band' ? `oil-band-ohv-head-${bank}` : `oil-${tag}-ohv-head-${bank}`})`);
+    if (!link || !riser || !gallery || !band) continue;
+
+    // 3. one chain, each way claimed from the way before it, each bored at its own radius
+    if (link.from !== flank.id) bad.push(`${link.id}: fed from ${link.from}, not from ${flank.id}, the crown gallery the pump fills on this flank`);
+    if (gallery.from !== link.id) bad.push(`${gallery.id}: filled from ${gallery.from}, not from the link bored up into it`);
+    if (riser.from !== gallery.id) bad.push(`${riser.id}: fed from ${riser.from}, not from the head gallery it stands in`);
+    if (band.from !== riser.id) bad.push(`${band.id}: fed from ${band.from}, not from the riser that reaches its plane`);
+    for (const [tag, w] of [['link', link], ['riser', riser], ['gallery', gallery], ['band', band]]) {
+      // every way of this corridor is bored at the published radial shell way, the same
+      // one the DOHC block's oil-link-<bank>-out-x* flank climbs carry: at SPEC.oil.railOut
+      // the block jacket leaves a 0.1 cm web to a 0.1 cm drilling and eats a 0.3 cm one
+      // (tmp/8od-water.mjs -> tmp/v8-8od-water.out, gated by test/block.test.mjs A1-G6 8E)
+      const wantR = R;
+      if (w.drillR !== wantR) bad.push(`${w.id}: bored at ${w.drillR}, not the published ${wantR} cm way`);
+      if (w.path.length < 2) bad.push(`${w.id}: a head way with no drilling path`);
+    }
+    // the two ways bored straight along the head must span their own drilling; the link
+    // and the riser are bored IN one column and are gated by their legs below
+    for (const [tag, w] of [['gallery', gallery], ['band', band]])
+      if (!(w.x0 < w.x1) || (w.x1 - w.x0) / 2 < R) bad.push(`${w.id}: the ${tag} spans x ${w.x0}..${w.x1}, no room for its own ${R} cm drilling`);
+    if (Math.abs(link.x0 - link.x1) > EPS || Math.abs(link.x0 - link.path[0][0]) > EPS)
+      bad.push(`${link.id}: spans x ${link.x0}..${link.x1}, not the single ${link.path[0][0].toFixed(4)} column plane it is bored in`);
+
+    // 4. the link starts on the axis of the gallery it is fed from, walks the drum at the
+    //    wall-band mid radius until the deck, then breaks into the deck passage and stands
+    //    up into the rail band at its column
+    if (Math.hypot(link.path[0][1] - flank.y, link.path[0][2] - flank.z) > EPS)
+      bad.push(`${link.id}: starts ${Math.hypot(link.path[0][1] - flank.y, link.path[0][2] - flank.z).toFixed(4)} cm off the ${flank.id} gallery axis it is fed from`);
+    const drum = link.path.filter((p) => F.at(p).a < B.deckA - EPS);
+    const offDrum = drum.map((p) => Math.abs(Math.hypot(p[1], p[2]) - MID_R));
+    if (drum.length < 3) bad.push(`${link.id}: crosses the drum in ${drum.length} points, not in legs of the published ${SPEC.oil.crownLinkStepDeg} degree step`);
+    if (offDrum.length && Math.max(...offDrum) > EPS)
+      bad.push(`${link.id}: leaves the ${MID_R} cm wall-band mid radius by ${Math.max(...offDrum).toFixed(4)} cm below the deck`);
+    const mouth = link.path.slice(-3).map((p) => F.at(p));
+    const legs = [
+      ['deck passage leg', B.deckA + SPEC.oil.deckFaceClrCm, SPEC.oil.railOut],
+      ['stand above the deck face', B.deckA + SPEC.oil.deckRiseCm, SPEC.oil.railOut],
+      ['rail band mouth', SPEC.oil.railBand, SPEC.oil.railOut],
+    ];
+    mouth.forEach((q, i) => {
+      const [tag, a, oo] = legs[i];
+      if (Math.abs(q.a - a) > EPS || Math.abs(q.o - oo) > EPS)
+        bad.push(`${link.id}: its ${tag} stands along ${q.a.toFixed(4)} out ${q.o.toFixed(4)}, not along ${a.toFixed(4)} out ${oo.toFixed(4)}`);
+    });
+    assert.deepEqual(link.allow ?? {}, { oil: [`oil-deck-passage-${bank}-out`] },
+      `${link.id}: its allow list ${JSON.stringify(link.allow)} is not the one deck passage its leg crosses (tmp/v8-8od-corridor.out allow minimality)`);
+    // the column is one of the five bearing boots this head casts, and it is the column
+    // the riser climbs and the band way starts in
+    const colX = link.path[0][0];
+    const boot = C.banks[bank].bootBands.find((b) => Math.abs(colX - (b.x0 + b.x1) / 2) < EPS);
+    if (!boot) bad.push(`${link.id}: column x ${colX.toFixed(4)} is not the centre line of a bearing boot this head casts`);
+    if (Math.abs(riser.path[0][0] - colX) > EPS || Math.abs(riser.path[1][0] - colX) > EPS)
+      bad.push(`${riser.id}: climbs columns x ${riser.path[0][0].toFixed(4)}/${riser.path[1][0].toFixed(4)}, not the ${colX.toFixed(4)} column the link bores`);
+
+    // 5. the head gallery is bored in the deck rail band, and the rail band is only wide
+    //    enough for the feed drilling - the block's gallery radius would break out
+    for (const q of [F.at(gallery.path[0]), F.at(gallery.path[1])])
+      if (Math.abs(q.a - SPEC.oil.railBand) > EPS || Math.abs(q.o - SPEC.oil.railOut) > EPS)
+        bad.push(`${gallery.id}: its axis runs along ${q.a.toFixed(4)} out ${q.o.toFixed(4)}, not in the deck rail band at along ${SPEC.oil.railBand} out ${SPEC.oil.railOut}`);
+    const walk = (x, oo, dir) => {
+      let d = 0;
+      while (d < 3 && oracle.classify(F.bp(x, SPEC.oil.railBand, oo + dir * d)).state === 'iron') d += 0.05;
+      return d;
+    };
+    const mid = (gallery.x0 + gallery.x1) / 2;
+    const outWall = walk(mid, SPEC.oil.railOut, 1), inWall = walk(mid, SPEC.oil.railOut, -1);
+    if (Math.min(outWall, inWall) - R < STACK.housingWall - EPS)
+      bad.push(`${gallery.id}: the rail band leaves ${inWall.toFixed(4)} and ${outWall.toFixed(4)} cm of iron past its ${R} cm drilling, less than the published ${STACK.housingWall} cm wall (tmp/v8-8od-rail.out)`);
+    if (Math.min(outWall, inWall) - SPEC.oil.galleryR >= STACK.housingWall)
+      bad.push(`${gallery.id}: the rail band is ${(outWall + inWall).toFixed(4)} cm of iron and would hold the ${SPEC.oil.galleryR} cm block gallery after all, so this way is bored at the wrong radius`);
+    if (gallery.drillR !== R) bad.push(`${gallery.id}: the head gallery is bored at ${gallery.drillR}, not the ${R} cm feed drilling the rail band leaves a wall for`);
+
+    // 6. the riser climbs the column to the machined pushrod band plane and the band way
+    //    runs along it; neither may crowd a machined guide bore
+    const top = F.at(riser.path.at(-1));
+    if (Math.abs(top.a - bandAlong) > EPS || Math.abs(top.o - spineOut) > EPS)
+      bad.push(`${riser.id}: tops out at along ${top.a.toFixed(4)} out ${top.o.toFixed(4)}, not at the guide band plane ${bandAlong.toFixed(4)} on the ${spineOut.toFixed(4)} column that keeps ${SF.guideClrCm} cm off its ${P.boreRadius} cm bores`);
+    for (const q of [F.at(band.path[0]), F.at(band.path[1])])
+      if (Math.abs(q.a - bandAlong) > EPS || Math.abs(q.o - spineOut) > EPS)
+        bad.push(`${band.id}: runs at along ${q.a.toFixed(4)} out ${q.o.toFixed(4)}, not along the machined band mid plane ${bandAlong.toFixed(4)} on the ${spineOut.toFixed(4)} column`);
+    if (offPolyline(riser.path.at(-1), band.path) > EPS)
+      bad.push(`${band.id}: does not start on the ${riser.id} axis it is fed from (${offPolyline(riser.path.at(-1), band.path).toFixed(4)} cm off)`);
+    if (!(band.x0 < colX && colX < band.x1)) bad.push(`${band.id}: spans x ${band.x0}..${band.x1}, which does not contain the ${colX.toFixed(4)} column the riser stands in`);
+    for (const w of [riser, band, gallery]) {
+      for (const p of w.path) {
+        const q = F.at(p);
+        for (const rod of P.rods.filter((r) => r.bank === bank)) {
+          const d = Math.hypot(q.x - rod.x, q.o - rod.out);
+          if (d < P.boreRadius + w.drillR + SF.guideClrCm - EPS)
+            bad.push(`${w.id}: a leg stands ${d.toFixed(4)} off cyl${rod.cyl}'s ${rod.valve} guide axis, inside its ${P.boreRadius} cm bore plus this way's ${w.drillR} cm plus the published ${SF.guideClrCm} cm`);
+        }
+      }
+    }
+
+    // 7. the band way is necessary, not a second way for nothing: the four middle lands
+    //    have no iron to riser through at their own columns (tmp/8od-mid.mjs)
+    const midBoot = C.banks[bank].bootBands[2];
+    for (const sh of L.shafts.filter((s) => s.bank === bank)) {
+      const jx = sh.journals.find((j) => j >= midBoot.x0 && j <= midBoot.x1);
+      if (jx === undefined) continue;
+      const tipA = sh.along, tipO = sh.pivotOut;
+      const direct = [F.bp(jx, SPEC.oil.railBand, SPEC.oil.railOut), F.bp(jx, SPEC.oil.railBand, spineOut),
+        F.bp(jx, soleUp, spineOut), F.bp(jx, soleUp, inRun)];
+      const last = direct.at(-1);
+      const da = tipA - F.at(last).a, doo = tipO - F.at(last).o, dl = Math.hypot(da, doo);
+      direct.push(F.bp(jx, tipA - da * ((L.shaftBoreR + SF.standOffCm) / dl), tipO - doo * ((L.shaftBoreR + SF.standOffCm) / dl)));
+      const off = boreOffenders(oracle, direct, R, {});
+      if (!off.some((s) => s.startsWith('air:')))
+        bad.push(`${bank} ${sh.valve} journal x ${jx.toFixed(4)}: a riser at its own column reads ${off.join(', ') || 'CLEAN'}, so the band way that feeds this land in from the side is a second way for nothing`);
+    }
+  }
+  assert.deepEqual(bad, [], `${bad.length} clauses fail against the corridor this head drills:\n  ${bad.join('\n  ')}`);
+  console.log(`oil ohv corridor: ${headLinks.length} link ways and ${galleries.length} head galleries feed the ${L.shafts.reduce((n, s) => n + s.journals.length, 0)} bearing lands this head machines`);
+});
+
+test('oil 8O-d: every rocker-shaft bearing land this OHV head machines is fed once, and the fed land is the oil space its drilling opens in', async () => {
+  const o = await O();
+  const net = o.oilNetwork('ohv');
+  const oracle = oilOracle('ohv');
+  const L = ohvRockerLayout(), C = ohvCoverLayout(), P = ohvPushrods();
+  const SF = SPEC.oil.shaftFeed;
+  const K = VAR.ohv.rocker;
+  const R = SPEC.oil.feedDrillR;
+  const bad = [];
+  const feeds = net.feeds.filter((f) => f.kind === 'shaft');
+  // the bearing lands are the published journal stations of the four shaft lines, and
+  // nothing else: ohvRockerLayout() places one journal per support of every rocker
+  const lands = [];
+  for (const s of L.shafts) s.journals.forEach((jx, i) => lands.push({ bank: s.bank, valve: s.valve, n: i + 1, jx, s }));
+  const nameOf = (l) => `oil-land-${l.bank}-${l.valve}-${l.n}`;
+  assert.equal(lands.length, 20, `ohvRockerLayout() publishes ${lands.length} bearing lands, not 4 shaft lines x 5 journal stations`);
+  assert.equal(feeds.length, lands.length, `the OHV network bores ${feeds.length} shaft feed ways for the ${lands.length} bearing lands its rocker layout publishes`);
+  assert.deepEqual(feeds.map((f) => f.id).sort(), lands.map((l) => `oil-feed-shaft-${l.bank}-${l.valve}-${l.n}`).sort(),
+    'a shaft feed is not named after the bearing land its drilling opens in');
+  const guideOut = Math.min(...P.rods.map((r) => r.out));
+  const spineOut = guideOut - P.boreRadius - R - SF.guideClrCm;
+  const bandAlong = (P.bandA0 + P.bandA1) / 2;
+  const soleUp = L.machinedTopA + SF.bossClearCm;
+  const inRun = L.sides.exhaust.pivotOut - L.shaftBoreR - SF.inboardRunCm;
+  const notch = L.sides.exhaust.along + L.shaftBoreR + K.castWall;
+  const headWays = [...(net.headGalleries ?? []), ...net.links];
+
+  for (const l of lands) {
+    const F = bankFrames(l.bank);
+    const f = feeds.find((x) => x.bank === l.bank && x.valve === l.valve && Math.abs(x.x - l.jx) < EPS);
+    if (!f) { bad.push(`${l.bank} ${l.valve} journal x ${l.jx.toFixed(4)}: no shaft feed names this bearing land`); continue; }
+    if (f.drillR !== R) bad.push(`${f.id}: bored at ${f.drillR}, not the published ${R} cm feed drilling`);
+    const boot = C.banks[l.bank].bootBands.find((b) => l.jx >= b.x0 && l.jx <= b.x1);
+    if (!boot) { bad.push(`${l.bank} ${l.valve} journal x ${l.jx.toFixed(4)}: no bearing boot this head casts contains it`); continue; }
+    // 1. it is fed from a head way on its own bank that spans its journal, and it
+    //    opens on that way's axis
+    const feeder = headWays.find((w) => w.id === f.from);
+    if (!feeder) bad.push(`${f.id}: fed from ${f.from}, which is not a way this head bores`);
+    else {
+      if (!feeder.id.endsWith(`-${l.bank}`)) bad.push(`${f.id}: fed from ${feeder.id}, a way on the other bank`);
+      if (feeder.x0 - EPS > l.jx || feeder.x1 + EPS < l.jx)
+        bad.push(`${f.id}: opens in ${feeder.id}, which spans x ${feeder.x0.toFixed(4)}..${feeder.x1.toFixed(4)} and not its journal x ${l.jx.toFixed(4)}`);
+      const d = offPolyline(f.path[0], feeder.path);
+      if (d > EPS) bad.push(`${f.id}: starts ${d.toFixed(4)} cm off the ${feeder.id} axis, so it does not open in the way it is fed from`);
+    }
+    // 2. it is bored in its journal's own column plane, stands above the plane the
+    //    shaft bores are machined to, turns inboard clear of the machined bore, and
+    //    the intake row comes over the exhaust line's cast wall
+    const strays = f.path.filter((p) => Math.abs(p[0] - l.jx) > EPS).map((p) => p[0].toFixed(4));
+    if (strays.length) bad.push(`${f.id}: leaves its ${l.jx.toFixed(4)} cm column plane at x ${[...new Set(strays)].join(', ')}`);
+    const rows = f.path.map((p) => F.at(p));
+    const near = (q, a, oo) => Math.abs(q.a - a) < EPS && Math.abs(q.o - oo) < EPS;
+    if (!rows.some((q) => near(q, soleUp, spineOut)))
+      bad.push(`${f.id}: never turns at along ${soleUp.toFixed(4)} out ${spineOut.toFixed(4)}, ${SF.bossClearCm} cm above the ${L.machinedTopA.toFixed(4)} plane its shaft bores are machined to`);
+    if (!rows.some((q) => Math.abs(q.o - inRun) < EPS))
+      bad.push(`${f.id}: never stands on the ${inRun.toFixed(4)} out column, the ${SF.inboardRunCm.toFixed(4)} cm inboard of the machined bore its approach runs in`);
+    if (l.valve === 'intake' && !rows.some((q) => near(q, notch + SF.notchLeadCm, inRun)))
+      bad.push(`${f.id}: its intake row never drops past along ${notch.toFixed(4)}, the exhaust line's ${L.shaftBoreR.toFixed(2)} bore plus ${K.castWall.toFixed(2)} cm cast wall plus the published ${SF.notchLeadCm.toFixed(2)} cm lead`);
+    if (l.valve === 'exhaust' && rows.some((q) => q.a > notch))
+      bad.push(`${f.id}: an exhaust row climbs past along ${notch.toFixed(4)}, where only the intake line stands`);
+    // 3. its terminal is half in the land it feeds, on the published stand off
+    const tip = F.at(f.path.at(-1));
+    const off = Math.hypot(tip.a - l.s.along, tip.o - l.s.pivotOut);
+    const want = L.shaftBoreR + SF.standOffCm;
+    if (Math.abs(off - want) > EPS)
+      bad.push(`${f.id}: its terminal stands ${off.toFixed(4)} cm off the ${l.bank} ${l.valve} shaft axis, not the published ${want.toFixed(4)}`);
+    const pen = L.shaftBoreR - (off - f.drillR);
+    if (Math.abs(pen - SF.standOffCm) > EPS)
+      bad.push(`${f.id}: its ${f.drillR} cm drilling penetrates the ${L.shaftBoreR} cm machined bore wall by ${pen.toFixed(4)} cm, not the published ${SF.standOffCm} cm stand off`);
+    // 4. the land it feeds is a named oil space: the machined bore cavity the drilling
+    //    breaks into, bounded by the published bearing land
+    const space = oracle.spaces.find((s) => s.name === nameOf(l)) ?? null;
+    if (!space) { bad.push(`${nameOf(l)}: the map names no oil space for the bearing land this drilling feeds`); continue; }
+    const axis = oracle.classify(F.bp(l.jx, l.s.along, l.s.pivotOut));
+    if (axis.state !== 'oil' || axis.name !== nameOf(l))
+      bad.push(`${nameOf(l)}: its land axis at x ${l.jx.toFixed(4)} reads ${axis.state}:${axis.name ?? 'air'}, not this bearing land's oil space`);
+    const at = (rad, th, dx = 0) => F.bp(l.jx + dx, l.s.along + rad * Math.cos(th), l.s.pivotOut + rad * Math.sin(th));
+    for (let k = 0; k < 4; k++) {
+      const th = k * Math.PI / 2;
+      if (!space.test(at(L.shaftBoreR * 0.9, th)))
+        bad.push(`${nameOf(l)}: the map claims no land cavity ${L.shaftBoreR.toFixed(4)} x 0.9 off the axis at ${k * 90} deg`);
+      if (space.test(at(L.shaftBoreR + K.castWall * 0.4, th)))
+        bad.push(`${nameOf(l)}: the map claims land space ${L.shaftBoreR.toFixed(4)} + ${(K.castWall * 0.4).toFixed(4)} off the axis at ${k * 90} deg, inside the boot's ${K.castWall.toFixed(4)} cm cast wall`);
+    }
+    for (const dx of [-(L.supportHalfWidth - 0.03), L.supportHalfWidth - 0.03, -(L.supportHalfWidth + 0.02), L.supportHalfWidth + 0.02]) {
+      if (space.test(at(0, 0, dx)) !== Math.abs(dx) < L.supportHalfWidth)
+        bad.push(`${nameOf(l)}: at x ${(l.jx + dx).toFixed(4)} the map ${Math.abs(dx) < L.supportHalfWidth ? 'drops' : 'names'} land space, and the published bearing land is ${L.supportHalfWidth.toFixed(2)} cm wide`);
+    }
+    assert.deepEqual(f.allow ?? {}, { oil: [nameOf(l)] },
+      `${f.id}: its allow list ${JSON.stringify(f.allow)} is not the bearing land it opens in (tmp/v8-8od-corridor.out allow minimality)`);
+    // 5. the drilling is bored through the bearing boot its journal stands in
+    if (f.part !== boot.name)
+      bad.push(`${f.id}: is bored in "${f.part}", not the ${boot.name} bearing boot its journal x ${l.jx.toFixed(4)} stands in`);
+    const chain = o.provenance('ohv', f.id);
+    if (chain.at(0).id !== 'oil-pump') bad.push(`${f.id}: does not trace back to the pump (${chain.map((c) => c.id).join(' <- ')})`);
+    if (feeder && !chain.some((c) => c.id === feeder.id)) bad.push(`${f.id}: its provenance ${chain.map((c) => c.id).join(' <- ')} skips the ${feeder.id} it is fed from`);
+  }
+  assert.equal(new Set(feeds.map((f) => `${f.bank}@${f.valve}@${f.x.toFixed(6)}`)).size, feeds.length,
+    'a bearing land is fed more than once');
+  assert.deepEqual(bad, [], `${bad.length} clauses fail against the ${lands.length} bearing lands this head feeds:\n  ${bad.join('\n  ')}`);
+  console.log(`oil ohv shaft feeds: ${feeds.length} ways, ${new Set(feeds.map((f) => f.from)).size} head ways, every tip ${L.shaftBoreR.toFixed(2)} + ${SF.standOffCm.toFixed(2)} off its shaft line`);
 });

@@ -924,14 +924,33 @@ test(`${LAW}: every drawn rocker shaft carries the published internal oil way an
     `this law found oil at ${outlets} journal(s) of the ${L.shafts.reduce((n, s) => n + s.journals.length, 0)} the layout publishes, so it is not gating every bearing it names`);
 });
 
-test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's bearing envelope`, async () => {
+// The head's own feed drillings are the one drawn oil member that has to reach a bearing it
+// feeds, so they are measured on their own floor. A way that only passes by - the corridor's
+// link, riser, gallery and band, the block, the crank, a coolant port - owes the shaft the
+// published SPEC.variants.ohv.rocker.castWall of cast iron. A drilling that opens at a journal
+// of this very line cannot: it discharges at the land's machined bore, which stands
+// SPEC.variants.ohv.rocker.shaftClear off the turned surface. What gates it instead is the bore
+// itself - nothing of its drawn wall may stand inside the bore it opens into, and its wall has
+// to reach from that bore out to its own mouth rim (tmp/8od-mouth.mjs -> tmp/v8-8od-mouth.out
+// measured every one of the 20 feeds of this corridor against the line it feeds).
+const FEEDWAY = /^oil-feed-shaft-([LR])-(intake|exhaust)-([1-5])$/;
+
+test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's bearing envelope, and every land is fed through its own bore wall`, async (t) => {
   const L = await layoutOf();
+  const SF = SPEC.oil.shaftFeed;
   const iron = SPEC.variants.ohv.rocker;
   const vt = engineTriangles(mats(), { variant: 'ohv', units: ['block', 'cranktrain', 'oil', 'coolant'] });
+  // the same shell with the head's feed drillings refused out of it: what the shaft is housed in
+  const cast = engineTriangles(mats(), { variant: 'ohv', units: ['block', 'cranktrain', 'oil', 'coolant'], skip: (n) => FEEDWAY.test(n) });
+  // and the feeds alone, which is what the mouth clause below reads a land's drilling from
+  const ways = engineTriangles(mats(), { variant: 'ohv', units: ['oil'], skip: (n) => !FEEDWAY.test(n) });
   assert.ok(vt.stats.tris > 5000,
     `the castings this law measures the shafts against drew only ${vt.stats.tris} triangles for the ohv build, so the clearance check is measuring an empty tree`);
+  assert.ok(ways.stats.meshes === L.shafts.reduce((n, s) => n + s.journals.length, 0),
+    `the head drew ${ways.stats.meshes} shaft feed meshes for the ${L.shafts.reduce((n, s) => n + s.journals.length, 0)} bearing lands this layout publishes, so the mouth clause is measuring ${ways.stats.meshes} of them`);
   let measured = 0;
   const who = new Set();
+  const mouths = [];
   const trainOf = new Map();
   for (const bank of banks) trainOf.set(bank, await ohvTrain(bank, PASTTHEBORES));
   for (const s of L.shafts) {
@@ -956,24 +975,61 @@ test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's 
     const out = new THREE.Vector3().fromArray(bankOut(s.bank));
     const centre = up.clone().multiplyScalar(s.along).addScaledVector(out, s.pivotOut);
     const nX = Math.max(2, Math.round((s.x1 - s.x0) / 2.5));
-    let r = { d: Infinity, who: 'nothing drawn' };
-    for (let i = 0; i <= nX; i++) {
-      const x = s.x0 + ((s.x1 - s.x0) * i) / nX;
-      for (const psi of [0, 45, 90, 135, 180, 225, 270, 315]) {
-        const w = centre.clone().setX(x)
-          .addScaledVector(up, Math.cos(psi * DEG) * iron.shaftR)
-          .addScaledVector(out, Math.sin(psi * DEG) * iron.shaftR);
-        const q = triDistance(vt, [w.x, w.y, w.z]);
-        if (q.d < r.d) r = { ...q, at: [x, psi] };
+    // One probe pattern, two floors: `cast` is the housing the shaft has to turn in, `vt` is the
+    // same shell with the head's own feed drillings left in it.
+    const nearest = (shell) => {
+      let best = { d: Infinity, who: 'nothing drawn' };
+      for (let k = 0; k <= nX; k++) {
+        const x = s.x0 + ((s.x1 - s.x0) * k) / nX;
+        for (const psi of [0, 45, 90, 135, 180, 225, 270, 315]) {
+          const w = centre.clone().setX(x)
+            .addScaledVector(up, Math.cos(psi * DEG) * iron.shaftR)
+            .addScaledVector(out, Math.sin(psi * DEG) * iron.shaftR);
+          const q = triDistance(shell, [w.x, w.y, w.z]);
+          if (q.d < best.d) best = { ...q, at: [x, psi] };
+        }
       }
-    }
+      return best;
+    };
+    const r = nearest(cast);
     measured += 1;
     who.add(r.who);
     assert.ok(r.d >= iron.castWall - EPS,
-      `${r.who} stands ${r.d.toFixed(4)} cm from a probed point on the ${s.bank} ${s.valve} shaft's turned surface (x ${r.at[0].toFixed(4)}, psi ${r.at[1]} deg), inside the ${iron.castWall} cm SPEC.variants.ohv.rocker.castWall this engine owes any moving part it houses: the block, the crank or a drilled way is where the shaft has to turn. tmp/8md-clear.mjs -> tmp/v8-8md-clear.out measured the whole turned surface of all four lines against this same triangle shell: the closest drawn part of the block, crank, oil or coolant network is a coolant port at 6.3013 cm`);
+      `${r.who} stands ${r.d.toFixed(4)} cm from a probed point on the ${s.bank} ${s.valve} shaft's turned surface (x ${r.at[0].toFixed(4)}, psi ${r.at[1]} deg), inside the ${iron.castWall} cm SPEC.variants.ohv.rocker.castWall this engine owes every member that only passes the shaft: the block, the crank, a coolant port or an oil way of the corridor that feeds past it is where the shaft has to turn (tmp/8od-mouth.mjs -> tmp/v8-8od-mouth.out read the same four lines against the full shell with the feeds named).`);
+    // Every land of this line: the drilling that feeds it, read from the drawn mesh. It has to
+    // reach the land (its wall stands no further off the line than its own mouth rim) and it
+    // has to stop at the land's machined bore (no part of its wall inside boreR of the line).
+    const rim = Math.hypot(s.boreR + SF.standOffCm, SPEC.oil.feedDrillR); // the mouth rim of an
+    // open-ended tube whose axis tip stands standOffCm past the bore wall
+    for (const [i, jx] of s.journals.entries()) {
+      const w = centre.clone().setX(jx);
+      const q = triDistance(ways, [w.x, w.y, w.z]);
+      const name = `oil-feed-shaft-${s.bank}-${s.valve}-${i + 1}`;
+      assert.equal(q.who, name,
+        `the nearest drawn shaft feed to the ${s.bank} ${s.valve} bearing land at x ${jx.toFixed(4)} is ${q.who} at ${q.d.toFixed(4)} cm, not the ${name} this layout's journal pair implies: this land is fed by a drilling that names some other bearing`);
+      assert.ok(q.d >= s.boreR - EPS,
+        `${name} has drawn wall ${q.d.toFixed(4)} cm off the ${s.bank} ${s.valve} shaft line at its own land x ${jx.toFixed(4)}: the ${s.boreR} cm shaft bore this head line-bores in its bosses (ohvRockerLayout().shaftBoreR) is the wall its drilling breaks into, and iron standing inside it is where the shaft has to turn`);
+      assert.ok(q.d <= rim + EPS,
+        `${name} stands ${q.d.toFixed(4)} cm off the ${s.bank} ${s.valve} shaft line at the land it feeds, past the ${rim.toFixed(4)} cm its ${SPEC.oil.feedDrillR} cm open drilling can reach with its axis tip at the published ${SF.standOffCm} cm stand off past the ${s.boreR} cm bore wall: the drilling never opens at the bearing it names`);
+      mouths.push(q.d);
+    }
+    // The whole shell, feeds included: what comes nearest the machined surface of this line is
+    // its own oil supply, and the floor it owes is the annulus the bearing runs on - the gap
+    // from the turned surface to the bore wall, which is the published running clearance.
+    const film = s.boreR - iron.shaftR;
+    assert.ok(Math.abs(film - iron.shaftClear) <= EPS,
+      `the ${s.bank} ${s.valve} line's ${s.boreR} cm bore around the ${iron.shaftR} cm turned surface leaves ${film.toFixed(4)} cm of film, not the published SPEC.variants.ohv.rocker.shaftClear ${iron.shaftClear} cm the bearing runs on`);
+    const near = nearest(vt);
+    assert.ok(near.d >= film - EPS,
+      `${near.who} stands ${near.d.toFixed(4)} cm from a probed point on the ${s.bank} ${s.valve} shaft's turned surface (x ${near.at[0].toFixed(4)}, psi ${near.at[1]} deg), inside the ${film.toFixed(4)} cm annulus between the ${iron.shaftR} cm turned surface and the ${s.boreR} cm bore it turns in: SPEC.variants.ohv.rocker.shaftClear is the oil film this bearing runs on, and a drilling that feeds it discharges into that film at the bore wall - its wall may not stand in it`);
+    who.add(near.who);
   }
   assert.ok(measured === banks.length * valves.length && who.size,
     `this law measured ${measured} shafts of ${banks.length * valves.length} against the drawn castings, nearest parts named: ${[...who].join(', ')}`);
+  const lands = L.shafts.reduce((n, s) => n + s.journals.length, 0);
+  assert.equal(mouths.length, lands,
+    `this law read the mouth of ${mouths.length} bearing lands of the ${lands} this layout publishes, so it is not gating every land the corridor feeds`);
+  t.diagnostic(`${LAW} envelope: ${measured} lines, nearest housing ${[...who].sort().join(', ')}; ${mouths.length} feed mouths standing ${Math.min(...mouths).toFixed(4)}..${Math.max(...mouths).toFixed(4)} cm off their shaft line, between the ${L.shafts[0].boreR} cm bore wall and the ${Math.hypot(L.shafts[0].boreR + SPEC.oil.shaftFeed.standOffCm, SPEC.oil.feedDrillR).toFixed(4)} cm mouth rim`);
 });
 
 // ---- slice 8M-e (issue #16): the 16 rockers riding the four shafts slice 8M-d turned --------

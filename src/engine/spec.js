@@ -943,6 +943,27 @@ SPEC.oil = {
     mouthInCm: 0.6, // where it turns inboard: this up from the mouth of the bore
     standOffCm: SPEC.cam.bearing.oilHoleR / 2, // the 8M-d tipFoot stand off: half the drilling is in the bore
   },
+  // slice 8O-d (issues #16, #75): the corridor the OHV HEAD drills for its own twenty
+  // rocker-shaft bearing lands - a link up one bearing column over the drum and through
+  // the deck passage, a gallery bored in the head's own deck rail band, a riser up that
+  // column to the machined pushrod band plane, a band way along it, and one outlet per
+  // journal station. No waypoint is typed here: each is derived from this block plus
+  // ohvRockerLayout(), ohvCoverLayout() and ohvPushrods() in src/engine/oil.js. Measured
+  // at the real drilling radii against the drawn iron before being published:
+  // tmp/8od-corridor.mjs -> tmp/v8-8od-corridor.out (28 bores, 28 clean, and every allow
+  // list reduced to the entries a route actually needs), tmp/8od-mid.mjs (a riser at a
+  // middle boot's own column reads open air x995, which is why four lands are fed off the
+  // band way), tmp/8od-rail.mjs -> tmp/v8-8od-rail.out (the deck rail band is 1.45 cm of
+  // iron on its mid line, which is what fixes the head gallery at the feed drilling).
+  // (the stand offs repeat SPEC.cam.bearing.oilHoleR / 2 rather than naming
+  // SPEC.oil.lifterFeed: an object literal cannot read SPEC.oil while it is being built)
+  shaftFeed: {
+    standOffCm: SPEC.cam.bearing.oilHoleR / 2, // half in the land it feeds, the 8M-d/8O-a convention
+    guideClrCm: SPEC.cam.bearing.oilHoleR / 2, // the column row keeps this off a machined guide bore's wall
+    bossClearCm: 0.15, // above the plane the shaft bores are machined to, where a way turns inboard
+    inboardRunCm: 2 * SPEC.cam.bearing.oilHoleR, // the approach column stands this inboard of the outboard shaft line's bore
+    notchLeadCm: 0.25, // the intake way leads this past the exhaust line's bore + cast wall before turning inboard
+  },
   camFeedCrossCm: SPEC.manifold.exFlangeA1 + 0.7, // the crossing over the housing tie rib
   camFeedOutRunCm: 3.0, // how far past the cam axis it crosses, clear of the riser
   camFeedStandCm: 4.4, // its approach stands off the line bore, at the cradle azimuth
@@ -985,6 +1006,12 @@ SPEC.oil = {
       cams: SPEC.block.stations.length + 1,
       // every cylinder is driven by an intake and an exhaust follower bored in its rib
       lifters: SPEC.cylinders.length * 2,
+      // slice 8O-d: the bearing lands the rocker shafts are machined into. Each shaft row
+      // (one bank, one valve) stands one journal in every gap between its rockers plus one
+      // at each outboard end, so a row has one more journal than that bank has cylinders,
+      // and there are two rows per bank - test/oil.test.mjs re-derives the same number
+      // from ohvRockerLayout().shafts[].journals, which is where layout.js places them
+      shafts: Object.keys(SPEC.banks).length * 2 * (SPEC.cylinders.length / Object.keys(SPEC.banks).length + 1),
     },
   },
   pendingIssues: ['#8', '#28'],
@@ -992,11 +1019,13 @@ SPEC.oil = {
     drawnHoles: {
       // 8D-2a drew the oil assembly; 8D-2b drills the iron it feeds: main shells
       // and the OHV tunnel bushings are done (test/block.test.mjs), these two are not.
+      // Slice 8O-d removed the third clause: the corridor each OHV head drills stands on
+      // its own flank gallery and bores through that bank's outboard gasket passage
+      // (oil-link-ohv-head-L/R), so the way through the deck is a published bore now.
       issue: '#8',
       open: [
         'the 5 OHV tunnel bushings (their bore is measured at 48 turned facets by '
         + 'test/ohv-cam.test.mjs; the drilling collides with that grid, options on #8)',
-        'the head gasket oil hole',
         'the crank throw way that feeds the rod bearings',
       ],
     },

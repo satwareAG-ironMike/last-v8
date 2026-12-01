@@ -728,6 +728,34 @@ function voids(id) {
     const C = OHV.belowCrankCm;
     push('ohv-cam-tunnel', (p) => Math.abs(p[0]) <= X_FACE + EPS && r2(p[1], p[2] + C) < OHV.tunnelBoreR - EPS);
   }
+  // 8O-c (issue #75): the tunnels the OHV head machines for its valvetrain. Slice 8O-b
+  // put this head's iron in the map but left its bores unnamed, and an unnamed cavity
+  // reads `air:` - so a drilling that provably opens into a rocker-shaft or pushrod
+  // guide bore could not be named in an allow list and no route to a bearing was
+  // proveable (tmp/v8-8oc-supply.out read a tip half-in a shaft bore as `air:air x6`).
+  // Every extent below is the published one layout.js offers and heads.js draws the
+  // bore in: a shaft tunnel is bored through the five bearing lands its journals stand
+  // in and not through the iron between them, a guide tunnel through the machined
+  // pushrod band. Nothing here reads src/engine/oil.js.
+  if (id === 'ohv') {
+    const RL = ohvRockerLayout();
+    const PR = ohvPushrods();
+    for (const s of RL.shafts) {
+      const lands = s.journals.map((jx) => [jx - RL.supportHalfWidth, jx + RL.supportHalfWidth]);
+      push(`ohv-shaft-bore-${s.bank}-${s.valve}`, (p) => {
+        const q = F[s.bank].of(p);
+        return Math.hypot(q.a - s.along, q.o - s.pivotOut) < s.boreR - EPS
+          && lands.some(([x0, x1]) => q.x >= x0 - EPS && q.x <= x1 + EPS);
+      });
+    }
+    for (const r of PR.rods) {
+      push(`ohv-guide-bore-cyl${r.cyl}-${r.valve}`, (p) => {
+        const q = F[r.bank].of(p);
+        return Math.hypot(q.x - r.x, q.o - r.out) < PR.boreRadius - EPS
+          && q.a >= r.bandFrom - r.bandLen / 2 - EPS && q.a <= r.bandFrom + r.bandLen / 2 + EPS;
+      });
+    }
+  }
   for (const cyl of SPEC.cylinders) {
     const s = B.stations[cyl.station];
     const f = F[cyl.bank];
@@ -828,6 +856,26 @@ function oilSpaces(id) {
             && Math.hypot(q.x - b.x, q.o - g.axisOut) <= GAL.boreRadius + EPS;
         });
       }
+    }
+    // Slice 8O-d (issue #75): the twenty bearing lands the four rocker-shaft lines are
+    // machined into ARE the cavity a shaft feed breaks into - the same step
+    // oil-gallery-lifter-* took in 8O-a, for the same reason: the bore-clean law forbids
+    // a void or air allow entry, so a feed that provably opens in a machined bearing bore
+    // has to name it as the oil space it fills. Each land is one journal station of one
+    // published shaft line: the machined bore disc, bounded along the shaft by the
+    // published support window ohvRockerLayout() places it in. The iron map above already
+    // carves these discs out of every boot (voids() and the boot claims both stop at
+    // shaftBoreR), so naming them here changes what the cavity is CALLED, not where iron
+    // stands.
+    const RL = ohvRockerLayout();
+    for (const s of RL.shafts) {
+      s.journals.forEach((jx, i) => {
+        push(`oil-land-${s.bank}-${s.valve}-${i + 1}`, (p) => {
+          const q = F[s.bank].of(p);
+          return Math.hypot(q.a - s.along, q.o - s.pivotOut) <= s.boreR + EPS
+            && Math.abs(q.x - jx) <= RL.supportHalfWidth + EPS;
+        });
+      });
     }
   }
   // the one plane every block-to-head oil passage must cross: the compressed gasket

@@ -52,10 +52,11 @@ function mesh(name, geometry, material, userData = {}) {
   return m;
 }
 
-/** Every bore the published network lists, in route order: supply, galleries, links,
- * bridges, then the feeds. Pending members are NOT in this list. */
+/** Every bore the published network lists, in route order: supply, galleries, the
+ * cam and head galleries, links, bridges, then the feeds. Pending members are NOT
+ * in this list. */
 function bores(net) {
-  return [net.supply, ...net.galleries, ...net.camGalleries, ...net.links, ...net.bridges, ...net.feeds];
+  return [net.supply, ...net.galleries, ...net.camGalleries, ...net.headGalleries, ...net.links, ...net.bridges, ...net.feeds];
 }
 
 /**
