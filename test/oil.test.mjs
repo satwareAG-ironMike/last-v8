@@ -61,7 +61,13 @@
 //     Law 3 now demands 5 fed OHV mains and no pending clause; the corridor law
 //     demands the iron under every leg.
 //   - the drilled oil holes INSIDE the iron: the holes in main-shell-*, in the 56 cam
-//     shells and their cradles, in the 5 OHV tunnel bushings and in the rod body. Slice
+//     shells and their cradles and in the 5 OHV tunnel bushings are machined
+//     (src/render/block.js, src/render/heads.js, test/block.test.mjs); slice 8Q-b3 bored
+//     the crank way the rod bearings are fed through (src/render/cranktrain.js), and
+//     SPEC.oil.pending.drawnHoles.open is empty. The rod body's own internal bore is a
+//     separate claim and is not made by that clause: the published rod feed is bored in the
+//     crank's metal and ends mid the pin film, so a rod-body way needs its own law and its
+//     own RED. Slice
 //     8D-2a drew src/render/oil.js - every published bore as a mesh of its own, plus the
 //     pump, its pickup and the gauge - and its six "oil 8D-2a" laws are the last laws in
 //     this file. Slice 8D-2b drills the visible holes into the shells themselves and adds
@@ -1133,8 +1139,10 @@ test('oil: the DOHC build, its default variant and its published geometry are un
   // hidden behind one issue number
   const drawn = o.oilSpec('dohc').pending.drawnHoles;
   assert.equal(drawn.issue, '#8', `the drawn-oil-hole clause is ${JSON.stringify(drawn)}, not issue #8`);
-  assert.ok(Array.isArray(drawn.open) && drawn.open.length >= 1,
-    `the drawn-oil-hole clause names ${JSON.stringify(drawn.open)}: an open slice has to say which holes are still unwritten`);
+  assert.ok(Array.isArray(drawn.open),
+    `the drawn-oil-hole clause names ${JSON.stringify(drawn.open)}: the unwritten holes have to be a list, and an empty list is the claim that none are left`);
+  assert.ok(drawn.open.every((s) => typeof s === 'string' && s.trim().length > 8),
+    `an entry of ${JSON.stringify(drawn.open)} does not name a hole in words`);
   assert.equal(SPEC.oil.pendingIssues.includes('#8'), true, 'SPEC.oil does not name the drawn-hole clause');
   assert.equal(SPEC.oil.wallMinCm, STACK.housingWall, 'SPEC.oil typed a wall instead of reusing the published bearing wall');
 });
