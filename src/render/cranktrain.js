@@ -5,11 +5,13 @@
 // pistons slide along their bore axes, rods re-aim between pin and piston.
 // All clearances are pinned by test/cranktrain.test.mjs.
 import * as THREE from 'three';
-import { SPEC, DEG } from '../engine/spec.js';
+import { SPEC, DEG, MAIN_CAPS_X } from '../engine/spec.js';
 import { crankPinPoint, pistonPinPoint, pistonAlong } from '../engine/timing.js';
 import { latheX, latheBank, worldBox } from './parts.js';
 import { extrude, alignX, chainSprocketGeometry } from './primitives.js';
 import { driveContract, gapCutR, hubRadius, tipRadius } from '../engine/drive.js';
+import { machinedRingX } from './machining.js';
+import { oilNetwork } from '../engine/oil.js';
 
 const C = SPEC.crank;
 const P = SPEC.piston;
@@ -34,10 +36,22 @@ function webShape() {
   // extend past a parallel offset (~0.165 measured). Inset accordingly: the
   // beveled edge lands under counterRadius, never past it.
   const AR = C.counterRadius - 0.17;
+  // The pin's oil bore runs THROUGH this slab along the pin axis (SPEC.crank.pinWidth spans
+  // both webs), so the slab is bored at it: a notch cut at SPEC.oil.crankThrow.pinBoreR about
+  // the pin axis at (u, v) = (0, SPEC.crank.radius). That is exactly what the drill removes.
+  // Without it the bore cannot run: measured on the unbored web, its iron stood at every one of
+  // 360 deg around the pin axis out to 0.75 cm, and an axial walk across the slab crossed it
+  // twice (tmp/8qb3-web-passage.mjs -> tmp/v8-8qb3-web-passage.out). The notch carries the same
+  // bevel compensation the counterweight arc above carries: the outline grows ~0.17 outward
+  // under the extrude bevel, so it is cut 0.17 wider than the 1.20 cm passage it must land at.
+  const top = 4.6;
+  const boreR = OILT.pinBoreR + 0.17; // the notch; the passage it leaves is pinBoreR
+  const boreAt = Math.sqrt(boreR ** 2 - (top - C.radius) ** 2);
   const shape = new THREE.Shape();
-  shape.moveTo(-C.webHalfU, 4.6);
+  shape.moveTo(-C.webHalfU, top);
+  shape.absarc(0, C.radius, boreR, Math.atan2(top - C.radius, -boreAt), Math.atan2(top - C.radius, boreAt), false);
+  shape.lineTo(C.webHalfU, top);
   for (const [u, v] of [
-    [C.webHalfU, 4.6],
     [C.webHalfU, -0.5],
     [4.3, -1.8],
     [AR * Math.sin(60 * DEG), -AR * Math.cos(60 * DEG)],
@@ -79,6 +93,82 @@ function pinOffset(s) {
   return { y: C.radius * Math.sin(az), z: C.radius * Math.cos(az) };
 }
 
+/**
+ * The crank's own internal oil way (issue #8 item 5, GATES row A1-G4, slice 8Q-b3).
+ *
+ * A rod bearing is fed through the crank's metal: the block's main feed breaks into the
+ * main journal at the cap, the journal carries it along its own axis, the turn into the pin
+ * is bored in the only window where journal iron and pin iron stand together (the 0.40 cm
+ * of pin end past its branch-side web, SPEC.oil.crankThrow.branchStandCm), and the pin's own
+ * bore runs it out to one exit drilling per rod at the x that rod's big end stands at. Every
+ * number is SPEC.oil.crankThrow's; src/engine/oil.js publishes the route these bores are the
+ * metal around, and test/cranktrain.test.mjs reads each bore back off the drawn crank.
+ *
+ * Journal: hollow from SPEC.oil.crankThrow.galleryR to the turned OD, one branch band per
+ * throw it carries at psiOut (out toward the pin it feeds), one band at the cap at the azimuth
+ * its published main feed arrives from, and iron - a land - across both of its faces.
+ * Pin: bored along its own axis from SPEC.oil.crankThrow.pinBoreR to its ground OD, plugged at
+ * its end facing the main it feeds from, entered through the branch window at psiIn (in toward
+ * the crank axis, the same azimuth its published exit arrives at), drilled once per rod, and
+ * landed at its far end so a pressurised bore cannot empty into the crankcase.
+ */
+const OILT = SPEC.oil.crankThrow;
+const stationMain = (s) => MAIN_CAPS_X.find((c) => Math.abs(c - s) <= SPEC.block.pitch / 2 + 1e-3);
+const psiOut = (s) => (90 - throwAz(s) + 360) % 360; // crank axis -> this pin's own axis
+const psiIn = (s) => (psiOut(s) + 180) % 360; // and back again: every drilling on the throw
+const span = (a, b, way = {}) => ({ x0: Math.min(a, b), x1: Math.max(a, b), ...way });
+const branchX = (s) => s - Math.sign(s - stationMain(s)) * OILT.branchStandCm;
+
+/** The ends of a bored journal are iron: a gallery never runs out through its own face. */
+function plugEnds(ways, x0, x1) {
+  const ordered = [...ways].sort((a, b) => a.x0 - b.x0);
+  if (ordered[0].x0 > x0 + 1e-9) ordered.unshift({ ...span(x0, ordered[0].x0), land: true });
+  const last = ordered.at(-1);
+  if (last.x1 < x1 - 1e-9) ordered.push({ ...span(last.x1, x1), land: true });
+  return ordered;
+}
+
+function journalWays(cap, x0, x1, feedAz) {
+  const ways = SPEC.block.stations
+    .filter((s) => stationMain(s) === cap)
+    .map((s) => span(branchX(s) - OILT.branchBandHalfCm, branchX(s) + OILT.branchBandHalfCm, {
+      psi: psiOut(s), drillR: OILT.branchDrillR,
+    }));
+  ways.push(span(cap - OILT.mainBandHalfCm, cap + OILT.mainBandHalfCm, {
+    psi: feedAz, drillR: SPEC.oil.feedDrillR,
+  }));
+  return plugEnds(ways, x0, x1);
+}
+
+/**
+ * The way list bored into one crankpin. The entry drilling stands at the branch window and
+ * opens the pin on the side facing the crank axis - the same straight line the journal's own
+ * branch band is cut on, seen from the pin's axis - and every rod's exit drilling is bored at
+ * the x and azimuth its published feed names (src/engine/oil.js rodFeeds), which is that same
+ * inward side. Iron plugs the bore at both ends: 0.10 cm of land against the pin's own face
+ * past the branch-side web, and the far land from the far web face out to the other face.
+ */
+function pinWays(s, net) {
+  const inb = Math.sign(s - stationMain(s)); // away from the main that feeds this throw
+  const near = s - inb * C.pinWidth / 2; // the end that sticks out past the branch-side web
+  const far = s + inb * C.pinWidth / 2;
+  const ways = [
+    { ...span(near, branchX(s) - inb * OILT.entryBandHalfCm), land: true },
+    span(branchX(s) - OILT.entryBandHalfCm, branchX(s) + OILT.entryBandHalfCm, {
+      psi: psiIn(s), drillR: OILT.branchDrillR,
+    }),
+  ];
+  for (const cyl of SPEC.cylinders.filter((c) => SPEC.block.stations[c.station] === s)) {
+    const feed = net.feeds.find((f) => f.kind === 'rod' && f.cyl === cyl.num);
+    if (!feed) continue; // a rod this build's network does not feed gets no exit drilling
+    ways.push(span(feed.x - OILT.exitBandHalfCm, feed.x + OILT.exitBandHalfCm, {
+      psi: feed.az, drillR: feed.drillR,
+    }));
+  }
+  ways.push({ ...span(far - inb * OILT.farLandCm, far), land: true });
+  return ways;
+}
+
 function buildCrank(materials, variantId) {
   const crank = new THREE.Group();
   crank.name = 'crank';
@@ -94,13 +184,24 @@ function buildCrank(materials, variantId) {
 
   // main journals: run through the web windows (overlap 0.05 for fusion)
   const mains = [
-    ['main-x11', 7.95, 14.05],
-    ['main-x0', -3.05, 3.05],
-    ['main-x-11', -14.05, -7.95],
-    ['main-fore', 18.95, 26.5],
-    ['main-aft', -26.5, -18.95],
+    ['main-x11', 7.95, 14.05, 11],
+    ['main-x0', -3.05, 3.05, 0],
+    ['main-x-11', -14.05, -7.95, -11],
+    ['main-fore', 18.95, 26.5, 24.25],
+    ['main-aft', -26.5, -18.95, -24.25],
   ];
-  for (const [name, x0, x1] of mains) put(name, latheX(solidX(C.mainRadius, x0, x1), 40), materials);
+  // main journals: run through the web windows (overlap 0.05 for fusion). The three a rod
+  // rides on are bored as their own oil gallery; the nose and tail mains carry no rod bearing
+  // and stay the turned solids they are.
+  const OILNET = oilNetwork(variantId);
+  const fedMains = new Set(SPEC.block.stations.map(stationMain));
+  for (const [name, x0, x1, cap] of mains) {
+    const feed = OILNET.feeds.find((f) => f.kind === 'main' && f.x === cap);
+    const geo = fedMains.has(cap) && feed
+      ? machinedRingX(OILT.galleryR, C.mainRadius, x0, x1, journalWays(cap, x0, x1, feed.az), 40)
+      : latheX(solidX(C.mainRadius, x0, x1), 40);
+    put(name, geo, materials);
+  }
   // The nose: the 3.0 cm main journal runs up to the machined shoulder at
   // x 28.6, then the blank is turned down to the 2.4 cm spigot the four bored
   // cam-drive sprocket hubs press onto (SPEC.crank.sprocket.bore).
@@ -110,7 +211,8 @@ function buildCrank(materials, variantId) {
   // pins, webs, bosses per station
   for (const s of SPEC.block.stations) {
     const off = pinOffset(s);
-    const pin = put(`pin-s${s}`, latheX(solidX(C.pinRadius, s - 2.9, s + 2.9), 40), materials);
+    const pin = put(`pin-s${s}`, machinedRingX(OILT.pinBoreR, C.pinRadius, s - C.pinWidth / 2,
+      s + C.pinWidth / 2, pinWays(s, OILNET), 40), materials);
     pin.geometry.translate(0, off.y, off.z);
     for (const side of [+1, -1]) {
       const w = new THREE.Mesh(webSolid(s, side), materials.crankShaft);

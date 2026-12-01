@@ -919,6 +919,13 @@ export const endDiscFaceX = () =>
 // one way, one radius, so the two bores meet without a step in them
 const OIL_GALLERY_R =
   (SPEC.block.caseOuterRadius - SPEC.block.crankcaseRadius) / 2 - SPEC.cam.bearing.housingWall;
+// the radial way radius every feed drilling in this build is bored at: the same radius
+// SPEC.cam.bearing.oilHoleR machines in every bearing shell, and the same radius the crank's
+// own internal way is bored at (SPEC.oil.crankThrow, slice 8Q-b3)
+const OIL_FEED_R = SPEC.cam.bearing.oilHoleR; // 0.10
+// the x a branch drilling stands at: mid the 0.40 cm of pin end past its branch-side web face,
+// derived from SPEC.crank.webOut and SPEC.crank.pinWidth (warrant tmp/v8-8qb-warrant.out)
+const CRANK_BRANCH_STAND_CM = (SPEC.crank.webOut + SPEC.crank.pinWidth / 2) / 2; // 2.70
 
 SPEC.oil = {
   // the crankcase wall band the main gallery is bored in: at its mid radius, leaving
@@ -927,7 +934,7 @@ SPEC.oil = {
   wallMinCm: SPEC.cam.bearing.housingWall,
   galleryR: OIL_GALLERY_R,
   galleryFaceClrCm: 0.5, // the gallery stops this inside the block's own end faces
-  feedDrillR: SPEC.cam.bearing.oilHoleR, // the published radial shell way, every feed
+  feedDrillR: OIL_FEED_R, // the published radial shell way, every feed
   pumpDrillR: 0.3, // the pump's own discharge way
   mainShell: { filmCm: 0.05, wallCm: 0.7 }, // the shell src/render/block.js presses in
   rodFilmMidCm: 0.025, // a through-crank way ends mid the film over the pin
@@ -942,14 +949,30 @@ SPEC.oil = {
   crankThrow: {
     galleryR: OIL_GALLERY_R, // one way, one radius: the crank's longitudinal gallery
     // is the bore the block's gallery feeds it from
-    branchDrillR: OIL_GALLERY_R, // the radial drilling that bridges journal void to
-    // pin bore; it has to out-widen the wall between them, which test/oil.test.mjs
-    // measures as SPEC.crank.radius - pinBoreR - SPEC.crank.mainRadius
+    branchDrillR: OIL_FEED_R, // 0.10: the drilling that bridges journal void to pin
+    // bore is bored at the same way radius every other feed in this build is bored at, and it is
+    // the widest one the 0.40 cm branch window can host at all: a cut has to stand wider than the
+    // hole it carries (measured 0.22 cm of cut in a 0.45 cm band, tmp/8qb3-cutwidth.mjs ->
+    // tmp/v8-8qb3-cutwidth.out), and a 0.5 cm gallery drilling would need a 1.0 cm band.
     pinBoreR: 1.2, // bored down each fed pin's axis: leaves SPEC.crank.pinRadius -
     // pinBoreR = 1.2 cm of wall, over the SPEC.oil.mainShell.wallCm this repo
     // machines a bearing wall at, and the same wall its machined carriers stand in
-    branchStandCm: (SPEC.crank.webOut + SPEC.crank.pinWidth / 2) / 2, // 2.70: the x a
-    // branch drilling stands at, mid the 0.40 cm of pin end past the web face
+    branchStandCm: CRANK_BRANCH_STAND_CM, // 2.70: the x a branch drilling stands at, mid the
+    // 0.40 cm of pin end past the web face
+    branchBandHalfCm: (SPEC.crank.pinWidth / 2 - SPEC.crank.webOut) / 2, // 0.20: half of that
+    // 0.40 cm window, which is the widest band the branch drilling can be bored in without
+    // cutting into the web face or running out through the journal face
+    mainBandHalfCm: 0.4, // half the band the cap feed is broken into the gallery at
+    exitBandHalfCm: 0.3, // half the band a rod's exit drilling is bored in, at SPEC.rod.pinOffCm
+    entryBandHalfCm: OIL_FEED_R + 0.05, // 0.15: half the band the entry drilling is bored in. A
+    // machined band has to stand wider than the hole it carries: measured over one cut at this
+    // drilling radius, a band standing 1e-9 short of it read 2 wall crossings and a 0.0000 cm
+    // implied hole - the drilling simply was not bored (tmp/8qb3-band-host.mjs ->
+    // tmp/v8-8qb3-band-host.out). 0.15 leaves the 0.05 cm of iron between the drilling and the
+    // pin's own face, which is what plugs the bore against that face.
+    farLandCm: SPEC.crank.pinWidth / 2 - SPEC.crank.webIn, // 1.50: how far inboard of a pin's
+    // far end face its bore stops - the land starts at the far web face, so the bore never
+    // has to be bored through a web that carries no passage
   },
   // the head deck rail the block->head legs and the cam galleries share, derived
   railOut: (SPEC.head.gasketId + SPEC.head.gasketOd) / 2,
