@@ -528,7 +528,11 @@ test('the screenshot gate pictures the spark in CUTAWAY at the two slowmo factor
   // claim row P1-G6 makes is about the flash, and the flash is measured bit-exact: disc 187.92
   // against ring 41.42 at 1/10 and the same numbers at 1/50 (tmp/v8-8f4-shots1.out).
   assert.ok(src.includes('shots.sparkSlow.pixels.diff'), 'the gate does not compare the 1/10 picture with the 1/50 picture sample to sample, so a flash that depends on the wall clock instead of the crank angle would pass');
-  assert.ok(/compareLine\('spark pair 1\/10 vs 1\/50/.test(src), 'the spark pair is compared without a published floor to state, so the record would print counts a reviewer cannot re-derive (issue #43)');
+  // Slice 8P-2 moved the floor statement out of a per-comparison `compareLine(...)` call into
+  // the gate's one shared pixel helper (issue #58 defect 1: two writes of one floor let one
+  // record print a clearance and refuse it). The claim is unchanged - the pair has to be
+  // printed against a published floor - only where that floor lives is not.
+  assert.ok(/pixelGate\('spark pair 1\/10 vs 1\/50[^)]*PIXEL_FLOORS\.sparkPair/.test(src), 'the spark pair is compared without a published floor to state, so the record would print counts a reviewer cannot re-derive (issue #43)');
   // Amended after the live control (tmp/8f4-live-control.sh -> tmp/v8-8f4-nc-live.out): with
   // the depth test put back on the published spark family the flash dims from 187.92 to 172.6
   // and the gate still printed READS, refusing only on the RING (41.42 against 41.37 in one

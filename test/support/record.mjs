@@ -50,35 +50,79 @@ const number = (what, field, value) => {
 };
 
 /** The floors one pixel comparison is held to, evaluated against the measurement - and for the
- *  slack floors, against the paired measurement they are distances to. `met` and `missed` are
- *  phrased as floors, never as the numbers measured, so a verdict line stays hashable. */
+ *  paired floors, against the measurement they are a distance to or a distance from. Every
+ *  entry is `{ floor, claim }`: `floor` is the key the caller's refusal text is keyed on,
+ *  `claim` is the floor phrased as a floor (never as the numbers measured, so a verdict line
+ *  stays hashable).
+ *
+ *  Three shapes, because the measurements ask three different questions:
+ *  - `pctMin` / `maxDeltaMin` - the two pictures must be far apart (the discriminating pair).
+ *  - `pctSlack` / `slack` - the two distances must be the same distance (the round trip).
+ *  - `pctMargin` / `maxDeltaMargin` - this pair may not travel further than its control did
+ *    in the same run, by more than the published margin (slice 8P-2, issue #58 defect 2: the
+ *    spark pair used to hold an absolute ceiling of the same size as this machine's own
+ *    same-pose render distance, which measured 0 of 101626 samples in six of seven runs and
+ *    596 samples / delta 191 in a load-8 run - tmp/v8-8od-pixelnoise.out and
+ *    tmp/v8-8i-shots.out. A ceiling that sits inside the noise of the thing it measures is
+ *    not a law, it is a coin toss). */
 export const compareVerdict = (cmp, floors, paired = null) => {
   assert(cmp && typeof cmp === 'object', 'a pixel comparison was asked for a verdict with no comparison to evaluate');
   number('a pixel comparison', 'of', cmp.of);
   const met = [];
   const missed = [];
-  const at = (claim, ok) => (ok ? met : missed).push(claim);
+  // `measured` and `limit` ride along so a refusal can quote the number behind the missed
+  // floor instead of the caller re-deriving it - which is what drifted in the old gate.
+  const at = (floor, claim, ok, measured, limit) => (ok ? met : missed).push({ floor, claim, measured, limit });
+  const pct = number('a pixel comparison', 'pct', cmp.pct);
+  const worst = number('a pixel comparison', 'maxDelta', cmp.maxDelta);
   if (floors.pctMin !== undefined)
-    at(`at least ${floors.pctMin}% of the samples differing`, number('a pixel comparison', 'pct', cmp.pct) >= floors.pctMin);
+    at('pctMin', `at least ${floors.pctMin}% of the samples differing`, pct >= floors.pctMin, pct, floors.pctMin);
   if (floors.maxDeltaMin !== undefined)
-    at(`worst luminance delta at least ${floors.maxDeltaMin}`, number('a pixel comparison', 'maxDelta', cmp.maxDelta) >= floors.maxDeltaMin);
+    at('maxDeltaMin', `worst luminance delta at least ${floors.maxDeltaMin}`, worst >= floors.maxDeltaMin, worst, floors.maxDeltaMin);
   if (floors.pctSlack !== undefined) {
-    const other = number('the paired pixel comparison', 'pct', paired?.pct);
-    at(`differing percentage within ${floors.pctSlack} points of the paired measurement`,
-      Math.abs(number('a pixel comparison', 'pct', cmp.pct) - other) <= floors.pctSlack);
+    const apart = Math.abs(pct - number('the paired pixel comparison', 'pct', paired?.pct));
+    at('pctSlack', `differing percentage within ${floors.pctSlack} points of the paired measurement`,
+      apart <= floors.pctSlack, +apart.toFixed(4), floors.pctSlack);
   }
   if (floors.slack !== undefined) {
-    const other = number('the paired pixel comparison', 'maxDelta', paired?.maxDelta);
-    at(`worst luminance delta within ${floors.slack} of the paired measurement`,
-      Math.abs(number('a pixel comparison', 'maxDelta', cmp.maxDelta) - other) <= floors.slack);
+    const apart = Math.abs(worst - number('the paired pixel comparison', 'maxDelta', paired?.maxDelta));
+    at('slack', `worst luminance delta within ${floors.slack} of the paired measurement`,
+      apart <= floors.slack, apart, floors.slack);
+  }
+  if (floors.pctMargin !== undefined) {
+    const past = pct - number('the paired pixel comparison', 'pct', paired?.pct);
+    at('pctMargin', `differing percentage at most ${floors.pctMargin} points past the paired measurement`,
+      past <= floors.pctMargin, +past.toFixed(4), floors.pctMargin);
+  }
+  if (floors.maxDeltaMargin !== undefined) {
+    const past = worst - number('the paired pixel comparison', 'maxDelta', paired?.maxDelta);
+    at('maxDeltaMargin', `worst luminance delta at most ${floors.maxDeltaMargin} past the paired measurement`,
+      past <= floors.maxDeltaMargin, past, floors.maxDeltaMargin);
   }
   if (floors.pctMax !== undefined)
-    at(`at most ${floors.pctMax}% of the samples differing`, number('a pixel comparison', 'pct', cmp.pct) <= floors.pctMax);
+    at('pctMax', `at most ${floors.pctMax}% of the samples differing`, pct <= floors.pctMax, pct, floors.pctMax);
   if (floors.maxDeltaMax !== undefined)
-    at(`worst luminance delta at most ${floors.maxDeltaMax}`, number('a pixel comparison', 'maxDelta', cmp.maxDelta) <= floors.maxDeltaMax);
+    at('maxDeltaMax', `worst luminance delta at most ${floors.maxDeltaMax}`, worst <= floors.maxDeltaMax, worst, floors.maxDeltaMax);
   assert(met.length || missed.length, 'compareLine was given no published floor to state');
   return { met, missed };
 };
+
+/** A verdict is a measurement's floors already evaluated. `compareLine` and `shotLine` accept
+ *  either the floors or such a verdict, because a gate that prints from one evaluation and
+ *  refuses from another can print a clearance it then refuses (slice 8P-2, issue #58 defect 1). */
+const verdictOf = (evaluate, floors) => (
+  floors && Array.isArray(floors.met) && Array.isArray(floors.missed) &&
+  [...floors.met, ...floors.missed].every((e) => e && typeof e.claim === 'string')
+    ? floors : evaluate()
+);
+
+/** A verdict's text: the floors it reached, or the floors it missed - never the numbers. */
+const verdictText = ({ met, missed }) => (missed.length
+  ? `MISSES the published floors (${missed.map((m) => m.claim).join(', ')})`
+  : `clears the published floors (${met.map((m) => m.claim).join(', ')})`);
+
+/** The refusal text for one missed floor: the floor, the number measured, the limit it missed. */
+export const refusal = (m) => `${m.claim}: measured ${m.measured} against the limit ${m.limit}`;
 
 /** The floors one shot is held to, evaluated against the shot's own pixel read: the sample
  *  count, the lit coverage, and the flatness (`contrast` above 0) the line has always claimed. */
@@ -87,15 +131,19 @@ export const shotVerdict = (s, floors) => {
   assert(p && typeof p === 'object', 'shotLine was asked for a verdict on a shot with no pixel read to evaluate');
   const met = [];
   const missed = [];
-  const at = (claim, ok) => (ok ? met : missed).push(claim);
+  const at = (floor, claim, ok, measured, limit) => (ok ? met : missed).push({ floor, claim, measured, limit });
   if (floors.samplesMin !== undefined)
-    at(`at least ${floors.samplesMin} pixels sampled`, number('a shot read', 'samples', p.samples) >= floors.samplesMin);
+    at('samplesMin', `at least ${floors.samplesMin} pixels sampled`,
+      number('a shot read', 'samples', p.samples) >= floors.samplesMin, p.samples, floors.samplesMin);
   if (floors.litMin !== undefined)
-    at(`at least ${(floors.litMin * 100).toFixed(0)}% lit`, number('a shot read', 'litFraction', p.litFraction) >= floors.litMin);
+    at('litMin', `at least ${(floors.litMin * 100).toFixed(0)}% lit`,
+      number('a shot read', 'litFraction', p.litFraction) >= floors.litMin, p.litFraction, floors.litMin);
   // met it reads as the verdict the gate has always printed; missed it names the floor, so a
   // refusal says what was not reached instead of repeating the claim it just broke.
-  const flat = number('a shot read', 'contrast', p.contrast) > 0;
-  at(flat ? 'not flat' : 'contrast above zero', flat);
+  const contrast = number('a shot read', 'contrast', p.contrast);
+  const flat = contrast > 0;
+  const flatClaim = flat ? 'not flat' : 'contrast above zero';
+  at('contrastAboveZero', flatClaim, flat, contrast, 0);
   return { met, missed };
 };
 
@@ -143,12 +191,9 @@ export const shotVerdict = (s, floors) => {
  */
 export const shotLine = (name, s, floors = {}) => {
   const base = `shot ${name.padEnd(9)} ${s.pixels.w}x${s.pixels.h} buffer, ${s.pixels.samples} samples`;
-  const { met, missed } = shotVerdict(s, floors);
-  const verdict = missed.length
-    ? `MISSES the published floors (${missed.join(', ')})`
-    : `clears the published floors (${met.join(', ')})`;
-  if (LIVE_POSE.includes(name)) return `${base}, ${verdict} (live rpm, pose not pinned)`;
-  return `${base}, ${verdict}`;
+  const verdict = verdictOf(() => shotVerdict(s, floors), floors);
+  if (LIVE_POSE.includes(name)) return `${base}, ${verdictText(verdict)} (live rpm, pose not pinned)`;
+  return `${base}, ${verdictText(verdict)}`;
 };
 
 /** The volatile extras, for a human reading the gate rather than for a record. Everything a
@@ -167,14 +212,12 @@ export const detailLine = (name, s) => format(
  *  half (how many pixels the gate sampled) stays. Slice 8P (issue #58): the verdict is
  *  evaluated here, from `cmp` and `paired`, because the line a GATES.md row hashes is the
  *  claim itself - `tmp/v8-8od-shots-r1.out` hashed a clearance this gate refused 12 lines
- *  later in the same record. Slack floors are distances to a paired measurement, so the pair
- *  is part of the call. */
+ *  later in the same record. Slack and margin floors are distances to a paired measurement, so
+ *  the pair is part of the call. `floors` may also be a verdict compareVerdict already reached
+ *  from those floors: the gate prints and refuses from one evaluation (slice 8P-2). */
 export const compareLine = (label, cmp, floors, paired = null) => {
-  const { met, missed } = compareVerdict(cmp, floors, paired);
-  const verdict = missed.length
-    ? `MISSES the published floors (${missed.join(', ')})`
-    : `clears the published floors (${met.join(', ')})`;
-  return `pixels ${label}: ${cmp.of} sampled, ${verdict}`;
+  const verdict = verdictOf(() => compareVerdict(cmp, floors, paired), floors);
+  return `pixels ${label}: ${cmp.of} sampled, ${verdictText(verdict)}`;
 };
 
 /** The same comparison's measured numbers, for a human reading the gate. */
