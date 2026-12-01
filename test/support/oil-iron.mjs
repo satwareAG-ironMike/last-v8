@@ -178,6 +178,27 @@ function ohvMaterial(y, z) {
   return inCasting && r2(y, z) >= ID && r2(y, z + C) >= OHV.tunnelBoreR;
 }
 
+/**
+ * The fore or aft end wall src/render/block.js ohvEndWall casts (:336, :343): the closed
+ * outer section bored with the cam tunnel and with the one main bore that carries this
+ * end - and NOT bored with the crankcase void wall, which ohvCrankcase cuts out of the
+ * drum and which these two walls close behind. So the ID requirement ohvMaterial carries
+ * for the drum has no place here: the wall stands all the way from its own machined main
+ * bore out to the OD circle and down onto the skirt floor.
+ *
+ * Measured off the drawn cap face two ways at 1d5dca4 (tmp/v8-8q-web.out ray census,
+ * tmp/v8-8q-web2.out cap-face section: 222 iron / 30 air corridor samples at x 24.25,
+ * 196 / 56 at x -24.25) and gated by test/oil.test.mjs slice 8Q-a, which reads the same
+ * points through this map and through the drawn solid and refuses a disagreement it
+ * cannot name. The carrier bush that fills this bore is main-bush-fore / main-bush-aft.
+ */
+function ohvEndIron(y, z, mainBoreR) {
+  const C = OHV.belowCrankCm;
+  const strip = Math.abs(y) <= OHV.skirtHalfY && z >= OHV.skirtZ && z <= -Math.sqrt(OD * OD - y * y);
+  const inCasting = r2(y, z) <= OD || strip;
+  return inCasting && r2(y, z) >= mainBoreR - EPS && r2(y, z + C) >= OHV.tunnelBoreR - EPS;
+}
+
 const LUG = mainCapLug(); // 3.0..4.6 out, -8.9 top, -11.5 bottom
 const SHELL_TOP = -SPEC.block.mainSeat.castTopCm; // -3.35: the cast top plane the seat bore is machined through
 /**
@@ -205,14 +226,12 @@ function blockParts(id) {
     : (p) => Math.abs(p[0]) <= X_SLAB + EPS && r2(p[1], p[2]) >= ID - EPS && r2(p[1], p[2]) <= OD + EPS,
     H ? claimWorld(-X_SLAB, X_SLAB, -OD, OD, OHV.skirtZ, drumTop) : claimLathe(-X_SLAB, X_SLAB, ID, OD));
   push('end-disc-fore', H
-    ? (p) => p[0] >= X_SLAB - EPS && p[0] <= X_FACE + EPS && ohvMaterial(p[1], p[2])
-      && r2(p[1], p[2]) >= B.mainBossR - EPS
+    ? (p) => p[0] >= X_SLAB - EPS && p[0] <= X_FACE + EPS && ohvEndIron(p[1], p[2], B.mainBossR)
     : (p) => p[0] >= X_SLAB - EPS && p[0] <= X_FACE + EPS && r2(p[1], p[2]) >= B.mainBossR - EPS
       && r2(p[1], p[2]) <= OD + EPS,
     H ? claimWorld(X_SLAB, X_FACE, -OD, OD, OHV.skirtZ, drumTop) : claimLathe(X_SLAB, X_FACE, B.mainBossR, OD));
   push('end-disc-aft', H
-    ? (p) => p[0] <= -X_SLAB + EPS && p[0] >= -X_FACE - EPS && ohvMaterial(p[1], p[2])
-      && r2(p[1], p[2]) >= B.aftMainBossR - EPS
+    ? (p) => p[0] <= -X_SLAB + EPS && p[0] >= -X_FACE - EPS && ohvEndIron(p[1], p[2], B.aftMainBossR)
     : (p) => p[0] <= -X_SLAB + EPS && p[0] >= -X_FACE - EPS && r2(p[1], p[2]) >= B.aftMainBossR - EPS
       && r2(p[1], p[2]) <= OD + EPS,
     H ? claimWorld(-X_FACE, -X_SLAB, -OD, OD, OHV.skirtZ, drumTop) : claimLathe(-X_FACE, -X_SLAB, B.aftMainBossR, OD));

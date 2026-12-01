@@ -17,8 +17,12 @@
 //     collision and the rod's internal bore are the two clauses that file names as
 //     still open. Slice 8O-d removed the third clause it used to carry: each OHV head
 //     now drills its own way through the deck rail band (oil-link-ohv-head-L/R).
-//   SPEC.oil.pending.ohvMains (#28) - the OHV fore and aft mains: the drawn carriers
-//     stand 4.70 cm off the wall band and no iron corridor reaches them.
+//   Slice 8Q-a closed SPEC.oil.pending.ohvMains (#28), the clause this file carried
+//     for the OHV fore and aft mains: src/render/block.js ohvEndWall bores each end
+//     wall with its own main bore, so the wall stands iron from that bore out to the
+//     drum face and all 5 OHV mains have a corridor. The earlier "4.70 cm of open
+//     gap" reading measured the gap to the drum's x span, not to the end walls this
+//     casting actually puts at x +/-24.25 (tmp/v8-8q-web.out, tmp/v8-8q-web2.out).
 //   Slice 8O-a landed what used to be pending beside those: the inboard crown gallery
 //     (issue #28, bored over the crown of the wall band at its own end disc) and the
 //     16 lifter ways that fill the follower bores the cluster ribs machine (issue #16,
@@ -715,12 +719,18 @@ export function oilNetwork(id = SPEC.build.variant) {
     at: [gallery.x0 + 0.5, gallery.y, gallery.z], // taps the gallery it has to read
   };
   const feeds = mains.concat(rodFeeds(mains), camFeeds, lifterFeeds, shaftFeeds);
+  // a main this build casts that SPEC.oil.ohvMainStationsX carries no corridor to.
+  // Slice 8Q-a emptied this for the OHV build (issue #28): each end wall casts iron
+  // from its machined main bore out to the drum face, so all 5 mains have a corridor
+  // to be bored along (tmp/v8-8q-web.out, tmp/v8-8q-web2.out). The clause stays a
+  // derivation rather than a literal empty array: a corridor that drifts off the
+  // stations this casting holds reappears here, and the census in test/block.test.mjs
+  // reads its length to decide how many shells must be drilled.
   const pendingMains = (v.id === 'ohv' ? MAIN_CAPS_X.filter((x) => !OIL.ohvMainStationsX.includes(x)) : [])
     .map((x) => ({
       x,
       part: `main-shell-x${x}`,
-      issue: OIL.pending.ohvMains,
-      why: 'its drawn carrier stands off the wall band and no iron corridor reaches it (tmp/8d-ohvmain.out)',
+      why: 'no iron corridor in SPEC.oil.ohvMainStationsX reaches this main',
     }));
 
   return {

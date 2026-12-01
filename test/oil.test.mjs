@@ -48,10 +48,18 @@
 //     8C-3a) and its 16 followers are drawn (slice 8C-3b); no drilling into it is
 //     bored yet, so law 10 names that clause pending on #16 instead of pretending
 //     the feed exists.
-//   - the OHV fore and aft main bearings and the OHV inboard gallery. The drawn
-//     carriers stand 4.70 cm off the wall band and no iron bridges the banks at the
-//     crown plane, so neither can be bored to (issue #28). Law 3 and law 8 name them
-//     as a pending clause on that issue; the published OHV census is 3 fed mains of 5.
+//   - the OHV inboard gallery, until slice 8O-a bored it (issue #28).
+//   - the OHV fore and aft main bearings, until slice 8Q-a. The clause this file
+//     used to name there - "the carriers stand 4.70 cm off the wall band and no iron
+//     bridges the banks" - was a reading of THIS file's own iron map, and the map was
+//     wrong: src/render/block.js ohvEndWall casts each end as a closed section bored
+//     with the cam tunnel and with the main boss (block.js:336, :343), and measuring
+//     that drawn section two ways at 1d5dca4 (tmp/v8-8q-web.out ray census,
+//     tmp/v8-8q-web2.out cap-face polygon, both 222 iron / 30 air at x 24.25 and
+//     196 / 56 at x -24.25) found the published corridor carried by iron everywhere
+//     except inside the two bored bores, where the drawn carrier bush is iron too.
+//     Law 3 now demands 5 fed OHV mains and no pending clause; the corridor law
+//     demands the iron under every leg.
 //   - the drilled oil holes INSIDE the iron: the holes in main-shell-*, in the 56 cam
 //     shells and their cradles, in the 5 OHV tunnel bushings and in the rod body. Slice
 //     8D-2a drew src/render/oil.js - every published bore as a mesh of its own, plus the
@@ -353,14 +361,13 @@ test('oil: every main bearing is fed from the gallery and the feed ends on its d
     const blk = blockOf(id);
     const feeds = net.feeds.filter((f) => f.kind === 'main');
     const pending = net.pendingMains ?? [];
-    assert.deepEqual(pending.map((p) => p.x).sort((a, b) => b - a), id === 'dohc' ? [] : [24.25, -24.25],
-      `${id}: the pending main clause is ${JSON.stringify(pending.map((p) => p.x))}; the drawn iron isolates ${id === 'ohv' ? 'x 24.25 and x -24.25 (issue #28)' : 'no main'}`);
-    assert.equal(feeds.length + pending.length, MAIN_CAPS_X.length,
-      `${id}: ${feeds.length} main feeds plus ${pending.length} pending for ${MAIN_CAPS_X.length} mains at ${MAIN_CAPS_X.join(',')}`);
-    for (const p of pending) {
-      assert.equal(p.issue, '#28', `${id}: the pending main at x ${p.x} is not named on issue #28`);
-      assert.ok(partOf(blk, p.part), `${id}: the pending main names ${p.part}, which the block does not draw`);
-    }
+    // slice 8Q-a closes the OHV half of this clause: the end walls this casting casts
+    // carry both end mains (tmp/v8-8q-web.out, tmp/v8-8q-web2.out), so no main of
+    // either build is left standing outside the iron.
+    assert.deepEqual(pending.map((p) => p.x), [],
+      `${id}: ${pending.map((p) => `x ${p.x}`).join(', ') || 'no main'} is named pending; every main of both builds stands in cast iron`);
+    assert.equal(feeds.length, MAIN_CAPS_X.length,
+      `${id}: ${feeds.length} main feeds for ${MAIN_CAPS_X.length} mains at ${MAIN_CAPS_X.join(',')}`);
 
     for (const c of MAIN_CAPS_X) {
       const name = `main-shell-x${c}`;
@@ -387,6 +394,271 @@ test('oil: every main bearing is fed from the gallery and the feed ends on its d
       assert.equal(feed.drillR, o.oilSpec(id).feedDrillR, `${name}: the feed hole radius is not the published drilling`);
     }
   }
+});
+
+test('oil: the corridor the OHV mains feed through is carried by cast iron at every station it feeds, and the two end carriers are tied into the wall band', async () => {
+  const o = await O();
+  const net = o.oilNetwork('ohv');
+  const iron = oilOracle('ohv');
+  const LEG = SPEC.oil.ohvMainLeg;
+  // the corridor is published as one leg list, so a station is a choice about x, not
+  // a second route: whatever stations it names have to be carried by the drawn casting
+  assert.deepEqual(SPEC.oil.ohvMainStationsX, MAIN_CAPS_X,
+    `SPEC.oil.ohvMainStationsX is ${JSON.stringify(SPEC.oil.ohvMainStationsX)}, not the ${MAIN_CAPS_X.length} mains this build casts`);
+  const bad = [];
+  const readings = [];
+  for (const x of SPEC.oil.ohvMainStationsX) {
+    const feed = net.feeds.find((f) => f.kind === 'main' && f.x === x);
+    assert.ok(feed, `ohv x ${x}: the corridor names this station and no feed is bored along it`);
+    const offenders = boreOffenders(iron, feed.path, feed.drillR, feed.allow ?? {});
+    readings.push(`x ${x}: ${offenders.length ? offenders.join(', ') : 'clean'}`);
+    if (offenders.length) bad.push(`x ${x}: ${offenders.join(', ')}`);
+  }
+  assert.deepEqual(bad, [],
+    `${bad.length} OHV main corridors leave the iron they were drilled in:\n  ${readings.join('\n  ')}`);
+
+  // the tie the row asks for: at each end main, a radial line about the crank axis at
+  // the crank plane is continuous iron from the carrier's own outer face out past the
+  // crankcase void wall into the drum. Air in that window is a carrier standing in the
+  // bay, which is what issue #28 was about.
+  const ties = [];
+  for (const [x, bossR] of [[MAIN_CAPS_X[0], B.mainBossR], [MAIN_CAPS_X[4], B.aftMainBossR]]) {
+    const open = [];
+    for (let r = bossR + 0.1 + EPS; r <= B.caseOuterRadius - EPS; r += 0.1) {
+      const c = iron.classify([x, r, 0]);
+      if (c.state !== 'iron') open.push(`r ${r.toFixed(2)} ${c.state}:${c.name ?? ''}`);
+    }
+    ties.push(`x ${x}: ${open.length ? `${open.length} open samples, first ${open[0]}` : 'iron all the way from the carrier to the drum face'}`);
+    if (open.length) bad.push(`x ${x}: the carrier is not tied into the wall band (${open.length} open samples, first ${open[0]})`);
+  }
+  assert.deepEqual(bad, [],
+    `the OHV end mains are not carried by cast iron:\n  ${readings.join('\n  ')}\n  ${ties.join('\n  ')}`);
+  console.log(`oil 8Q corridor: ${readings.join(' | ')}; tie ${ties.join(' | ')}`);
+});
+
+// The gate that keeps the map honest. test/support/oil-iron.mjs is a MODEL of the
+// casting src/render/block.js draws, and every "this bore is bored in iron" law in this
+// file reads the model rather than the tree - so where the two disagree, a green law
+// proves nothing. tmp/v8-28q-leg.out read the corridor at x 24.25 through the model and
+// found 115 of 252 samples standing in air; src/render/block.js ohvEndWall (:336, :343)
+// casts each end as a closed section bored only with the cam tunnel and the main boss,
+// and reading THAT two ways (tmp/v8-8q-web.out ray census, tmp/v8-8q-web2.out cap-face
+// section) put iron under 222 of them. This law is the pair-check that gap could not
+// have left: the same points, the model's answer and the drawing's answer, at every
+// station the corridor is published for and across both end-wall windows.
+//
+// The drawing is read from a solid's own cap face: these solids are x extrusions of a
+// section, so the boundary edges of a cap-face triangulation (an edge only one triangle
+// uses is the outline or a bored hole) ARE the section, and a 2D parity over them is the
+// same reading tmp/v8-8q-web2.out records. A solid this does not describe - a turned
+// ring - falls back to a ray started outboard of it, because three.js culls back faces
+// and one crossing per wall traversed is what a parity count needs.
+test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/render/block.js casts, at every point the OHV main corridors stand in', () => {
+  const H = ohvHousing();
+  const blk = blockOf('ohv');
+  const iron = oilOracle('ohv');
+  const rounded = (v) => Math.round(v * 1e4) / 1e4;
+  const sectionOf = (o) => {
+    const geo = o.geometry;
+    const pos = geo.attributes.position;
+    const n = geo.index ? geo.index.count : pos.count;
+    const at = (q) => (geo.index ? geo.index.getX(q) : q);
+    // read every vertex in WORLD space: a solid built as a box the mesh is positioned
+    // (its geometry centred on the origin) is not the same solid as one its geometry
+    // translates, and a section measured off local coordinates lands in the wrong place
+    const world = (i) => o.localToWorld(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+    const onFace = (q) => {
+      const vx = [at(q), at(q + 1), at(q + 2)].map(world);
+      return { vx, flat: Math.max(...vx.map((v) => v.x)) - Math.min(...vx.map((v) => v.x)) <= 1e-4, x: rounded(vx[0].x) };
+    };
+    const planes = new Map();
+    for (let q = 0; q < n; q += 3) { const f = onFace(q); if (f.flat) planes.set(f.x, (planes.get(f.x) ?? 0) + 1); }
+    if (planes.size !== 2) return null;
+    const face = [...planes].sort((a, b) => b[1] - a[1])[0][0];
+    const used = new Map();
+    for (let q = 0; q < n; q += 3) {
+      const f = onFace(q);
+      if (!f.flat || f.x !== face) continue;
+      const P = f.vx.map((v) => [rounded(v.y), rounded(v.z)]);
+      for (const [a, b] of [[P[0], P[1]], [P[1], P[2]], [P[2], P[0]]]) {
+        const k = a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]) ? `${a}|${b}` : `${b}|${a}`;
+        used.set(k, (used.get(k) ?? 0) + 1);
+      }
+    }
+    const edges = [...used].filter(([, c]) => c === 1)
+      .map(([k]) => k.split('|').map((s) => s.split(',').map(Number)));
+    return { edges, span: [...planes.keys()].sort((a, b) => a - b) };
+  };
+  const inSection = (edges, y, z) => {
+    let inside = false;
+    for (const [a, b] of edges) {
+      if (a[1] > z !== b[1] > z) {
+        const t = (z - a[1]) / (b[1] - a[1]);
+        if (y < a[0] + t * (b[0] - a[0])) inside = !inside;
+      }
+    }
+    return inside;
+  };
+  // the CASTING: the solids src/render/block.js puts in materials.castIronBlock, which
+  // is what the map's iron entries stand for. A pressed bearing shell is deliberately
+  // NOT in this comparison - it is a union of machined pieces (src/render/block.js
+  // drilledRingX turns two end bands, bores an arc in the middle band and machines
+  // three radial cuts), so its internal seams are coincident faces. Measured at
+  // 1d5dca4: an x ray into main-shell-x24.25 at r 3.101 returns its outer face plus the
+  // seam at x 23.850 and nothing past it on FrontSide, three hits on DoubleSide
+  // (tmp/v8-8q-parity2.out); its x planes are 23.4, 23.85, 24.65 and 25.1, so this
+  // law's section read finds no single outline for it (tmp/v8-8q-shell.out
+  // "planes [23.4,23.85,24.65,25.1] edges null"). That is the method failing, not the
+  // iron. The
+  // shells are gated as drawn solids by test/block.test.mjs law "every drawn main
+  // bearing shell is drilled through at the azimuth its published feed arrives from",
+  // which reads the wall band and the opening directly. Rotating hardware and
+  // fasteners are not iron to a bore either.
+  const IRON_MATERIALS = ['castIronBlock'];
+  const solids = [];
+  blk.traverse((o) => {
+    if (!o.isMesh || !IRON_MATERIALS.includes(o.material.name)) return;
+    o.updateWorldMatrix(true, false);
+    const s = sectionOf(o);
+    solids.push({
+      name: o.name || o.userData.part, box: new THREE.Box3().setFromObject(o), mesh: o,
+      edges: s ? s.edges : null, x0: s ? s.span[0] : null, x1: s ? s.span[1] : null,
+    });
+  });
+  const drawn = (p) => {
+    const q = new THREE.Vector3(p[0], p[1], p[2]);
+    const hits = [];
+    for (const s of solids) {
+      if (!s.box.containsPoint(q)) continue;
+      if (s.edges) { if (inSection(s.edges, p[1], p[2])) hits.push(s.name); continue; }
+      const from = s.box.min.x - 1;
+      const rc = new THREE.Raycaster(new THREE.Vector3(from, p[1], p[2]), new THREE.Vector3(1, 0, 0), 0, p[0] - from);
+      if (rc.intersectObject(s.mesh, true).length % 2 === 1) hits.push(s.name);
+    }
+    return hits;
+  };
+  const compare = (p) => {
+    const c = iron.classify(p);
+    const got = drawn(p);
+    const mine = c.state === 'iron'; // the casting's iron: carriers and bores are not this claim
+    if (mine === (got.length > 0)) return null;
+    return { p, c, got };
+  };
+  const where = (d) => `(${d.p[0].toFixed(2)}, y ${d.p[1].toFixed(2)}, z ${d.p[2].toFixed(2)}) `
+    + `r ${Math.hypot(d.p[1], d.p[2]).toFixed(2)}: map ${d.c.state}:${d.c.name ?? 'air'}, drawn ${d.got.join('+') || 'no iron'}`;
+  // One disagreement is already known and named: the 0.20 cm edge fillet src/render/parts.js
+  // worldBox machines into every OHV boot leg, which the map's main-neck-* entries do not
+  // carry (issue #87, found by this slice). The band is measured, not typed - the published
+  // window src/render/block.js hands worldBox, minus that same solid's own machined section
+  // read off its cap face. Anything outside that band has no excuse.
+  const shellTopZ = -B.mainSeat.castTopCm;
+  const legs = [];
+  for (const c of MAIN_CAPS_X.slice(1, MAIN_CAPS_X.length - 1)) {
+    for (const sgn of [1, -1]) {
+      const name = `main-neck-x${c}${sgn > 0 ? '+' : '-'}`;
+      const s = solids.find((q) => q.name === name);
+      assert.ok(s && s.edges, `the OHV block draws no ${name} boot leg to measure its machined face against`);
+      const V = s.edges.flat();
+      legs.push({
+        name, x0: c - 0.8, x1: c + 0.8,
+        cast: [sgn > 0 ? H.skirtInboardY : -H.skirtHalfY, sgn > 0 ? H.skirtHalfY : -H.skirtInboardY, H.skirtCornerZ, shellTopZ],
+        machined: [Math.min(...V.map((v) => v[0])), Math.max(...V.map((v) => v[0])), Math.min(...V.map((v) => v[1])), Math.max(...V.map((v) => v[1]))],
+      });
+    }
+  }
+  const inBox = (b, y, z) => y >= b[0] - EPS && y <= b[1] + EPS && z >= b[2] - EPS && z <= b[3] + EPS;
+  const filletBand = (d) => legs.find((l) => d.p[0] >= l.x0 - EPS && d.p[0] <= l.x1 + EPS
+    && inBox(l.cast, d.p[1], d.p[2]) && !inBox(l.machined, d.p[1], d.p[2])
+    && (d.c.name ?? '') === l.name);
+  const fillets = [];
+  // The second known gap is the map's own frame for the cranktrain: test/support/oil-iron.mjs
+  // cranktrainParts holds every part that rides the crank axis to its world BOX, so a sample
+  // in the corner of that box reads as rotating metal where the round part it stands for is
+  // not (issue #88). Measured, not typed: the widest radius the named mesh actually reaches
+  // about the crank axis, taken off its own vertices. A box corner over that radius is the
+  // map's approximation, and the drawing has real casting there.
+  const ct = posed(createCranktrain(mats(), 'ohv').group);
+  const rotor = new Map();
+  ct.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    o.updateWorldMatrix(true, false);
+    const p = o.geometry.attributes.position;
+    const W = new THREE.Vector3();
+    let rMax = 0;
+    for (let i = 0; i < p.count; i++) {
+      W.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      rMax = Math.max(rMax, Math.hypot(W.y, W.z));
+    }
+    rotor.set(o.name, rMax);
+  });
+  const boxCorner = (d) => {
+    if (d.c.state !== 'rotating' || !d.got.length) return false;
+    const rMax = rotor.get(d.c.name);
+    return rMax !== undefined && Math.hypot(d.p[1], d.p[2]) > rMax + EPS;
+  };
+  const corners = [];
+  // every sample - grid or drilled corridor - has to sit off the machined faces it is
+  // read against, or the two methods are compared at the face itself, where either
+  // answer is defensible: the map reads a published bore radius, the drawing reads the
+  // metal beside it
+  const offFaces = (y, z) => {
+    const near = (v, t) => Math.abs(Math.abs(v) - Math.abs(t)) < 0.12;
+    const r = Math.hypot(y, z), rt = Math.hypot(y, z + H.belowCrankCm);
+    return r > 0.3 && ![ID, OD, SHELL_IN, SHELL_OUT, B.mainBossR, B.aftMainBossR].some((t) => near(r, t))
+      && !near(rt, H.tunnelBoreR) && !near(y, H.skirtHalfY) && !near(z, H.skirtZ) && !near(z, H.skirtCornerZ);
+  };
+  const clear = offFaces;
+  const bad = [];
+  const rows = [];
+
+  // (1) the published corridor, walked to every main this build casts
+  const R = SPEC.oil.feedDrillR;
+  for (const x of MAIN_CAPS_X) {
+    const path = SPEC.oil.ohvMainLeg.map(([y, z]) => [x, y, z]);
+    let agree = 0, fillet = 0, onFace = 0, corner = 0;
+    const miss = [];
+    for (const p of tubePoints(path, R)) {
+      if (!offFaces(p[1], p[2])) { onFace++; continue; }
+      const d = compare(p);
+      if (!d) { agree++; continue; }
+      if (filletBand(d)) { fillet++; fillets.push(d); continue; }
+      if (boxCorner(d)) { corner++; corners.push(d); continue; }
+      miss.push(where(d));
+    }
+    rows.push(`x ${x}: ${agree} of ${agree + fillet + corner + miss.length} points the drilled corridor occupies agree`
+      + `${fillet ? `, ${fillet} in the boot-leg fillet band issue #87 names` : ''}`
+      + `${corner ? `, ${corner} in a crank box corner issue #88 names` : ''}`
+      + `${onFace ? `, ${onFace} on a machined face` : ''}`);
+    if (miss.length) bad.push(`x ${x}: ${miss.length} corridor points disagree for no reason this file can name\n    ${miss.slice(0, 6).join('\n    ')}`);
+  }
+
+  // (2) a grid across the two end-wall windows, off the machined faces
+  for (const [name, x] of [['fore', MAIN_CAPS_X[0]], ['aft', MAIN_CAPS_X[4]]]) {
+    let agree = 0, fillet = 0, corner = 0;
+    const miss = [];
+    let n = 0;
+    for (let y = -OD; y <= OD + EPS; y += 0.5) {
+      for (let z = H.skirtZ; z <= OD + EPS; z += 0.5) {
+        if (!clear(y, z)) continue;
+        n++;
+        const d = compare([x, y, z]);
+        if (!d) { agree++; continue; }
+        if (filletBand(d)) { fillet++; fillets.push(d); continue; }
+        if (boxCorner(d)) { corner++; corners.push(d); continue; }
+        miss.push(where(d));
+      }
+    }
+    rows.push(`${name} end wall x ${x}: ${agree} of ${n} grid samples agree`
+      + `${fillet ? `, ${fillet} in the boot-leg fillet band issue #87 names` : ''}`
+      + `${corner ? `, ${corner} in a crank box corner issue #88 names` : ''}`);
+    if (miss.length) bad.push(`the ${name} end wall at x ${x}: ${miss.length} grid samples disagree\n    ${miss.slice(0, 6).join('\n    ')}`);
+  }
+  console.log(`oil 8Q-a map vs drawing: ${rows.join('; ')}`);
+  console.log(`  named gaps this pair-check allows, each carried by an issue: ${fillets.length} points in the boot-leg fillet band the map does not model (issue #87), `
+    + `${corners.length} in the corner of a crank box wider than the round part it stands for (issue #88)`);
+  console.log(`  the bands behind them (issue #87): `
+    + `${legs.map((l) => `${l.name} cast y ${l.cast[0].toFixed(3)}..${l.cast[1].toFixed(3)} z ${l.cast[2].toFixed(3)}..${l.cast[3].toFixed(3)} machined y ${l.machined[0].toFixed(3)}..${l.machined[1].toFixed(3)} z ${l.machined[2].toFixed(3)}..${l.machined[3].toFixed(3)}`).join('; ')}`);
+  assert.deepEqual(bad, [], `the iron test/support/oil-iron.mjs maps is not the iron src/render/block.js casts:\n  ${bad.join('\n  ')}`);
 });
 
 test('oil: every rod bearing is fed through the crank from the main journal its big end rides on', async () => {
@@ -851,7 +1123,7 @@ test('oil 8D-2a: the tree draws one mesh per published bore, plus the pump, the 
       assert.equal(oil.group.getObjectByName(p.id) ?? null, null, `${p.id} is drawn while issue ${p.issue} has not chosen its iron`);
     }
     for (const p of net.pendingMains) {
-      assert.equal(oil.group.getObjectByName(`oil-main-x${p.x}`) ?? null, null, `the feed for ${p.part} is drawn while issue ${p.issue} is open`);
+      assert.equal(oil.group.getObjectByName(`oil-main-x${p.x}`) ?? null, null, `the feed for ${p.part} is drawn while it is still named pending: ${p.why}`);
     }
     assert.equal(oil.group.getObjectByName('oil-gallery-lifter') ?? null, null, 'a lifter gallery is drawn while issue #16 has not chosen the 8C-3 casting');
     assert.equal(net.spec.pending.drawnHoles.issue, '#8', 'the drilled holes in the shells are claimed as closed while issue #8 still names them open');

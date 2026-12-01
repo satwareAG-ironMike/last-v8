@@ -989,7 +989,7 @@ SPEC.oil = {
     [4.5, -8.55], [4.25, -8.55], [4.0, -8.3], [4.0, -6.8], [3.75, -6.55], [3.25, -6.55],
     [0.0, -3.45],
   ],
-  ohvMainStationsX: [11, 0, -11], // the three the drawn iron reaches (issue #28)
+  ohvMainStationsX: MAIN_CAPS_X, // every main this build casts: each end wall carries its own (slice 8Q-a, issue #28)
   ohvCamFeed: { inCm: 6.75, shelfZ: -9.55 }, // the run from the crown gallery to the wall
   bridgeStationsX: [MAIN_CAPS_X[0], MAIN_CAPS_X[MAIN_CAPS_X.length - 1]],
   counts: {
@@ -1014,7 +1014,7 @@ SPEC.oil = {
       shafts: Object.keys(SPEC.banks).length * 2 * (SPEC.cylinders.length / Object.keys(SPEC.banks).length + 1),
     },
   },
-  pendingIssues: ['#8', '#28'],
+  pendingIssues: ['#8'],
   pending: {
     drawnHoles: {
       // 8D-2a drew the oil assembly; 8D-2b drills the iron it feeds: main shells
@@ -1029,7 +1029,9 @@ SPEC.oil = {
         'the crank throw way that feeds the rod bearings',
       ],
     },
-    ohvMains: '#28', // the OHV fore/aft mains stand off the wall band with no iron route
+    // slice 8Q-a closed the ohvMains clause this carried for #28: both end walls cast
+    // iron from their machined main bore out to the drum face (tmp/v8-8q-web.out,
+    // tmp/v8-8q-web2.out), so every main of both builds has a corridor to be bored along.
   },
 };
 
