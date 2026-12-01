@@ -620,3 +620,80 @@ test('a view framing taken from live part boxes is computed at a pinned pose, no
       `explode() at offset ${m.index} frames the camera on explodedBounds() - live world boxes of the pistons, rods and valves - after the gate ran the animation again, so the framing is set by the angle a live run left the crank at:\n  ${between.slice(0, 400)}`);
   }
 });
+
+// ---- slice 8P (issue #58): a verdict has to be reached, not declared ----------------------
+// Two recorded runs of test/screenshots.mjs at 287490a on one head refused their pixel gate
+// while their own record line said the opposite:
+//   tmp/v8-8od-shots-r1.out:48  pixels spark pair 1/10 vs 1/50 at one pinned pose: 101626
+//     sampled, clears the published floors (at most 0.5% of the samples differing, worst
+//     luminance delta at most 60)
+//   tmp/v8-8od-shots-r1.out:60  SHOTS INCOMPLETE - the worst luminance delta between the 1/10
+//     and the 1/50 frame of one pinned pose is 146
+//   tmp/v8-8od-shots-r3.out:48 and :60 - the same pair, refused at 89.
+// compareLine builds its text from the `floors` argument alone: it never reads `cmp`. So the
+// line a GATES.md row hashes states a clearance the exit status contradicts - the dead-gate
+// class this ledger already names, wearing the shape of a verdict. shotLine does the same with
+// `not flat`: it pushes that claim unconditionally, and the flatness measurement lives in the
+// caller (the slice 8F-5c law pinned the caller and left the formatter free to assert it).
+test('a pixel comparison prints the verdict its floors reach against the measurement, not the floors it was handed', () => {
+  const CEILING = { pctMax: 0.5, maxDeltaMax: 60 };
+  // the spark pair as one of those two refusing runs measured it: 146 at one pixel
+  const LOUD = { differing: 4, of: 101626, pct: 0.0039, maxDelta: 146, meanDelta: 116.5 };
+  const loud = compareLine('spark pair 1/10 vs 1/50 at one pinned pose', LOUD, CEILING);
+  assert.ok(!/clears the published floors/.test(loud),
+    `a comparison whose worst delta is 146 against a ceiling of 60 still prints a clearance:\n  ${loud}`);
+  assert.ok(/worst luminance delta at most 60/.test(loud),
+    `the refusing line does not name the floor the measurement missed:\n  ${loud}`);
+
+  // a percentage over its ceiling is refused the same way, and both misses are named
+  const WIDE = { differing: 596, of: 101626, pct: 0.5865, maxDelta: 191, meanDelta: 4.1 };
+  const wide = compareLine('same pose twice', WIDE, CEILING);
+  assert.ok(!/clears/.test(wide), `0.5865% against a 0.5% ceiling printed a clearance:\n  ${wide}`);
+  for (const floor of ['at most 0.5% of the samples differing', 'worst luminance delta at most 60'])
+    assert.ok(wide.includes(floor), `the refusing line dropped the floor "${floor}":\n  ${wide}`);
+
+  // the clearance is still printed, in the same words, when the measurement reaches it: the
+  // two recorded runs of one pose measured 0 of 101626 differing and worst delta 0
+  const QUIET = { differing: 0, of: 101626, pct: 0, maxDelta: 0, meanDelta: 0 };
+  const quiet = compareLine('same pose twice', QUIET, CEILING);
+  assert.ok(/clears the published floors/.test(quiet), `a measurement that clears both ceilings no longer prints the clearance:\n  ${quiet}`);
+  assert.ok(/at most 0\.5% of the samples differing, worst luminance delta at most 60/.test(quiet),
+    `the cleared floors are no longer named:\n  ${quiet}`);
+
+  // a floor the measurement cannot be evaluated against is a hole, not a pass: the counts a
+  // VOLATILE-free line carries have to come from a comparison that was actually taken
+  assert.throws(() => compareLine('same pose twice', { differing: 0, of: 101626, meanDelta: 0 }, CEILING),
+    /pct/, 'compareLine printed a verdict for a measurement carrying no percentage');
+  assert.throws(() => compareLine('cutaway pair crank 0 vs crank 180', { of: 101626 }, { pctMin: 1 }),
+    /pct|sampled/, 'compareLine printed a verdict for a measurement that never compared two pictures');
+
+  // the slack floors compare one measurement against its pair, so the pair is part of the call
+  const PAIR = { differing: 1619, of: 101626, pct: 1.5931, maxDelta: 201, meanDelta: 16.44 };
+  const BACK = { differing: 3326, of: 101626, pct: 3.2728, maxDelta: 216, meanDelta: 16.2 };
+  assert.throws(() => compareLine('round trip crank 0 -> 180 -> 0', BACK, { pctSlack: 0.5, slack: 40 }),
+    /pair/, 'a slack floor was stated as reached or missed with no paired measurement to compare against');
+  const trip = compareLine('round trip crank 0 -> 180 -> 0', BACK, { pctSlack: 0.5, slack: 40 }, PAIR);
+  // measured on this gate: 3.2728% back against 1.5931% out is 1.6797 points, over the 0.5 this
+  // gate publishes (tmp/v8-8od-pixelnoise.out against tmp/v8-8od-pair-base1.out)
+  assert.ok(!/clears/.test(trip), `the round trip came back 1.6797 points from its paired measurement and still cleared a 0.5-point slack:\n  ${trip}`);
+  assert.ok(trip.includes('within 0.5 points of the paired measurement'),
+    `the refusing round trip does not name the slack it missed:\n  ${trip}`);
+  const home = compareLine('round trip crank 0 -> 180 -> 0', PAIR, { pctSlack: 0.5, slack: 40 }, PAIR);
+  assert.ok(/clears the published floors/.test(home), `a round trip that lands on its paired measurement no longer clears:\n  ${home}`);
+});
+
+test('the flatness a shot line claims is the flatness the shot measured', () => {
+  const floors = { samplesMin: 100000, litMin: 0.2 };
+  const lit = { bytes: 1, pixels: { ...SHOT_A.pixels, contrast: 237.7, litFraction: 0.34523 } };
+  const flat = { bytes: 1, pixels: { ...SHOT_B.pixels, contrast: 0, litFraction: 0.34521 } };
+  const under = { bytes: 1, pixels: { ...SHOT_B.pixels, contrast: 237.7, litFraction: 0.02 } };
+  assert.ok(/not flat/.test(shotLine('home', lit, floors)), 'a picture with contrast no longer prints the flatness verdict');
+  const flatLine = shotLine('home', flat, floors);
+  assert.ok(!/not flat/.test(flatLine), `a shot whose measured contrast is 0 printed "not flat":\n  ${flatLine}`);
+  const underLine = shotLine('home', under, floors);
+  assert.ok(!/clears the published floors/.test(underLine), `a shot at 2% lit cleared a 20% floor:\n  ${underLine}`);
+  assert.ok(underLine.includes('at least 20% lit'), `the refusing shot line dropped the coverage floor it missed:\n  ${underLine}`);
+  // the measured trio stays out of the record: a refusal names floors, never numbers
+  for (const raw of ['237.7', '0.02', '34.5', '307534'])
+    assert.ok(!flatLine.includes(raw) && !underLine.includes(raw), `the refusing shot line printed the measured ${raw}:\n  ${flatLine}\n  ${underLine}`);
+});
