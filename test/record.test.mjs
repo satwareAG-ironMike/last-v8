@@ -790,3 +790,31 @@ test('the gate holds one copy of each pixel floor and refuses on the verdict it 
   assert.ok(/PIXEL_FLOORS\.sparkPair[\s\S]{0,400}poseNoise|poseNoise[\s\S]{0,400}PIXEL_FLOORS\.sparkPair/.test(src),
     'the spark pair is still held to an absolute ceiling while this machine measures a same-pose render distance of its own');
 });
+
+// ---- slice 8P-3 (issue #58 defect 2): a control has to be taken the way its pair is -------
+// The spark pair is now held to "no further from its control than the published margin". That
+// only means something if the control paid the same costs the pair paid. Measured on the
+// existing records, the two distances move in BOTH directions against an absolute ceiling:
+// tmp/v8-8i-shots.out refused the same-pose read at 596 of 101626 samples (0.5865%) / worst
+// delta 191 while the spark pair of the same run stayed inside the ceiling of 60, and
+// tmp/v8-8od-shots-r1.out refused the spark pair at a worst delta of 146 (tmp/v8-8od-shots-r3.out
+// at 89) while its same-pose read cleared 60. The pair's path is `setSlowmo` + `pin` + a render
+// and a read; the control slice 8P-2 took was a bare second read with nothing re-posed, so it
+// measured the rasteriser repeating one framebuffer while the pair measured a scene that had
+// just been re-sectioned, re-posed and repainted. A control that skips the churn the pair pays
+// is not a control, and a margin measured against it refuses at random.
+test('the control a pixel pair is held against is reached through the pose path the pair took', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const at = src.indexOf("pixelGate('spark pair 1/10 vs 1/50");
+  assert.ok(at > 0, 'the gate no longer prints the spark pair comparison row P1-G6 cites');
+  const block = src.slice(Math.max(0, at - 1600), at);
+  const start = src.indexOf('const poseControl = async');
+  assert.ok(start > 0, 'there is no pose control helper: the pair is held against a distance taken by a different path than the pair travelled');
+  assert.ok(/poseControl\(/.test(block), 'the spark pair is not held to a pose control measured in this same pass, so the margin floors have nothing paired to take their distance from');
+  const helper = src.slice(start, start + 900);
+  assert.ok(/await pin\(/.test(helper), 'the pose control does not go through the gate\'s own pin helper, so it does not reproduce the re-pin and settle the pair pays');
+  assert.ok(/evalJs\(`\$\{PIXELS\}`\)/.test(helper), 'the pose control does not read the same sampled grid the pair is measured on');
+  // the control names the pose it stands at, so a control at a different angle cannot be
+  // paired with this pair by accident
+  assert.ok(/theta/.test(helper), 'the pose control does not state the crank angle it measured at, so nothing ties it to the pair it controls');
+});
