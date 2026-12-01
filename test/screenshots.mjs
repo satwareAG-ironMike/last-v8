@@ -592,8 +592,12 @@ const FLUIDS = `(async () => {
 // One finding list and one shot table for every build this gate boots - the default and
 // `/?variant=ohv` - because rows A1-G5 ("... in DOHC and in OHV") and P1-G6 ("the OHV
 // valvetrain in CUTAWAY and EXPLODED") pin their CHECK string with
-// gate-sig=c5527127c3f7ff77: the OHV pass cannot be a second script, and the verdict text
-// below is the one those rows cite, so it stays word for word.
+// gate-sig=c5527127c3f7ff77: the OHV pass cannot be a second script. That sig is
+// sha256(CHECK + "\n" + EXPECT) per the GATES.md recipe, so it survives wording changes here;
+// what a wording change moves is the output-sha256 of the records those rows cite, so a
+// changed verdict line has to be re-recorded. Slice 8P-2 declares exactly one such change:
+// the spark pair line now states its floors as a distance above this run's own pose-noise
+// control (PIXEL_FLOORS.sparkPair) instead of an absolute ceiling.
 const bad = [];
 const shots = {};
 
@@ -1612,11 +1616,12 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   const slow = slowRead.tips.find((t) => t.cyl === sparkCyl.num);
   shots.sparkSlow = { ...(await shot('18-cutaway-spark-50.png')), pixels: await evalJs(`(${PIXELS})`) };
 
-  // Same pinned crank pose, two frame rates. The picture is compared sample to sample against
-  // the floors this gate already publishes for one pose read twice: tmp/spark-probe20.mjs
-  // measured 21 of 101626 sampled pixels differing (worst luminance delta 35) between two
-  // renders of ONE pose at ONE speed, so a hash equality would gate the software rasteriser
-  // rather than the flash. The flash itself is held to equality of its measured light.
+  // Same pinned crank pose, two frame rates, compared sample to sample - and held to the
+  // distance this run's own pose control travelled, not to an absolute ceiling.
+  // tmp/spark-probe20.mjs measured 21 of 101626 sampled pixels differing (worst luminance
+  // delta 35) between two renders of ONE pose at ONE speed, so a hash equality would gate the
+  // software rasteriser rather than the flash. The flash itself is held to equality of its
+  // measured light, in SPARK_DISC_TOLERANCE below.
   const sparkPair = shots.sparkSlow.pixels.diff;
   // the control the pair is held against, measured in this same page at this same pose and
   // frame rate: one more render of what is already on the framebuffer (PIXELS renders before
