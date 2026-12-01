@@ -14,9 +14,13 @@
 // at stands at exactly that way's drill radius off it.
 //
 // What this file does NOT draw, and says so:
-//   - the drilled oil holes INSIDE the iron (main-shell-*, the 56 cam shells and their
-//     cradles, the OHV tunnel bushings, the rod body). That is slice 8D-2b and
-//     SPEC.oil.pending.drawnHoles names each one, with its issue.
+//   - the drilled oil holes INSIDE the iron. This file draws the bores as tubes of their
+//     own; the holes are machined where they stand: main-shell-* and the OHV tunnel
+//     bushings in src/render/block.js, the 56 cam shells and their cradles in
+//     src/render/heads.js, the crank's journals, pins and webs in src/render/cranktrain.js,
+//     all through the band-and-drilling idiom of src/render/machining.js.
+//     SPEC.oil.pending.drawnHoles.open is empty, so nothing here claims a hole the tree has
+//     not bored. The rod body's own internal bore is not a claim this tree makes.
 //   - the OHV inboard gallery and the OHV fore/aft main feeds (issue #28) and any
 //     lifter gallery feed (issue #16). The network publishes them as pending, so
 //     nothing is drawn for them; test/oil.test.mjs gates their absence.
