@@ -1077,12 +1077,14 @@ SPEC.oil = {
       // (oil-link-ohv-head-L/R), so the way through the deck is a published bore now.
       // Slice 8Q-b3 removed the crank clause: the three mains a rod rides on and the four
       // pins they feed are bored in the drawn crank (src/render/cranktrain.js, read back by
-      // test/cranktrain.test.mjs).
+      // test/cranktrain.test.mjs). Slice 8Q-c removed the last clause: the 5 OHV tunnel
+      // bushings are machined with their own drilling (src/render/block.js), and the facet
+      // collision that held it open is resolved by measuring the turned grid on the turned
+      // bands outside the machined window (tmp/8qc-warrant.mjs -> tmp/v8-8qc-warrant.out).
+      // An empty list says there is no unwritten drilled hole left in this network; the row
+      // A1-G4 stays open for the clauses its own fills name, not for a hole.
       issue: '#8',
-      open: [
-        'the 5 OHV tunnel bushings (their bore is measured at 48 turned facets by '
-        + 'test/ohv-cam.test.mjs; the drilling collides with that grid, options on #8)',
-      ],
+      open: [],
     },
     // slice 8Q-a closed the ohvMains clause this carried for #28: both end walls cast
     // iron from their machined main bore out to the drum face (tmp/v8-8q-web.out,

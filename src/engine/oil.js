@@ -11,12 +11,15 @@
 // of what it proves.
 //
 // What is NOT here yet, and each clause is named rather than hidden:
-//   SPEC.oil.pending.drawnHoles (#8)  - the drilled oil holes in the iron: 8D-2b
-//     machined them into the 5 main shells and the 5 OHV tunnel bushings
-//     (src/render/block.js, gated in test/block.test.mjs); the bushings' grid
-//     collision and the rod's internal bore are the two clauses that file names as
-//     still open. Slice 8O-d removed the third clause it used to carry: each OHV head
-//     now drills its own way through the deck rail band (oil-link-ohv-head-L/R).
+//   SPEC.oil.pending.drawnHoles (#8)  - the drilled oil holes in the iron, and the list
+//     is empty at this head: 8D-2b machined the 5 main shells (src/render/block.js),
+//     slice 8Q-c machined the 5 OHV tunnel bushings with the same cut, the 56 DOHC cam
+//     shells and their cradles are machined in src/render/heads.js, and slice 8Q-b3 bored
+//     the crank way the rod bearings are fed through (src/render/cranktrain.js). Slice
+//     8O-d removed the third clause this carried: each OHV head drills its own way through
+//     the deck rail band (oil-link-ohv-head-L/R). What is still NOT a claim in this file is
+//     a rod body with its own internal bore: the published rod feed ends mid the pin film
+//     inside the crank's metal, and a rod-body way needs its own law and its own RED.
 //   Slice 8Q-a closed SPEC.oil.pending.ohvMains (#28), the clause this file carried
 //     for the OHV fore and aft mains: src/render/block.js ohvEndWall bores each end
 //     wall with its own main bore, so the wall stands iron from that bore out to the
@@ -405,7 +408,13 @@ function ohvLifterFeeds(galleries, GAL) {
 }
 
 /** The OHV cam feeds: crown gallery, in over the drum, down the tunnel wall, due
- * outboard into the bushing bore - the one azimuth its cast wall stands at r 3.4..4.28. */
+ * outboard into the bushing bore. The wall band the last leg pierces is `H.tunnelBoreR`
+ * 3.03333 out to `H.tunnelWallR` 3.63333 about the cam axis: measured on the drawn OHV
+ * casting that band carries iron at 360 of 360 deg at the two end stations and 260 of 360
+ * at the three mid ones, and at every one of the five the published azimuth 0 stands on
+ * iron (1 crossing, `end-disc-fore` / `crankcase` / `end-disc-aft`) - so due outboard is an
+ * azimuth the casting is actually standing at, not a convention (tmp/8qc-wall.mjs ->
+ * tmp/v8-8qc-wall.out). */
 function ohvCamFeeds(gallery, H, G, galY, crownZ) {
   return G.stations.map((x, i) => {
     const name = `cam-bushing-${i + 1}`;

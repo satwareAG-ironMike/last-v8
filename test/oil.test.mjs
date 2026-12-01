@@ -20,8 +20,9 @@
 //   the rod bearings - 4 at SPEC.block.stations, drawn rod big-end bore band
 //     2.4500..3.1000 over a 2.4 cm crank pin: the film is the 0.05 between them;
 //   the cam bearings - DOHC 4 cam groups x SPEC.cam.bearings 7 journals = 28, all
-//     56 shell halves drawn in the heads; OHV 5 tunnel bushings cam-bushing-1..5,
-//     world band 3.1400..3.4000 about the cam axis at z -10.8;
+//     56 shell halves drawn in the heads; OHV 5 tunnel bushings cam-bushing-1..5, wall band
+//     2.77333..3.03333 about the cam axis at z -10.8 (ohvBearings().shellIdR to boreR, read
+//     back by test/block.test.mjs);
 //   the block->head route - only the OUTBOARD flanks are reachable from the wall band:
 //     each bank's bore tunnel (liner face 5.45 from boreStartA 5.5 up to the deck 24.1)
 //     blocks azimuth 13..77 and 283..347 of the annulus at r 10.5, the gallery stands at
@@ -61,7 +62,13 @@
 //     Law 3 now demands 5 fed OHV mains and no pending clause; the corridor law
 //     demands the iron under every leg.
 //   - the drilled oil holes INSIDE the iron: the holes in main-shell-*, in the 56 cam
-//     shells and their cradles, in the 5 OHV tunnel bushings and in the rod body. Slice
+//     shells and their cradles and in the 5 OHV tunnel bushings are machined
+//     (src/render/block.js, src/render/heads.js, test/block.test.mjs); slice 8Q-b3 bored
+//     the crank way the rod bearings are fed through (src/render/cranktrain.js), and
+//     SPEC.oil.pending.drawnHoles.open is empty. The rod body's own internal bore is a
+//     separate claim and is not made by that clause: the published rod feed is bored in the
+//     crank's metal and ends mid the pin film, so a rod-body way needs its own law and its
+//     own RED. Slice
 //     8D-2a drew src/render/oil.js - every published bore as a mesh of its own, plus the
 //     pump, its pickup and the gauge - and its six "oil 8D-2a" laws are the last laws in
 //     this file. Slice 8D-2b drills the visible holes into the shells themselves and adds
@@ -1133,8 +1140,10 @@ test('oil: the DOHC build, its default variant and its published geometry are un
   // hidden behind one issue number
   const drawn = o.oilSpec('dohc').pending.drawnHoles;
   assert.equal(drawn.issue, '#8', `the drawn-oil-hole clause is ${JSON.stringify(drawn)}, not issue #8`);
-  assert.ok(Array.isArray(drawn.open) && drawn.open.length >= 1,
-    `the drawn-oil-hole clause names ${JSON.stringify(drawn.open)}: an open slice has to say which holes are still unwritten`);
+  assert.ok(Array.isArray(drawn.open),
+    `the drawn-oil-hole clause names ${JSON.stringify(drawn.open)}: the unwritten holes have to be a list, and an empty list is the claim that none are left`);
+  assert.ok(drawn.open.every((s) => typeof s === 'string' && s.trim().length > 8),
+    `an entry of ${JSON.stringify(drawn.open)} does not name a hole in words`);
   assert.equal(SPEC.oil.pendingIssues.includes('#8'), true, 'SPEC.oil does not name the drawn-hole clause');
   assert.equal(SPEC.oil.wallMinCm, STACK.housingWall, 'SPEC.oil typed a wall instead of reusing the published bearing wall');
 });
@@ -1144,8 +1153,9 @@ test('oil: the DOHC build, its default variant and its published geometry are un
 // against the published network in src/engine/oil.js: the census is that file's own
 // member list, the radius each bore must hold is the drillR it publishes, and the
 // route each drawn tube takes is the `from` chain it publishes. The drilled holes
-// INSIDE the iron - main-shell-*, the cam cradles, the OHV tunnel bushings, the rod
-// body - are still slice 8D-2b and stay named by SPEC.oil.pending.drawnHoles.
+// INSIDE the iron - main-shell-*, the cam cradles and the OHV tunnel bushings - are machined
+// in the castings (src/render/block.js, src/render/heads.js) and gated by test/block.test.mjs
+// and test/heads.test.mjs; SPEC.oil.pending.drawnHoles.open is empty.
 
 /** The drawn assembly and the network it must match. */
 async function drawnOil(variant) {
@@ -1472,13 +1482,12 @@ test('oil 8D-2a: the drawn oil system rides the published material families and 
 });
 
 // The rod bearing's own internal way - a drilling bored up the rod beam from the
-// big-end bore to the small end - is NOT drawn by this slice and the law for it is
-// not written either. The published feed is `throughCrank: true`: it is bored in the
-// crank's own metal and ends mid the pin film (src/engine/oil.js rodFeeds), so
-// machining it means drilling the crank throws, which is the clause
-// SPEC.oil.pending.drawnHoles.open names. test/oil.test.mjs law 15 gates the
-// published through-crank terminus today; the rod-body way gets its own law with
-// its own RED when that clause is built.
+// big-end bore to the small end - is NOT drawn here and no law claims it. The published
+// feed is `throughCrank: true`: slice 8Q-b3 bored that way in the crank's own metal and it
+// ends mid the pin film (src/render/cranktrain.js, test/cranktrain.test.mjs), which is why
+// SPEC.oil.pending.drawnHoles.open is empty: a rod-body bore is a different claim, on the
+// rod, and it gets its own law with its own RED rather than riding on this clause.
+// test/oil.test.mjs law 15 gates the published through-crank terminus today.
 
 
 /* ---- slice 8G (issue #49): the drawn warrant has to know the gallery iron ----

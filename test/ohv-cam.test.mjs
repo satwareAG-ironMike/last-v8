@@ -21,6 +21,8 @@ import {
 import { createBlock } from '../src/render/block.js';
 import { createValvetrain } from '../src/render/valvetrain.js';
 import { newShell, shellAdd, closestToShell, surfaceOf, REACH } from './support/surface-clearance.mjs';
+import { turnedFacets } from './support/drilled-way.mjs';
+import { bandHalf } from '../src/render/machining.js';
 
 // Imported inside every law, not at module scope: each law has to be proven red on
 // its own evidence, and a top-level import that throws reds the file instead.
@@ -88,22 +90,6 @@ function bandPoints(o) {
       { p: c.clone().add(a).multiplyScalar(0.5), kind: 'm' });
   }
   return out;
-}
-
-/** Angular facets a turned solid presents off its own axis: 360 / the facet gap. */
-function turnedFacets(o, axis) {
-  o.updateWorldMatrix(true, false);
-  const pos = o.geometry.attributes.position;
-  const seen = [];
-  for (let i = 0; i < pos.count; i++) {
-    const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-    const az = wrap360(Math.atan2(v.y - axis.y, v.z - axis.z) / DEG);
-    if (!seen.some((s) => Math.abs(s - az) < 1e-3)) seen.push(az);
-  }
-  seen.sort((p, q) => p - q);
-  let gap = 360;
-  for (let i = 1; i < seen.length; i++) gap = Math.min(gap, seen[i] - seen[i - 1]);
-  return { segments: Math.round(360 / gap), gapDeg: gap };
 }
 
 /** Radius off the cam axis line of every drawn cam surface inside one bearing window. */
@@ -193,7 +179,7 @@ test(`${LAW}: every published bushing window carries the drawn journal at the pu
   console.log(`${LAW} windows: ${rows.join('; ')}; journal ${B.journalR.toFixed(4)} in ring bore ${B.shellIdR.toFixed(4)}`);
 });
 
-test(`${LAW}: the drawn journal rides the drawn front-insert rings on exactly the published oil film`, async () => {
+test(`${LAW}: the drawn journal rides the drawn front-insert rings on exactly the published oil film`, async (t) => {
   const E = await eng();
   const { cam } = ohvTrain();
   const block = ohvCasting();
@@ -208,12 +194,25 @@ test(`${LAW}: the drawn journal rides the drawn front-insert rings on exactly th
   // The film is only measurable because the pair is turned at the same angular
   // resolution: a facet-matched concentric pair, not a 40-step journal in a
   // 48-step bore. The count is measured off the drawn rings, not typed.
+  //
+  // Slice 8Q-c machined a drilling into each ring's wall, so the ring is measured where it is
+  // turned: the published window minus the band `bandHalf` machines (test/block.test.mjs law
+  // "the five OHV tunnel bushings are drilled through..." gates the machined window itself, and
+  // refuses a ring whose WHOLE vertex set still reads a uniform grid, which is what keeps this
+  // band-scoped measure from hiding an untouched ring). Measured both ways (tmp/8qc-warrant.mjs
+  // -> tmp/v8-8qc-warrant.out): whole ring 0.0127 deg, turned bands 7.5000 deg = 48 facets.
   const journalFacets = turnedFacets(cam.children.find((o) => o.name === 'cam-V-journal-1'), axisPoint(E));
-  const ringFacets = turnedFacets(block.getObjectByName('cam-bushing-1'), axisPoint(E));
+  const ring = block.getObjectByName('cam-bushing-1');
+  const [wa, wb] = B.windows[0];
+  const ringFacets = turnedFacets(ring, axisPoint(E), { x: (wa + wb) / 2, half: bandHalf(wa, wb) });
+  const ringWhole = turnedFacets(ring, axisPoint(E));
   assert.ok(Math.abs(ringFacets.segments - E.TURNED_SEGMENTS) <= 0.5,
     `the drawn ring reads ${ringFacets.segments} turned facets (${ringFacets.gapDeg.toFixed(4)} deg apart), not the ${E.TURNED_SEGMENTS} this tree's bores are machined at`);
   assert.equal(journalFacets.segments, ringFacets.segments,
     `the journal is turned at ${journalFacets.segments} facets against a ring bored at ${ringFacets.segments}: the two facets phase differently and the running clearance measures short of the published ${B.oilFilm} cm film`);
+  assert.ok(ringWhole.gapDeg < ringFacets.gapDeg,
+    `the ring's whole vertex set reads ${ringWhole.gapDeg.toFixed(4)} deg against the ${ringFacets.gapDeg.toFixed(4)} deg its turned bands read: nothing was machined in it, so this band-scoped measure would be measuring a hole that is not there`);
+  t.diagnostic(`ring 1 facets: turned bands ${ringFacets.segments} at ${ringFacets.gapDeg.toFixed(4)} deg over ${ringFacets.verts} verts (window ${wa.toFixed(2)}..${wb.toFixed(2)} less the ${bandHalf(wa, wb).toFixed(2)} cm machined band), whole ring ${ringWhole.gapDeg.toFixed(4)} deg`);
   const rows = [];
   for (const o of cam.children) {
     if (!o.name.startsWith('cam-V-journal-')) continue;

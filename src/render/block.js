@@ -27,6 +27,7 @@ import {
   bankOut,
 } from '../engine/spec.js';
 import { ohvBearings, ohvHousing, ohvLifterGallery, panPlanes, variantEntry } from '../engine/layout.js';
+import { TURNED_SEGMENTS } from '../engine/ohv.js'; // the angular step this variant turns its bores at
 import { oilNetwork } from '../engine/oil.js';
 import { boxInBank, worldBox, latheX, latheBank, machinedArc, machinedCircle } from './parts.js';
 import { drilledRingX, ringX } from './machining.js';
@@ -275,18 +276,22 @@ export function createBlock(materials, variantId = SPEC.build.variant) {
       const [a, b] = G.windows[i];
       const name = `cam-bushing-${i + 1}`;
       const feed = OILNET.feeds.find((f) => f.part === name);
-      // A1-G4 / issue #8 item 5 (slice 8D-2b): this front-insert shell is the one
-      // carrier in this tree whose drilling is NOT machined yet. Its bore is turned
-      // at the 48-facet resolution test/ohv-cam.test.mjs law "the drawn journal
-      // rides the drawn front-insert rings on exactly the published oil film"
-      // measures the running clearance against (src/engine/ohv.js TURNED_SEGMENTS),
-      // and a 0.1000 cm drill in a 3.1400 cm bore opens only
-      // asin(0.1000/3.4000) = 1.6905 deg of azimuth: drilling this ring would put
-      // the opening's own facets 1.7 deg apart against the bore's 7.5000 deg grid.
-      // The way is published and drawn (bore oil-cam-ohv-*, the azimuth is feed.az
-      // below) and the clause is named in SPEC.oil.pending.drawnHoles.open; the
-      // options are on issue #8.
-      const ring = latheX(ringX(G.boreR, G.shellIdR, a, b), 48);
+      // A1-G4 / issue #8 item 5 (slice 8Q-c, the option A recorded on #8): this front-insert
+      // shell is machined with its own drilled oil way, bored radially at the azimuth its
+      // published feed arrives from - the same cut src/render/block.js machines the main bearing
+      // shells with, via drilledRingX. The facet collision this clause used to name is measured
+      // and resolved rather than avoided (tmp/8qc-warrant.mjs -> tmp/v8-8qc-warrant.out): the
+      // 0.1000 cm drill opens 3.79 deg of the 360 (iron falls from 360 to 357 of it), the ring's
+      // whole vertex set stops being a uniform grid (0.0127 deg against the 7.5000 deg it is
+      // turned at), and the turned bands OUTSIDE the machined band - the window less
+      // bandHalf(a, b) - still read 48 facets at exactly 7.5000 deg, hold the 2.7733..3.0333
+      // wall band, and leave the journal's 0.0399 cm film identical to the turned ring's. The
+      // band is 0.80 cm wide against a 0.10 cm drilling, so it hosts the hole, and the flank
+      // test machining.js applies (0.2651 against 0.3651) puts this ring on the same three-cut
+      // layout the main shells use. test/block.test.mjs and test/ohv-cam.test.mjs gate both halves.
+      const ring = feed
+        ? drilledRingX(G.shellIdR, G.boreR, a, b, feed.az, feed.drillR, TURNED_SEGMENTS)
+        : latheX(ringX(G.boreR, G.shellIdR, a, b), TURNED_SEGMENTS);
       ring.translate(0, 0, -H.belowCrankCm); // the ring turns about the CAM axis, not the crank's
       const bush = put(name, ring, materials.bearingShell);
       if (feed) bush.userData.oilAz = [feed.az]; // where its oil way has to be machined

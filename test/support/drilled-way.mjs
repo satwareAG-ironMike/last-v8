@@ -13,7 +13,8 @@
 // shells (test/heads.test.mjs law 16), the block's main bearing shells and the OHV
 // tunnel bushings (test/block.test.mjs), and the crank's own bored main journals and
 // crankpins (test/cranktrain.test.mjs, slice 8Q-b) - and a probe written three times
-// drifts.
+// drifts. `turnedFacets` lives here for the same reason: it is the measure that says whether
+// a drilling may be bored beside a turned grid at all, and it gates the same carriers.
 //
 // `roots` is one mesh or a list of them: a passage that runs through a journal, a web
 // and a pin is proved over the parts it actually crosses, while a hole bored in one
@@ -96,6 +97,34 @@ export const drilledBand = async (roots, axis, rIn, rOut) => {
   }
   return { lo, hi, iron };
 };
+
+/** Angular facets a turned bore or journal presents off its own axis: 360 / the smallest
+ * azimuth gap over the part's own vertices. `band` optionally names the machined window to
+ * skip - { x, half } - because a machined carrier's cut and arc vertices are not turned
+ * facets: measured on the 5 OHV tunnel bushings, a machined ring's whole vertex set reads a
+ * 0.0127 deg gap against the 7.5000 deg grid it is turned at, while the turned bands standing
+ * outside the band still read the grid exactly (tmp/8qc-warrant.mjs -> tmp/v8-8qc-warrant.out).
+ * The skip is `half + margin`, not `half`: a cut's end face stands AT x = x0 +/- half, and a
+ * float32 vertex there lands on either side of a tight compare. */
+export function turnedFacets(o, axis, band = null, margin = 0.05) {
+  o.updateWorldMatrix(true, false);
+  const ay = Array.isArray(axis) ? (axis.length === 3 ? axis[1] : axis[0]) : axis.y;
+  const az = Array.isArray(axis) ? (axis.length === 3 ? axis[2] : axis[1]) : axis.z;
+  const pos = o.geometry.attributes.position;
+  const seen = [];
+  let verts = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+    if (band && Math.abs(v.x - band.x) <= band.half + margin) continue;
+    verts++;
+    const a = (Math.atan2(v.y - ay, v.z - az) / DEG + 360) % 360;
+    if (!seen.some((s) => Math.abs(s - a) < 1e-3)) seen.push(a);
+  }
+  seen.sort((p, q) => p - q);
+  let gap = 360;
+  for (let i = 1; i < seen.length; i++) gap = Math.min(gap, seen[i] - seen[i - 1]);
+  return { segments: Math.round(360 / gap), gapDeg: gap, azimuths: seen.length, verts };
+}
 
 /** The wall a carrier presents at one azimuth about its axis, read as the first crossing
  * of a ray stood on the axis and walked outward: a bored carrier reads its bore wall, a
