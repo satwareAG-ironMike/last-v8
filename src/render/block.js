@@ -500,9 +500,11 @@ export function createBlock(materials, variantId = SPEC.build.variant) {
     const feed = OILNET.feeds.find((f) => f.part === name);
     // A1-G4 / issue #8 item 5 (slice 8D-2b): the shell is machined with its own
     // drilled oil way, bored radially at the azimuth its published feed arrives
-    // from. A main this variant does not feed - the OHV fore and aft mains, named
-    // pending on issue #28 - stays a plain turned ring: drilling a bearing the
-    // published network does not feed would draw a way to nowhere.
+    // from. Slice 8Q-a put the OHV fore and aft mains on this same branch: their
+    // corridor is published as SPEC.oil.ohvMainStationsX (issue #28), so all five
+    // shells of both builds carry a drilling. The plain-ring branch stays as the
+    // derivation it is - a main the published network does not feed gets no way
+    // bored to nowhere.
     const shell = feed
       ? drilledRingX(SHELL_IN, SHELL_OUT, x0 + 0.05, x1 - 0.05, feed.az, SPEC.oil.feedDrillR, 40)
       : latheX(ringX(SHELL_OUT, SHELL_IN, x0 + 0.05, x1 - 0.05), 40);

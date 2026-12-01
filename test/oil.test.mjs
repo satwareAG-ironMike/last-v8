@@ -499,9 +499,22 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
     }
     return inside;
   };
-  // every solid a main feed is allowed to be machined in: the casting and the bearing
-  // carriers pressed into it. Rotating hardware and fasteners are not iron to a bore.
-  const IRON_MATERIALS = ['castIronBlock', 'bearingShell'];
+  // the CASTING: the solids src/render/block.js puts in materials.castIronBlock, which
+  // is what the map's iron entries stand for. A pressed bearing shell is deliberately
+  // NOT in this comparison - it is a union of machined pieces (src/render/block.js
+  // drilledRingX turns two end bands, bores an arc in the middle band and machines
+  // three radial cuts), so its internal seams are coincident faces. Measured at
+  // 1d5dca4: an x ray into main-shell-x24.25 at r 3.101 returns its outer face plus the
+  // seam at x 23.850 and nothing past it on FrontSide, three hits on DoubleSide
+  // (tmp/v8-8q-parity2.out); its x planes are 23.4, 23.85, 24.65 and 25.1, so this
+  // law's section read finds no single outline for it (tmp/v8-8q-shell.out
+  // "planes [23.4,23.85,24.65,25.1] edges null"). That is the method failing, not the
+  // iron. The
+  // shells are gated as drawn solids by test/block.test.mjs law "every drawn main
+  // bearing shell is drilled through at the azimuth its published feed arrives from",
+  // which reads the wall band and the opening directly. Rotating hardware and
+  // fasteners are not iron to a bore either.
+  const IRON_MATERIALS = ['castIronBlock'];
   const solids = [];
   blk.traverse((o) => {
     if (!o.isMesh || !IRON_MATERIALS.includes(o.material.name)) return;
@@ -527,7 +540,7 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
   const compare = (p) => {
     const c = iron.classify(p);
     const got = drawn(p);
-    const mine = c.state === 'iron' || c.state === 'solid'; // material the map names, iron or carrier
+    const mine = c.state === 'iron'; // the casting's iron: carriers and bores are not this claim
     if (mine === (got.length > 0)) return null;
     return { p, c, got };
   };
@@ -558,12 +571,38 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
     && inBox(l.cast, d.p[1], d.p[2]) && !inBox(l.machined, d.p[1], d.p[2])
     && (d.c.name ?? '') === l.name);
   const fillets = [];
+  // The second known gap is the map's own frame for the cranktrain: test/support/oil-iron.mjs
+  // cranktrainParts holds every part that rides the crank axis to its world BOX, so a sample
+  // in the corner of that box reads as rotating metal where the round part it stands for is
+  // not (issue #88). Measured, not typed: the widest radius the named mesh actually reaches
+  // about the crank axis, taken off its own vertices. A box corner over that radius is the
+  // map's approximation, and the drawing has real casting there.
+  const ct = posed(createCranktrain(mats(), 'ohv').group);
+  const rotor = new Map();
+  ct.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    o.updateWorldMatrix(true, false);
+    const p = o.geometry.attributes.position;
+    const W = new THREE.Vector3();
+    let rMax = 0;
+    for (let i = 0; i < p.count; i++) {
+      W.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      rMax = Math.max(rMax, Math.hypot(W.y, W.z));
+    }
+    rotor.set(o.name, rMax);
+  });
+  const boxCorner = (d) => {
+    if (d.c.state !== 'rotating' || !d.got.length) return false;
+    const rMax = rotor.get(d.c.name);
+    return rMax !== undefined && Math.hypot(d.p[1], d.p[2]) > rMax + EPS;
+  };
+  const corners = [];
   // every sample - grid or drilled corridor - has to sit off the machined faces it is
   // read against, or the two methods are compared at the face itself, where either
   // answer is defensible: the map reads a published bore radius, the drawing reads the
   // metal beside it
   const offFaces = (y, z) => {
-    const near = (v, t) => Math.abs(Math.abs(v) - t) < 0.12;
+    const near = (v, t) => Math.abs(Math.abs(v) - Math.abs(t)) < 0.12;
     const r = Math.hypot(y, z), rt = Math.hypot(y, z + H.belowCrankCm);
     return r > 0.3 && ![ID, OD, SHELL_IN, SHELL_OUT, B.mainBossR, B.aftMainBossR].some((t) => near(r, t))
       && !near(rt, H.tunnelBoreR) && !near(y, H.skirtHalfY) && !near(z, H.skirtZ) && !near(z, H.skirtCornerZ);
@@ -576,24 +615,26 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
   const R = SPEC.oil.feedDrillR;
   for (const x of MAIN_CAPS_X) {
     const path = SPEC.oil.ohvMainLeg.map(([y, z]) => [x, y, z]);
-    let agree = 0, fillet = 0, onFace = 0;
+    let agree = 0, fillet = 0, onFace = 0, corner = 0;
     const miss = [];
     for (const p of tubePoints(path, R)) {
       if (!offFaces(p[1], p[2])) { onFace++; continue; }
       const d = compare(p);
       if (!d) { agree++; continue; }
       if (filletBand(d)) { fillet++; fillets.push(d); continue; }
+      if (boxCorner(d)) { corner++; corners.push(d); continue; }
       miss.push(where(d));
     }
-    rows.push(`x ${x}: ${agree} of ${agree + fillet + miss.length} points the drilled corridor occupies agree`
+    rows.push(`x ${x}: ${agree} of ${agree + fillet + corner + miss.length} points the drilled corridor occupies agree`
       + `${fillet ? `, ${fillet} in the boot-leg fillet band issue #87 names` : ''}`
+      + `${corner ? `, ${corner} in a crank box corner issue #88 names` : ''}`
       + `${onFace ? `, ${onFace} on a machined face` : ''}`);
     if (miss.length) bad.push(`x ${x}: ${miss.length} corridor points disagree for no reason this file can name\n    ${miss.slice(0, 6).join('\n    ')}`);
   }
 
   // (2) a grid across the two end-wall windows, off the machined faces
   for (const [name, x] of [['fore', MAIN_CAPS_X[0]], ['aft', MAIN_CAPS_X[4]]]) {
-    let agree = 0;
+    let agree = 0, fillet = 0, corner = 0;
     const miss = [];
     let n = 0;
     for (let y = -OD; y <= OD + EPS; y += 0.5) {
@@ -602,14 +643,20 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
         n++;
         const d = compare([x, y, z]);
         if (!d) { agree++; continue; }
+        if (filletBand(d)) { fillet++; fillets.push(d); continue; }
+        if (boxCorner(d)) { corner++; corners.push(d); continue; }
         miss.push(where(d));
       }
     }
-    rows.push(`${name} end wall x ${x}: ${agree} of ${n} grid samples agree`);
+    rows.push(`${name} end wall x ${x}: ${agree} of ${n} grid samples agree`
+      + `${fillet ? `, ${fillet} in the boot-leg fillet band issue #87 names` : ''}`
+      + `${corner ? `, ${corner} in a crank box corner issue #88 names` : ''}`);
     if (miss.length) bad.push(`the ${name} end wall at x ${x}: ${miss.length} grid samples disagree\n    ${miss.slice(0, 6).join('\n    ')}`);
   }
   console.log(`oil 8Q-a map vs drawing: ${rows.join('; ')}`);
-  console.log(`  the fillet band the map does not carry (issue #87): ${fillets.length} corridor points, e.g. `
+  console.log(`  named gaps this pair-check allows, each carried by an issue: ${fillets.length} points in the boot-leg fillet band the map does not model (issue #87), `
+    + `${corners.length} in the corner of a crank box wider than the round part it stands for (issue #88)`);
+  console.log(`  the bands behind them (issue #87): `
     + `${legs.map((l) => `${l.name} cast y ${l.cast[0].toFixed(3)}..${l.cast[1].toFixed(3)} z ${l.cast[2].toFixed(3)}..${l.cast[3].toFixed(3)} machined y ${l.machined[0].toFixed(3)}..${l.machined[1].toFixed(3)} z ${l.machined[2].toFixed(3)}..${l.machined[3].toFixed(3)}`).join('; ')}`);
   assert.deepEqual(bad, [], `the iron test/support/oil-iron.mjs maps is not the iron src/render/block.js casts:\n  ${bad.join('\n  ')}`);
 });
@@ -1076,7 +1123,7 @@ test('oil 8D-2a: the tree draws one mesh per published bore, plus the pump, the 
       assert.equal(oil.group.getObjectByName(p.id) ?? null, null, `${p.id} is drawn while issue ${p.issue} has not chosen its iron`);
     }
     for (const p of net.pendingMains) {
-      assert.equal(oil.group.getObjectByName(`oil-main-x${p.x}`) ?? null, null, `the feed for ${p.part} is drawn while issue ${p.issue} is open`);
+      assert.equal(oil.group.getObjectByName(`oil-main-x${p.x}`) ?? null, null, `the feed for ${p.part} is drawn while it is still named pending: ${p.why}`);
     }
     assert.equal(oil.group.getObjectByName('oil-gallery-lifter') ?? null, null, 'a lifter gallery is drawn while issue #16 has not chosen the 8C-3 casting');
     assert.equal(net.spec.pending.drawnHoles.issue, '#8', 'the drilled holes in the shells are claimed as closed while issue #8 still names them open');
