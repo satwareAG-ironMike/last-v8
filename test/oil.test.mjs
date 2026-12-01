@@ -726,10 +726,30 @@ test('oil: every rod bearing is fed through the crank from the main journal its 
         && Math.abs(Math.hypot(p[1] - centre.y, p[2] - centre.z) - boreR) < EPS);
       assert.ok(turn, `rod ${cyl.num}: no point of its route stands in the ${w0.toFixed(3)}..${w1.toFixed(3)} window at the ${boreR} cm pin bore - the way out of the main journal and into the pin is not published`);
 
-      // the last leg is the exit drilling: it leaves the pin bore along the line of
-      // centres, so its own direction and the point it lands on read the same azimuth
-      // about the pin axis. A leg that walks in at any other azimuth opens a hole the
-      // feed does not run along.
+      // the published way is four machined features and each one is either along an
+      // axis or radial about it: a leg that is neither is a bend no single boring
+      // makes. The gallery way and the pin bore run along their own axes - both axes
+      // are parallel to X - so those legs move in nothing else; the branch drilling
+      // and the exit drilling are radial, so they stand at one x.
+      const legs = feed.path.slice(1).map((p, i) => p.map((v, k) => v - feed.path[i][k]));
+      const FEATURES = [
+        'gallery way along the crank axis',
+        'branch drilling radial about the crank axis',
+        'pin bore along the pin axis',
+        'exit drilling radial about the pin axis',
+      ];
+      assert.equal(legs.length, FEATURES.length,
+        `rod ${cyl.num}: its route is ${legs.length} legs, not the ${FEATURES.length} features (${FEATURES.join(', ')})`);
+      legs.forEach((l, i) => {
+        const ok = i % 2 === 0
+          ? Math.abs(l[1]) < EPS && Math.abs(l[2]) < EPS
+          : Math.abs(l[0]) < EPS;
+        assert.ok(ok, `rod ${cyl.num}: its ${FEATURES[i]} is not one: its leg moves x ${l[0].toFixed(4)}, y ${l[1].toFixed(4)}, z ${l[2].toFixed(4)} cm`);
+      });
+
+      // and the exit drilling leaves the pin bore along the line of centres, so its own
+      // direction and the point it lands on read the same azimuth about the pin axis.
+      // A leg that walks in at any other azimuth opens a hole the feed does not run in.
       const prev = feed.path.at(-2);
       const legAz = Math.atan2(last[2] - prev[2], last[1] - prev[1]) * 180 / Math.PI;
       const endAz = Math.atan2(last[2] - centre.z, last[1] - centre.y) * 180 / Math.PI;
