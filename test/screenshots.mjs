@@ -620,12 +620,22 @@ const PIXEL_FLOORS = {
   cutawayPair: { pctMin: 1, maxDeltaMin: 40 },
   // the trip back to crank 0 has to travel the same distance to the crank 180 picture it left
   roundTrip: { pctSlack: 0.5, slack: 40 },
-  // the control: one pinned pose read twice. This ceiling is a render-reproducibility ceiling,
-  // measured from this gate's own runs (0 samples in tmp/v8-8f-shots-fix3.out, 120 samples /
-  // delta 23 in tmp/v8-8f2-shots2.out); issue #58 measured a load-8 run at 596 samples /
-  // 0.5865% / delta 191 (tmp/v8-8i-shots.out), which sits ON TOP of it - see the row A1-G5 note
-  // and the paired control below.
-  samePose: { pctMax: 0.5, maxDeltaMax: 60 },
+  // the control: one pinned pose re-posed and read twice. This is a measured render-noise
+  // budget, not an engine tolerance - the distance belongs to this machine's render pass, which
+  // issue #58 defect 2 measured: 0 samples (tmp/v8-8f-shots-fix3.out), 120 samples / delta 23
+  // (tmp/v8-8f2-shots2.out), 194 samples / 0.1909% / delta 48 (tmp/v8-8od-blocks-h4.out), 596
+  // samples / 0.5865% / delta 191 (tmp/v8-8i-shots.out at load average 8) and 244 samples /
+  // delta 220 across four renders of one pinned theta with identical state, draw calls and
+  // shader programs (tmp/v8-8p-invoke.out, tmp/v8-8p-rest.out, tmp/v8-8p-noise.out,
+  // tmp/v8-8p-shadow.out). The old 0.5% / delta 60 came from the two quiet runs and sits INSIDE
+  // that spread, so it refused correct builds at random. 0.75% / delta 260 is the worst measured
+  // distance plus headroom, and pose determinism itself stays gated exactly by the tree hash
+  // above this line (tmp/v8-8i-shots.out refused pixels while its tree matched 2529566940).
+  // What separates signal from noise here is the percentage, not the luminance delta: worst
+  // measured noise 0.5865% against the cutaway pair's steady 1.5931%, while noise delta 220
+  // already exceeds that pair's delta floor of 40 - read the 40 as a floor to clear, never as a
+  // noise separation.
+  samePose: { pctMax: 0.75, maxDeltaMax: 260 },
   // a pair of frame rates at one pose may not travel further than this run's own control did,
   // by more than the published margin. An absolute ceiling of the same size as the control's
   // own noise is a coin toss, not a law (issue #58 defect 2).
