@@ -39,9 +39,11 @@ function webShape() {
   // The pin's oil bore runs THROUGH this slab along the pin axis (SPEC.crank.pinWidth spans
   // both webs), so the slab is bored at it: a notch cut at SPEC.oil.crankThrow.pinBoreR about
   // the pin axis at (u, v) = (0, SPEC.crank.radius). That is exactly what the drill removes.
-  // Without it the bore cannot run: measured on the unbored web, its iron stood at every one of
-  // 360 deg around the pin axis out to 0.75 cm, and an axial walk across the slab crossed it
-  // twice (tmp/8qb3-web-passage.mjs -> tmp/v8-8qb3-web-passage.out). The notch carries the same
+  // Without it the bore cannot run: measured on the unbored web, its near and far faces crossed
+  // the pin's own axis line at 1.400 and 2.500 cm from x s - the whole 1.10 cm slab, on all four
+  // throws - where the bored web reads open (tmp/8qb3-web-before-after.mjs ->
+  // tmp/v8-8qb3-web-before-after.out, the pre-slice crank read out of git beside the drawn one).
+  // The notch carries the same
   // bevel compensation the counterweight arc above carries: the outline grows ~0.17 outward
   // under the extrude bevel, so it is cut 0.17 wider than the 1.20 cm passage it must land at.
   const top = 4.6;
