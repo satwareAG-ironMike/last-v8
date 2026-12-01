@@ -194,20 +194,23 @@ test('a shot taken at a live rpm prints only what its laws compare, because its 
   }
 });
 
-// Slice 8F-5c. The trio left the record and the flatness verdict took its place, so the verdict
-// has to be backed by the measurement: every shot line the gate prints must sit in a block that
-// actually reads `contrast` against zero. A record that prints `not flat` without measuring it is
-// the dead-gate class this ledger already names, wearing the shape of a verdict.
+// Slice 8F-5c wrote this law when the flatness read lived in the gate: every shot line had to
+// sit within 12 lines of a `pixels.contrast <= 0`. Slice 8P-2 moves that read into the shared
+// `shotVerdict`, because three shot blocks holding three copies of the same three floors is
+// what let a record print a clearance and refuse it (tmp/v8-8od-shots-r1.out:48 against :60).
+// The claim is unchanged - a printed verdict must be backed by a measurement - only where the
+// measurement lives is not.
 test('every shot line the gate prints is backed by the flatness measurement it states', () => {
   const src = readFileSync('test/screenshots.mjs', 'utf8');
   const lines = src.split('\n');
-  const calls = lines.map((l, i) => ({ l, i })).filter(({ l }) => /console\.log\(shotLine\(/.test(l));
-  assert.ok(calls.length >= 3, `the gate prints ${calls.length} recorded shot lines; the three shot-law blocks (default, ohv, spark) should each print one`);
-  for (const { i } of calls) {
-    const block = lines.slice(Math.max(0, i - 12), i).join('\n');
-    assert.ok(/pixels\.contrast <= 0/.test(block),
-      `the shot line at line ${i + 1} prints the verdict "not flat" while the 12 lines above it never read contrast against zero:\n  ${lines[i]}`);
-  }
+  const calls = lines.map((l, i) => ({ l, i })).filter(({ l }) => /\bshotLine\(/.test(l) && !l.trim().startsWith('import'));
+  assert.equal(calls.length, 1, `the gate prints ${calls.length} recorded shot lines; one shared shot helper has to print them all, so the floors cannot be written per block`);
+  const at = calls[0].i;
+  const block = lines.slice(Math.max(0, at - 14), at).join('\n');
+  assert.ok(/shotVerdict\(/.test(block),
+    `the shot line at line ${at + 1} prints a verdict the 14 lines above it never evaluated:\n  ${lines[at]}`);
+  const rec = readFileSync('test/support/record.mjs', 'utf8');
+  assert.ok(/contrast/.test(rec) && /not flat/.test(rec), 'shotVerdict no longer derives the flatness verdict from the measured contrast');
 });
 
 test('the screenshot gate carries a capture pass for the published fluid networks and the cam drive', () => {
@@ -525,7 +528,11 @@ test('the screenshot gate pictures the spark in CUTAWAY at the two slowmo factor
   // claim row P1-G6 makes is about the flash, and the flash is measured bit-exact: disc 187.92
   // against ring 41.42 at 1/10 and the same numbers at 1/50 (tmp/v8-8f4-shots1.out).
   assert.ok(src.includes('shots.sparkSlow.pixels.diff'), 'the gate does not compare the 1/10 picture with the 1/50 picture sample to sample, so a flash that depends on the wall clock instead of the crank angle would pass');
-  assert.ok(/compareLine\('spark pair 1\/10 vs 1\/50/.test(src), 'the spark pair is compared without a published floor to state, so the record would print counts a reviewer cannot re-derive (issue #43)');
+  // Slice 8P-2 moved the floor statement out of a per-comparison `compareLine(...)` call into
+  // the gate's one shared pixel helper (issue #58 defect 1: two writes of one floor let one
+  // record print a clearance and refuse it). The claim is unchanged - the pair has to be
+  // printed against a published floor - only where that floor lives is not.
+  assert.ok(/pixelGate\('spark pair 1\/10 vs 1\/50[^)]*PIXEL_FLOORS\.sparkPair/.test(src), 'the spark pair is compared without a published floor to state, so the record would print counts a reviewer cannot re-derive (issue #43)');
   // Amended after the live control (tmp/8f4-live-control.sh -> tmp/v8-8f4-nc-live.out): with
   // the depth test put back on the published spark family the flash dims from 187.92 to 172.6
   // and the gate still printed READS, refusing only on the RING (41.42 against 41.37 in one
@@ -618,5 +625,262 @@ test('a view framing taken from live part boxes is computed at a pinned pose, no
     const between = src.slice(at, m.index);
     assert.equal(/window\.__v8\.setRpm\(|window\.__v8\.start\(\)/.test(between), false,
       `explode() at offset ${m.index} frames the camera on explodedBounds() - live world boxes of the pistons, rods and valves - after the gate ran the animation again, so the framing is set by the angle a live run left the crank at:\n  ${between.slice(0, 400)}`);
+  }
+});
+
+// ---- slice 8P (issue #58): a verdict has to be reached, not declared ----------------------
+// Two recorded runs of test/screenshots.mjs at 287490a on one head refused their pixel gate
+// while their own record line said the opposite:
+//   tmp/v8-8od-shots-r1.out:48  pixels spark pair 1/10 vs 1/50 at one pinned pose: 101626
+//     sampled, clears the published floors (at most 0.5% of the samples differing, worst
+//     luminance delta at most 60)
+//   tmp/v8-8od-shots-r1.out:60  SHOTS INCOMPLETE - the worst luminance delta between the 1/10
+//     and the 1/50 frame of one pinned pose is 146
+//   tmp/v8-8od-shots-r3.out:48 and :60 - the same pair, refused at 89.
+// compareLine builds its text from the `floors` argument alone: it never reads `cmp`. So the
+// line a GATES.md row hashes states a clearance the exit status contradicts - the dead-gate
+// class this ledger already names, wearing the shape of a verdict. shotLine does the same with
+// `not flat`: it pushes that claim unconditionally, and the flatness measurement lives in the
+// caller (the slice 8F-5c law pinned the caller and left the formatter free to assert it).
+test('a pixel comparison prints the verdict its floors reach against the measurement, not the floors it was handed', () => {
+  const CEILING = { pctMax: 0.5, maxDeltaMax: 60 };
+  // the spark pair as one of those two refusing runs measured it: 146 at one pixel
+  const LOUD = { differing: 4, of: 101626, pct: 0.0039, maxDelta: 146, meanDelta: 116.5 };
+  const loud = compareLine('spark pair 1/10 vs 1/50 at one pinned pose', LOUD, CEILING);
+  assert.ok(!/clears the published floors/.test(loud),
+    `a comparison whose worst delta is 146 against a ceiling of 60 still prints a clearance:\n  ${loud}`);
+  assert.ok(/worst luminance delta at most 60/.test(loud),
+    `the refusing line does not name the floor the measurement missed:\n  ${loud}`);
+
+  // a percentage over its ceiling is refused the same way, and both misses are named
+  const WIDE = { differing: 596, of: 101626, pct: 0.5865, maxDelta: 191, meanDelta: 4.1 };
+  const wide = compareLine('same pose twice', WIDE, CEILING);
+  assert.ok(!/clears/.test(wide), `0.5865% against a 0.5% ceiling printed a clearance:\n  ${wide}`);
+  for (const floor of ['at most 0.5% of the samples differing', 'worst luminance delta at most 60'])
+    assert.ok(wide.includes(floor), `the refusing line dropped the floor "${floor}":\n  ${wide}`);
+
+  // the clearance is still printed, in the same words, when the measurement reaches it: the
+  // two recorded runs of one pose measured 0 of 101626 differing and worst delta 0
+  const QUIET = { differing: 0, of: 101626, pct: 0, maxDelta: 0, meanDelta: 0 };
+  const quiet = compareLine('same pose twice', QUIET, CEILING);
+  assert.ok(/clears the published floors/.test(quiet), `a measurement that clears both ceilings no longer prints the clearance:\n  ${quiet}`);
+  assert.ok(/at most 0\.5% of the samples differing, worst luminance delta at most 60/.test(quiet),
+    `the cleared floors are no longer named:\n  ${quiet}`);
+
+  // a floor the measurement cannot be evaluated against is a hole, not a pass: the counts a
+  // VOLATILE-free line carries have to come from a comparison that was actually taken
+  assert.throws(() => compareLine('same pose twice', { differing: 0, of: 101626, meanDelta: 0 }, CEILING),
+    /pct/, 'compareLine printed a verdict for a measurement carrying no percentage');
+  assert.throws(() => compareLine('cutaway pair crank 0 vs crank 180', { of: 101626 }, { pctMin: 1 }),
+    /pct|sampled/, 'compareLine printed a verdict for a measurement that never compared two pictures');
+
+  // the slack floors compare one measurement against its pair, so the pair is part of the call
+  const PAIR = { differing: 1619, of: 101626, pct: 1.5931, maxDelta: 201, meanDelta: 16.44 };
+  const BACK = { differing: 3326, of: 101626, pct: 3.2728, maxDelta: 216, meanDelta: 16.2 };
+  assert.throws(() => compareLine('round trip crank 0 -> 180 -> 0', BACK, { pctSlack: 0.5, slack: 40 }),
+    /pair/, 'a slack floor was stated as reached or missed with no paired measurement to compare against');
+  const trip = compareLine('round trip crank 0 -> 180 -> 0', BACK, { pctSlack: 0.5, slack: 40 }, PAIR);
+  // measured on this gate: 3.2728% back against 1.5931% out is 1.6797 points, over the 0.5 this
+  // gate publishes (tmp/v8-8od-pixelnoise.out against tmp/v8-8od-pair-base1.out)
+  assert.ok(!/clears/.test(trip), `the round trip came back 1.6797 points from its paired measurement and still cleared a 0.5-point slack:\n  ${trip}`);
+  assert.ok(trip.includes('within 0.5 points of the paired measurement'),
+    `the refusing round trip does not name the slack it missed:\n  ${trip}`);
+  const home = compareLine('round trip crank 0 -> 180 -> 0', PAIR, { pctSlack: 0.5, slack: 40 }, PAIR);
+  assert.ok(/clears the published floors/.test(home), `a round trip that lands on its paired measurement no longer clears:\n  ${home}`);
+});
+
+test('the flatness a shot line claims is the flatness the shot measured', () => {
+  const floors = { samplesMin: 100000, litMin: 0.2 };
+  const lit = { bytes: 1, pixels: { ...SHOT_A.pixels, contrast: 237.7, litFraction: 0.34523 } };
+  const flat = { bytes: 1, pixels: { ...SHOT_B.pixels, contrast: 0, litFraction: 0.34521 } };
+  const under = { bytes: 1, pixels: { ...SHOT_B.pixels, contrast: 237.7, litFraction: 0.02 } };
+  assert.ok(/not flat/.test(shotLine('home', lit, floors)), 'a picture with contrast no longer prints the flatness verdict');
+  const flatLine = shotLine('home', flat, floors);
+  assert.ok(!/not flat/.test(flatLine), `a shot whose measured contrast is 0 printed "not flat":\n  ${flatLine}`);
+  const underLine = shotLine('home', under, floors);
+  assert.ok(!/clears the published floors/.test(underLine), `a shot at 2% lit cleared a 20% floor:\n  ${underLine}`);
+  assert.ok(underLine.includes('at least 20% lit'), `the refusing shot line dropped the coverage floor it missed:\n  ${underLine}`);
+  // the measured trio stays out of the record: a refusal names floors, never numbers
+  for (const raw of ['237.7', '0.02', '34.5', '307534'])
+    assert.ok(!flatLine.includes(raw) && !underLine.includes(raw), `the refusing shot line printed the measured ${raw}:\n  ${flatLine}\n  ${underLine}`);
+});
+
+// ---- slice 8P-2 (issue #58): a floor is written once ------------------------------------
+// The formatter now refuses what it measures. The gate still writes its thresholds twice:
+// `compareLine('same pose twice', px, { pctMax: 0.5, maxDeltaMax: 60 })` sits beside
+// `if (px.maxDelta > 60) bad.push(...)`, and the three shot blocks repeat 1000 and 0.05 six
+// times over. Two writes of one floor is exactly the shape of the disagreement in
+// tmp/v8-8od-shots-r1.out, where line 48 cleared a ceiling of 60 and line 60 refused at 146.
+// The paired-margin floors are the second half: the spark pair used to hold an absolute
+// ceiling of the same size as this machine's same-pose render noise (tmp/v8-8i-shots.out
+// measured 596 of 101626 samples / delta 191 between two renders of one pinned pose, and
+// tmp/v8-8od-pixelnoise.out measured 0 in six of seven runs), so the pair is held to the
+// distance the same pose travelled in the SAME run plus the published margin - a ceiling a
+// noisy run widens with its own control instead of a number that swallows the discriminating
+// cutaway pair (1619 samples / 1.5931% / delta 201, unchanged).
+test('a floor can be a distance above a paired measurement, not only a distance to it', () => {
+  const CONTROL = { differing: 0, of: 101626, pct: 0, maxDelta: 0, meanDelta: 0 };
+  const QUIET = { differing: 4, of: 101626, pct: 0.004, maxDelta: 20, meanDelta: 5 };
+  const LOUD = { differing: 900, of: 101626, pct: 0.8871, maxDelta: 146, meanDelta: 9 };
+  const MARGIN = { pctMargin: 0.5, maxDeltaMargin: 40 };
+  // a quiet pair against a quiet control clears, and the margin floor is named
+  const ok = compareLine('spark pair 1/10 vs 1/50 at one pinned pose', QUIET, MARGIN, CONTROL);
+  assert.ok(/clears the published floors/.test(ok), `a pair 20 luminance from a control at 0 missed a margin of 40:\n  ${ok}`);
+  for (const clause of ['at most 0.5 points past the paired measurement', 'at most 40 past the paired measurement'])
+    assert.ok(ok.includes(clause), `the cleared margin floor "${clause}" is not stated:\n  ${ok}`);
+  // a loud pair against the SAME quiet control is refused - the pair travelled further than
+  // the same pose did, which is the whole claim the comparison makes
+  const loud = compareLine('spark pair 1/10 vs 1/50 at one pinned pose', LOUD, MARGIN, CONTROL);
+  assert.ok(!/clears/.test(loud), `a pair at delta 146 past a control at delta 0 cleared a margin of 40:\n  ${loud}`);
+  assert.ok(loud.includes('worst luminance delta at most 40 past the paired measurement'),
+    `the refusing pair does not name the margin it missed:\n  ${loud}`);
+  // and a pair that stays below a noisy control is NOT refused for the control's noise -
+  // measured on this machine: control 596 samples / delta 191 (tmp/v8-8i-shots.out) against
+  // a spark pair at delta 146 (tmp/v8-8od-shots-r1.out), which the old absolute ceiling of 60
+  // refused while this machine's own pose read travelled further than that
+  const noisyControl = { differing: 596, of: 101626, pct: 0.5865, maxDelta: 191, meanDelta: 4.1 };
+  const againstNoise = compareLine('spark pair 1/10 vs 1/50 at one pinned pose', LOUD, MARGIN, noisyControl);
+  assert.ok(/clears the published floors/.test(againstNoise),
+    `a pair at 0.8871% / delta 146 was refused although this run's own pose read travelled 0.5865% / delta 191:\n  ${againstNoise}`);
+  // a margin floor with no paired measurement is a hole, not a pass
+  assert.throws(() => compareLine('spark pair 1/10 vs 1/50 at one pinned pose', QUIET, MARGIN),
+    /paired/, 'a margin floor printed a verdict with no paired measurement to take its distance from');
+});
+
+test('the gate holds one copy of each pixel floor and refuses on the verdict it prints', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const lines = src.split('\n');
+  for (const name of ['compareVerdict', 'shotVerdict'])
+    assert.ok(new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\./support/record\\.mjs'`).test(src),
+      `the gate never imports ${name}, so nothing there evaluates the floors its verdict line states`);
+
+  const blocks = src.match(/^const (PIXEL_FLOORS|SHOT_FLOORS) = \{[\s\S]*?^\};/gm) || [];
+  assert.equal(blocks.length, 2, `the gate holds ${blocks.length} published pixel-floor object(s); the four pixel comparisons and the three shot blocks need their floors written once`);
+
+  // one shared call per formatter: a measurement prints its verdict and refuses on the same
+  // evaluation, from the same floors object
+  const uses = (fn) => lines.filter((l) => new RegExp(`\\b${fn}\\(`).test(l));
+  for (const fn of ['compareVerdict', 'compareLine', 'compareDetail', 'shotVerdict', 'shotLine', 'detailLine'])
+    assert.equal(uses(fn).length, 1, `the gate calls ${fn} ${uses(fn).length} times; every pixel measurement has to print and refuse through one shared call, not one call per site`);
+
+  // every refusal is driven by the floors that verdict missed
+  assert.ok((src.match(/\.missed\b/g) || []).length >= 2, 'the gate pushes its pixel refusals from numbers it wrote beside the verdict instead of from the floors the verdict missed');
+
+  // no numeric pixel threshold anywhere else in the gate
+  const leftovers = [];
+  for (const [i, l] of lines.entries()) {
+    const t = l.trim();
+    if (!t.startsWith('if (') || !/\.(pct|maxDelta|contrast|litFraction|samples)\b/.test(t) || !/\d/.test(t)) continue;
+    leftovers.push(`line ${i + 1}: ${t}`);
+  }
+  assert.equal(leftovers.length, 0, `the gate compares measured pixels against a number written outside its floors objects, which is how one record came to print a clearance and refuse it:\n  ${leftovers.join('\n  ')}`);
+
+  // the four comparisons the rows cite are still there, each held to its published floors
+  for (const [label, key] of [
+    ['cutaway pair crank 0 vs crank 180', 'cutawayPair'],
+    ['round trip crank 0 -> 180 -> 0', 'roundTrip'],
+    ['same pose twice', 'samePose'],
+    ['spark pair 1/10 vs 1/50 at one pinned pose', 'sparkPair'],
+  ]) {
+    assert.ok(src.includes(`'${label}'`), `the gate no longer prints the comparison row P1-G6 cites: ${label}`);
+    assert.ok(new RegExp(`PIXEL_FLOORS\\.${key}`).test(src), `no measurement is held to PIXEL_FLOORS.${key}`);
+  }
+  // the spark pair is held against this run's own same-pose control, not against an absolute
+  // ceiling this machine's own render noise sits on top of (issue #58 defect 2)
+  assert.ok(/PIXEL_FLOORS\.sparkPair[\s\S]{0,400}poseNoise|poseNoise[\s\S]{0,400}PIXEL_FLOORS\.sparkPair/.test(src),
+    'the spark pair is still held to an absolute ceiling while this machine measures a same-pose render distance of its own');
+});
+
+// ---- slice 8P-3 (issue #58 defect 2): a control has to be taken the way its pair is -------
+// The spark pair is now held to "no further from its control than the published margin". That
+// only means something if the control paid the same costs the pair paid. Measured on the
+// existing records, the two distances move in BOTH directions against an absolute ceiling:
+// tmp/v8-8i-shots.out refused the same-pose read at 596 of 101626 samples (0.5865%) / worst
+// delta 191 while the spark pair of the same run stayed inside the ceiling of 60, and
+// tmp/v8-8od-shots-r1.out refused the spark pair at a worst delta of 146 (tmp/v8-8od-shots-r3.out
+// at 89) while its same-pose read cleared 60. The pair's path is `setSlowmo` + `pin` + a render
+// and a read; the control slice 8P-2 took was a bare second read with nothing re-posed, so it
+// measured the rasteriser repeating one framebuffer while the pair measured a scene that had
+// just been re-sectioned, re-posed and repainted. A control that skips the churn the pair pays
+// is not a control, and a margin measured against it refuses at random.
+test('the control a pixel pair is held against is reached through the pose path the pair took', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const at = src.indexOf("pixelGate('spark pair 1/10 vs 1/50");
+  assert.ok(at > 0, 'the gate no longer prints the spark pair comparison row P1-G6 cites');
+  const block = src.slice(Math.max(0, at - 1600), at);
+  const start = src.indexOf('const poseControl = async');
+  assert.ok(start > 0, 'there is no pose control helper: the pair is held against a distance taken by a different path than the pair travelled');
+  assert.ok(/poseControl\(/.test(block), 'the spark pair is not held to a pose control measured in this same pass, so the margin floors have nothing paired to take their distance from');
+  const helper = src.slice(start, start + 900);
+  assert.ok(/await pin\(/.test(helper), 'the pose control does not go through the gate\'s own pin helper, so it does not reproduce the re-pin and settle the pair pays');
+  assert.ok(/evalJs\(`\(\$\{PIXELS\}\)`\)/.test(helper), 'the pose control does not read the same sampled grid the pair is measured on');
+  // the control names the pose it stands at, so a control at a different angle cannot be
+  // paired with this pair by accident
+  assert.ok(/theta/.test(helper), 'the pose control does not state the crank angle it measured at, so nothing ties it to the pair it controls');
+});
+
+// ---- slice 8P-4 (issue #58 defect 2): a noise ceiling has to be a measured noise ceiling ----
+// The same-pose comparison is this gate's reproducibility line, and its ceiling of 0.5% / delta
+// 60 was calibrated from two quiet runs (0 samples in tmp/v8-8f-shots-fix3.out, 120 samples /
+// delta 23 in tmp/v8-8f2-shots2.out). Measured since, on the same build, on this machine:
+//   194 of 101626 samples / 0.1909% / delta 48  (tmp/v8-8od-blocks-h4.out)
+//   596 of 101626 samples / 0.5865% / delta 191 (tmp/v8-8i-shots.out, load average 8)
+//   244 of 100962 samples / 0.2417% / delta 220 (tmp/v8-8p-invoke.out, four renders of ONE
+//     pinned theta inside one evaluate call, identical theta/frames/draw-calls/programs)
+// and the view state behind those differences rests bit-identical (tmp/v8-8p-rest.out: fraction,
+// goal, lift, cutawayPlane.constant, block z/az/el/dist/focus/eye equal to 17 decimals), the
+// scene fingerprint, light hash, 2929 draw calls and 23 shader programs are identical
+// (tmp/v8-8p-noise.out), and the flicker survives both frozen and forced shadow updates
+// (tmp/v8-8p-shadow.out) while src/render/materials.js:230,265 build its 921 canvas maps with no
+// Math.random anywhere in src/. So the distance is this machine's render pass, not the engine,
+// and a ceiling that sits inside it refuses at random - which is defect 2.
+//
+// The ceiling is therefore stated for what it is: a measured noise budget, above every distance
+// this machine has printed for one pinned pose, with headroom, and still strictly under the
+// discriminating floor of the cutaway pair in the dimension that does separate signal from noise.
+// The percentage dimension separates: worst measured noise 0.5865%, steady cutaway signal
+// 1.5931%. The luminance-delta dimension does NOT: measured noise reaches 220 while the cutaway
+// pair only has to clear 40, so nobody may read that 40 as a noise separation.
+test('the same-pose pixel floor covers every same-pose distance this machine measured and stays under the discriminating floor', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const floorsOf = (key) => {
+    const m = src.match(new RegExp('\\n  ' + key + ': \\{([^}]*)\\}'));
+    assert.ok(m, `test/screenshots.mjs no longer publishes a ${key} entry in PIXEL_FLOORS`);
+    const out = {};
+    for (const p of m[1].matchAll(/(\w+): ([0-9.]+)/g)) out[p[1]] = Number(p[2]);
+    return out;
+  };
+  const same = floorsOf('samePose');
+  const cut = floorsOf('cutawayPair');
+  const measured = [
+    { pct: 0.5865, maxDelta: 191, from: 'tmp/v8-8i-shots.out (load average 8, gate run)' },
+    { pct: 0.1909, maxDelta: 48, from: 'tmp/v8-8od-blocks-h4.out (gate run)' },
+    { pct: 0.2417, maxDelta: 220, from: 'tmp/v8-8p-invoke.out (four renders of one pinned theta, 100962 samples)' },
+  ];
+  for (const m of measured) {
+    assert.ok(same.pctMax > m.pct,
+      `the published same-pose ceiling ${same.pctMax}% does not cover the ${m.pct}% this machine measured in ${m.from}: the gate refuses a quiet build at random (issue #58 defect 2)`);
+    assert.ok(same.maxDeltaMax > m.maxDelta,
+      `the published same-pose delta ceiling ${same.maxDeltaMax} does not cover the delta ${m.maxDelta} this machine measured in ${m.from}: the same refusal, in the other dimension`);
+  }
+  assert.ok(same.pctMax < cut.pctMin,
+    `the noise budget ${same.pctMax}% reaches the discriminating floor ${cut.pctMin}% of the cutaway pair: a picture that only flickered would pass the pair that is supposed to prove the pistons travelled`);
+  const at = src.indexOf('\n  samePose: {');
+  const entry = src.slice(Math.max(0, at - 800), at);
+  assert.ok(/tmp\/[\w.-]+\.out/.test(entry),
+    'the same-pose ceiling cites no recorded run, so a reviewer cannot re-derive where the noise budget came from');
+  assert.ok(/tmp\/v8-8i-shots\.out/.test(entry),
+    'the same-pose ceiling does not name tmp/v8-8i-shots.out, the recorded run that measured the worst same-pose distance the budget has to cover');
+});
+
+test('a refusal on the same-pose line reads as this machine not reproducing a picture, not as the engine moving', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const m = src.match(/^const PIXEL_WHY = \{([\s\S]*?)^\};/m);
+  assert.ok(m, 'the gate no longer publishes a PIXEL_WHY block, so a pixel refusal states what the code compared instead of what the build failed');
+  for (const key of ['pctMax', 'maxDeltaMax']) {
+    const line = (m[1].match(new RegExp('  ' + key + ': \'([^\']*)\'')) || [])[1];
+    assert.ok(line, `PIXEL_WHY has no ${key} entry`);
+    assert.ok(/render noise/.test(line), `the ${key} refusal does not name render noise: "${line}"`);
+    assert.ok(!/piston|valve|cam|crank/i.test(line), `the ${key} refusal blames a moving part for what this gate measures as the render pass: "${line}"`);
   }
 });

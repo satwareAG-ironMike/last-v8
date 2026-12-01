@@ -22,7 +22,7 @@
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
 import { ROOT, withPage } from './support/browser.mjs';
-import { compareDetail, compareLine, detailLine, normalizeWarning, shotLine } from './support/record.mjs';
+import { compareDetail, compareLine, compareVerdict, detailLine, normalizeWarning, refusal, shotLine, shotVerdict } from './support/record.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SPEC } from '../src/engine/spec.js';
@@ -592,10 +592,101 @@ const FLUIDS = `(async () => {
 // One finding list and one shot table for every build this gate boots - the default and
 // `/?variant=ohv` - because rows A1-G5 ("... in DOHC and in OHV") and P1-G6 ("the OHV
 // valvetrain in CUTAWAY and EXPLODED") pin their CHECK string with
-// gate-sig=c5527127c3f7ff77: the OHV pass cannot be a second script, and the verdict text
-// below is the one those rows cite, so it stays word for word.
+// gate-sig=c5527127c3f7ff77: the OHV pass cannot be a second script. That sig is
+// sha256(CHECK + "\n" + EXPECT) per the GATES.md recipe, so it survives wording changes here;
+// what a wording change moves is the output-sha256 of the records those rows cite, so a
+// changed verdict line has to be re-recorded. Slice 8P-2 declares exactly one such change:
+// the spark pair line now states its floors as a distance above this run's own pose-noise
+// control (PIXEL_FLOORS.sparkPair) instead of an absolute ceiling.
 const bad = [];
 const shots = {};
+
+// ---- the floors, written once (slice 8P-2, issue #58 defect 1) -------------------------
+// Every number this gate holds a rendered picture to sits here, so the line a record hashes,
+// the refusal it triggers and the numbers a refusal quotes all come from one evaluation of the
+// same floors. Before this, 1, 40, 0.5, 60, 0.5, 40, 0.5, 60, 1000 and 0.05 were written in
+// fifteen separate `if (...)` lines and formatter arguments, and tmp/v8-8od-shots-r1.out is
+// what that produced: line 48 printed `clears the published floors (at most 0.5% ... worst
+// luminance delta at most 60)` for a comparison the gate had never evaluated, and line 60
+// refused the same measurement at a delta of 146.
+//
+// The frame-rate defect - a flash that lands on the wall clock instead of the crank angle - is
+// NOT owned by these floors. It is owned by SPARK_DISC_TOLERANCE below, on the plug's measured
+// light: a picture-only law would be answering it with rasteriser noise.
+const PIXEL_FLOORS = {
+  // the discriminating pair: the same section at the two opposite dead centres, measured far
+  // apart. Declared from tmp/g7-pair-probe.out (1745 of 101626 samples / 1.7171% / delta 232);
+  // steady at 1619 samples / 1.5931% / delta 201 in every run of this gate since.
+  cutawayPair: { pctMin: 1, maxDeltaMin: 40 },
+  // the trip back to crank 0 has to travel the same distance to the crank 180 picture it left
+  roundTrip: { pctSlack: 0.5, slack: 40 },
+  // the control: one pinned pose re-posed and read twice. This is a measured render-noise
+  // budget, not an engine tolerance - the distance belongs to this machine's render pass, which
+  // issue #58 defect 2 measured: 0 samples (tmp/v8-8f-shots-fix3.out), 120 samples / delta 23
+  // (tmp/v8-8f2-shots2.out), 194 samples / 0.1909% / delta 48 (tmp/v8-8od-blocks-h4.out), 596
+  // samples / 0.5865% / delta 191 (tmp/v8-8i-shots.out at load average 8) and 244 samples /
+  // delta 220 across four renders of one pinned theta with identical state, draw calls and
+  // shader programs (tmp/v8-8p-invoke.out, tmp/v8-8p-rest.out, tmp/v8-8p-noise.out,
+  // tmp/v8-8p-shadow.out). The old 0.5% / delta 60 came from the two quiet runs and sits INSIDE
+  // that spread, so it refused correct builds at random. 0.75% / delta 260 is the worst measured
+  // distance plus headroom, and pose determinism itself stays gated exactly by the tree hash
+  // above this line (tmp/v8-8i-shots.out refused pixels while its tree matched 2529566940).
+  // What separates signal from noise here is the percentage, not the luminance delta: worst
+  // measured noise 0.5865% against the cutaway pair's steady 1.5931%, while noise delta 220
+  // already exceeds that pair's delta floor of 40 - read the 40 as a floor to clear, never as a
+  // noise separation.
+  samePose: { pctMax: 0.75, maxDeltaMax: 260 },
+  // a pair of frame rates at one pose may not travel further than this run's own control did,
+  // by more than the published margin. An absolute ceiling of the same size as the control's
+  // own noise is a coin toss, not a law (issue #58 defect 2).
+  sparkPair: { pctMargin: 0.5, maxDeltaMargin: 40 },
+};
+
+const SHOT_FLOORS = { samplesMin: 1000, litMin: 0.05 };
+
+// Why each floor matters, so a refusal says what the machine failed instead of what the code
+// compared. Keyed on compareVerdict's/shotVerdict's floor keys.
+const PIXEL_WHY = {
+  pctMin: 'the pistons did not travel to the opposite dead centres',
+  maxDeltaMin: 'the picture did not change where the pistons are',
+  pctSlack: 'the engine did not come back to the picture it left',
+  slack: 'the worst luminance distance to the crank 180 picture changed across the round trip',
+  pctMax: 'this machine did not reproduce one pinned pose within its published render noise',
+  maxDeltaMax: 'this machine did not reproduce one pinned pose within its published render noise',
+  pctMargin: 'the picture depends on the frame rate and not on the crank angle, further than this run\'s own pose control travelled',
+  maxDeltaMargin: 'a flash that decays on the wall clock would land at a different point of its burn window here',
+};
+const SHOT_WHY = {
+  samplesMin: 'the shot sampled too few pixels to measure a picture',
+  litMin: 'the view covers almost nothing lit',
+  contrastAboveZero: 'every sampled pixel of the shot is the same luminance',
+};
+
+/** One pixel measurement, evaluated once: the printed verdict line, the --detail numbers and
+ *  the refusals all come from the same `compareVerdict` call on the same floors object
+ *  (slice 8P-2). `paired` is the measurement the floors are distances to or from. */
+const pixelGate = (label, cmp, floors, paired = null, why = {}) => {
+  if (!cmp) {
+    bad.push(`pixels ${label}: never measured sample to sample, so its floors were never run`);
+    return null;
+  }
+  const verdict = compareVerdict(cmp, floors, paired);
+  console.log(compareLine(label, cmp, verdict));
+  if (process.argv.includes('--detail')) console.log(compareDetail(label, cmp));
+  for (const m of verdict.missed)
+    bad.push(`pixels ${label}: ${refusal(m)} - ${why[m.floor] || PIXEL_WHY[m.floor]}`);
+  return verdict;
+};
+
+/** One shot, evaluated once against SHOT_FLOORS, for the same reason as pixelGate. */
+const shotGate = (name, s) => {
+  const verdict = shotVerdict(s, SHOT_FLOORS);
+  console.log(shotLine(name, s, verdict));
+  if (process.argv.includes('--detail')) console.log(detailLine(name, s));
+  for (const m of verdict.missed)
+    bad.push(`shot ${name}: ${refusal(m)} - ${SHOT_WHY[m.floor]}`);
+  return verdict;
+};
 const takeShot = (capture) => async (file) => {
   const png = await capture();
   const path = join(ROOT, 'shots', file);
@@ -960,15 +1051,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // measurement and above the determinism ceiling of 0.5%, so the same pose stays under
   // it and the opposite dead centres must clear it.
   const pair = shots.bdc.pixels.diff;
-  if (!pair) bad.push('the two cutaway pictures were never compared sample to sample');
-  else {
-    console.log(compareLine('cutaway pair crank 0 vs crank 180', pair, { pctMin: 1, maxDeltaMin: 40 }));
-    if (process.argv.includes('--detail')) console.log(compareDetail('cutaway pair crank 0 vs crank 180', pair));
-    if (pair.pct < 1)
-      bad.push(`the cutaway at crank 0 and the cutaway at crank 180 differ on only ${pair.pct}% of ${pair.of} sampled pixels: the pistons did not travel to the opposite dead centres`);
-    if (pair.maxDelta < 40)
-      bad.push(`the largest luminance difference between the two cutaway poses is ${pair.maxDelta}: the picture did not change where the pistons are`);
-  }
+  pixelGate('cutaway pair crank 0 vs crank 180', pair, PIXEL_FLOORS.cutawayPair);
 
   // Round trip: pin the FIRST pose again and the engine must produce the picture it left,
   // measured as the same distance back to the crank 180 picture. A view machinery that
@@ -977,15 +1060,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // exactly the same 1745 pixels / 1.7171% / maxDelta 232.
   await pin(0);
   const back = await evalJs(`(${PIXELS})`);
-  if (!back.diff) bad.push('the trip back to crank 0 was never compared with the crank 180 picture');
-  else {
-    console.log(compareLine('round trip crank 0 -> 180 -> 0', back.diff, { pctSlack: 0.5, slack: 40 }));
-    if (process.argv.includes('--detail')) console.log(compareDetail('round trip crank 0 -> 180 -> 0', back.diff));
-    if (Math.abs(back.diff.pct - pair.pct) > 0.5)
-      bad.push(`crank 0 gave ${pair.pct}% against crank 180 the first time and ${back.diff.pct}% the second: the engine did not come back to the picture it left`);
-    if (Math.abs(back.diff.maxDelta - pair.maxDelta) > 40)
-      bad.push(`the worst luminance distance to the crank 180 picture changed from ${pair.maxDelta} to ${back.diff.maxDelta} across the round trip`);
-  }
+  pixelGate('round trip crank 0 -> 180 -> 0', back.diff, PIXEL_FLOORS.roundTrip, pair);
 
   await evalJs('window.__v8.cutaway(false); "ok"');
   await settle();
@@ -1021,15 +1096,8 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // (tmp/v8-8f-shots-fix3.out) against `120 differing, worst luminance delta 23`
   // (tmp/v8-8f2-shots2.out) - both inside the floors, so the counts are a stopwatch
   // reading and belong in the --detail stream, not in the record a row cites.
-  if (!px) bad.push('the determinism measurement produced no pixel comparison');
-  else {
-    console.log(`determinism at one pose: tree ${twice.tree} == ${thrice.tree}, ${compareLine('same pose twice', px, { pctMax: 0.5, maxDeltaMax: 60 })}`);
-    if (process.argv.includes('--detail')) console.log(compareDetail('same pose twice', px));
-    if (px.pct > 0.5)
-      bad.push(`${px.differing} of ${px.of} sampled pixels (${px.pct}%) differ between two renders of the same pinned pose; the measured worst case on this build is 0.2125%`);
-    if (px.maxDelta > 60)
-      bad.push(`two renders of the same pinned pose differ by ${px.maxDelta} luminance at one pixel; the measured worst case on this build is 48`);
-  }
+  console.log(`determinism at one pose: tree ${twice.tree} == ${thrice.tree}`);
+  pixelGate('same pose twice', px, PIXEL_FLOORS.samePose);
 
   // ---- row A1-G5's capture pass: the fluids and the drive, measured live ----------
   // The gate has always measured the cranktrain, the valve train and the castings at
@@ -1166,18 +1234,11 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   await evalJs('window.__v8.clearInspect(); window.__v8.rig.reset(); "ok"');
   await settle();
 
-  for (const [name, s] of Object.entries(shots)) {
-    if (s.pixels.samples < 1000) bad.push(`shot ${name}: only ${s.pixels.samples} pixels sampled`);
-    if (s.pixels.contrast <= 0) bad.push(`shot ${name} is flat: every sampled pixel is the same luminance`);
-    if (s.pixels.litFraction < 0.05) bad.push(`shot ${name} covers only ${(s.pixels.litFraction * 100).toFixed(1)}% lit pixels`);
-    // The recorded stream carries only what the laws above compare (issue #43):
-    // the PNG byte count, the rasteriser's own pixel hash, the mean luminance and
-    // the draw-call count moved between two runs of one pose, so a row citing a
-    // record of this gate would cite a snapshot of a rasteriser. They stay
-    // readable behind --detail.
-    console.log(shotLine(name, s, { samplesMin: 1000, litMin: 0.05 }));
-    if (process.argv.includes('--detail')) console.log(detailLine(name, s));
-  }
+  // The recorded stream carries only what the shot's floors compare (issue #43): the PNG byte
+  // count, the rasteriser's own pixel hash, the mean luminance and the draw-call count moved
+  // between two runs of one pose, so a row citing a record of this gate would cite a snapshot
+  // of a rasteriser. They stay readable behind --detail.
+  for (const [name, s] of Object.entries(shots)) shotGate(name, s);
 
   // contact numbers measured here, printed so the thresholds above are auditable
   const last = runs[0].m.pairs.map((q) => (q.missing ? `${q.a}<->${q.b} MISSING` : `${q.gap}cm ${q.a}<->${q.b}`));
@@ -1413,13 +1474,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
   await pin(0);
   shots['ohv-exploded'] = { ...(await shot('16-ohv-exploded.png')), pixels: await evalJs(`(${PIXELS})`) };
   viewsDiffer('ohv-exploded', 'ohv', () => bad.push('ohv: the separated OHV build produced the same picture as the assembled one'));
-  for (const [name, s] of Object.entries(shots).filter(([k]) => k.startsWith('ohv'))) {
-    if (s.pixels.samples < 1000) bad.push(`shot ${name}: only ${s.pixels.samples} pixels sampled`);
-    if (s.pixels.contrast <= 0) bad.push(`shot ${name} is flat: every sampled pixel is the same luminance`);
-    if (s.pixels.litFraction < 0.05) bad.push(`shot ${name} covers only ${(s.pixels.litFraction * 100).toFixed(1)}% lit pixels`);
-    console.log(shotLine(name, s, { samplesMin: 1000, litMin: 0.05 }));
-    if (process.argv.includes('--detail')) console.log(detailLine(name, s));
-  }
+  for (const [name, s] of Object.entries(shots).filter(([k]) => k.startsWith('ohv'))) shotGate(name, s);
   if (warnings.length) console.log(`ohv warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`ohv console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`ohv: ${errors.length} console/CDP error(s) while the gate rendered its OHV pictures`);
@@ -1571,21 +1626,34 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   const slow = slowRead.tips.find((t) => t.cyl === sparkCyl.num);
   shots.sparkSlow = { ...(await shot('18-cutaway-spark-50.png')), pixels: await evalJs(`(${PIXELS})`) };
 
-  // Same pinned crank pose, two frame rates. The picture is compared sample to sample against
-  // the floors this gate already publishes for one pose read twice: tmp/spark-probe20.mjs
-  // measured 21 of 101626 sampled pixels differing (worst luminance delta 35) between two
-  // renders of ONE pose at ONE speed, so a hash equality would gate the software rasteriser
-  // rather than the flash. The flash itself is held to equality of its measured light.
+  // Same pinned crank pose, two frame rates, compared sample to sample - and held to the
+  // distance this run's own pose control travelled, not to an absolute ceiling.
+  // tmp/spark-probe20.mjs measured 21 of 101626 sampled pixels differing (worst luminance
+  // delta 35) between two renders of ONE pose at ONE speed, so a hash equality would gate the
+  // software rasteriser rather than the flash. The flash itself is held to equality of its
+  // measured light, in SPARK_DISC_TOLERANCE below.
   const sparkPair = shots.sparkSlow.pixels.diff;
-  if (!sparkPair) bad.push('the 1/10 and the 1/50 spark pictures were never compared sample to sample');
-  else {
-    console.log(compareLine('spark pair 1/10 vs 1/50 at one pinned pose', sparkPair, { pctMax: 0.5, maxDeltaMax: 60 }));
-    if (process.argv.includes('--detail')) console.log(compareDetail('spark pair 1/10 vs 1/50 at one pinned pose', sparkPair));
-    if (sparkPair.pct > 0.5)
-      bad.push(`${sparkPair.differing} of ${sparkPair.of} sampled pixels (${sparkPair.pct}%) differ between the 1/10 and the 1/50 frame of one pinned pose: the picture would depend on the frame rate and not on the crank angle`);
-    if (sparkPair.maxDelta > 60)
-      bad.push(`the worst luminance delta between the 1/10 and the 1/50 frame of one pinned pose is ${sparkPair.maxDelta}: a flash that decays on the wall clock would land at a different point of its burn window here`);
-  }
+  // The control the pair is held against, taken the way the pair was taken: the same crank
+  // angle through the gate's own pin helper (setRpm(0) + start + settleView) at the same slowmo
+  // factor, then the same sampled grid. Issue #58 defect 2 measured why a bare second read is
+  // not a control: tmp/v8-8i-shots.out refused the same-pose read at 596 of 101626 samples
+  // (0.5865%) / delta 191 while that run's spark pair stayed inside the 60 ceiling, and
+  // tmp/v8-8od-shots-r1.out refused the spark pair at delta 146 (tmp/v8-8od-shots-r3.out at 89)
+  // while its same-pose read cleared 60. The pair re-pins, settles and repaints; a control that
+  // skips that measures a framebuffer repeating, not the churn the pair pays.
+  const poseControl = async (theta) => {
+    await pin(theta);
+    const stood = await evalJs('window.__v8.state.theta');
+    if (Math.abs(stood - theta) > 1e-9)
+      bad.push(`the pose control stood at crank ${stood} instead of the pair's ${theta}, so its distance is not this pair's control`);
+    const read = await evalJs(`(${PIXELS})`);
+    if (read.tree !== shots.sparkSlow.pixels.tree)
+      bad.push(`the pose control read a different rendered tree (${read.tree}) than the 1/50 spark picture it controls (${shots.sparkSlow.pixels.tree}): the re-pin did not return to the same pose`);
+    return read.diff;
+  };
+  const poseNoise = await poseControl(sparkAt);
+  pixelGate('pose noise control, one pinned pose re-posed and read again', poseNoise, PIXEL_FLOORS.samePose);
+  pixelGate('spark pair 1/10 vs 1/50 at one pinned pose', sparkPair, PIXEL_FLOORS.sparkPair, poseNoise);
   if (Math.abs(lit.disc.mean - slow.disc.mean) > SPARK_DISC_TOLERANCE)
     bad.push(`plug-cyl${sparkCyl.num} reads disc ${lit.disc.mean} at 1/10 and ${slow.disc.mean} at 1/50, ${Math.abs(lit.disc.mean - slow.disc.mean).toFixed(2)} points apart against the ${SPARK_DISC_TOLERANCE} this row publishes from the measured 0.23 spread: the flash's own light depends on the frame rate and not on the crank angle`);
   if (Math.abs(lit.theta - slow.theta) > 1e-9 || Math.abs(lit.opacity - slow.opacity) > 1e-9)
@@ -1616,13 +1684,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
     bad.push(`plug-cyl${sparkCyl.num} at 1/50 reads ${slow.disc.mean} against ${off.disc.mean} past the window: the flash does not read at the clamp floor either`);
   viewsDiffer('sparkLit', 'sparkOff', () => bad.push('the lit spark frame and the frame past the burn window produced the same picture: the flash changed nothing on screen'));
 
-  for (const [name, s] of Object.entries(shots).filter(([k]) => k.startsWith('spark'))) {
-    if (s.pixels.samples < 1000) bad.push(`shot ${name}: only ${s.pixels.samples} pixels sampled`);
-    if (s.pixels.contrast <= 0) bad.push(`shot ${name} is flat: every sampled pixel is the same luminance`);
-    if (s.pixels.litFraction < 0.05) bad.push(`shot ${name} covers only ${(s.pixels.litFraction * 100).toFixed(1)}% lit pixels`);
-    console.log(shotLine(name, s, { samplesMin: 1000, litMin: 0.05 }));
-    if (process.argv.includes('--detail')) console.log(detailLine(name, s));
-  }
+  for (const [name, s] of Object.entries(shots).filter(([k]) => k.startsWith('spark'))) shotGate(name, s);
   if (warnings.length) console.log(`spark warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`spark console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`spark: ${errors.length} console/CDP error(s) while the gate rendered its spark pictures`);
