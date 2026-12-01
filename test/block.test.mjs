@@ -19,7 +19,7 @@ import {
   bankOut,
 } from '../src/engine/spec.js';
 import { housingInRel, housingOutRel } from '../src/engine/bearings.js';
-import { REACH_DEG, drilledBand, drilledWay, fedAz, sameAz } from './support/drilled-way.mjs';
+import { REACH_DEG, drilledBand, drilledWay, fedAz, sameAz, turnedFacets } from './support/drilled-way.mjs';
 
 const B = SPEC.block;
 const HD = SPEC.head;
@@ -642,17 +642,18 @@ test(`${OIL_WAY}: every drawn main bearing shell is drilled through at the azimu
   assert.deepEqual(offenders, [], offenders.join('\n'));
 });
 
-// The 5 OHV front-insert bushings are the carriers this slice does NOT machine, and
-// the law says so rather than pretending: it measures the band each published feed
-// has to be drilled through and the azimuth it walks in from, and it refuses the
-// tree if that clause is not named as open. The reason is a measurement collision,
-// not an unwritten route - test/ohv-cam.test.mjs law "the drawn journal rides the
-// drawn front-insert rings on exactly the published oil film" reads that ring's
-// bore as a uniform TURNED_SEGMENTS facet grid, and a SPEC.oil.feedDrillR drill in a
-// shell this size opens asin(drillR / boreR) of azimuth: the drilling's own facets
-// would sit ~2 deg apart against the bore's 7.5 deg grid. Options on issue #8.
-test(`${OIL_WAY}: the five OHV tunnel bushings each name the azimuth and the wall band their published cam feed has to be drilled through, and the tree names that drilling open`, async () => {
+// Slice 8Q-c (issue #8 item 5, the option A recorded on #8): the 5 OHV front-insert
+// bushings carry their own drilling, and the facet measure that gated it moved to the turned
+// bands outside the machined window. The collision this clause used to name was measured
+// before it was decided (tmp/8qc-warrant.mjs -> tmp/v8-8qc-warrant.out): a machined ring's
+// whole vertex set reads a 0.0127 deg azimuth gap against the 7.5000 deg grid the ring is
+// turned at, while its turned bands still read 48 facets at exactly 7.5000 deg, its wall band
+// stays 2.7733..3.0333 cm, and the journal's film measures 0.0399 cm on the machined ring
+// exactly as on the turned one. The law therefore demands the drilling AND the surviving grid.
+test(`${OIL_WAY}: the five OHV tunnel bushings are drilled through at the azimuth their published cam feed arrives from, and the drilling leaves the turned grid the film is measured on`, async () => {
   const O = await import('../src/engine/oil.js');
+  const { TURNED_SEGMENTS } = await import('../src/engine/ohv.js');
+  const { bandHalf } = await import('../src/render/machining.js');
   const L = await ohvLayout();
   const G = L.ohvBearings();
   const C = SPEC.variants.ohv.belowCrankCm;
@@ -661,10 +662,11 @@ test(`${OIL_WAY}: the five OHV tunnel bushings each name the azimuth and the wal
   const feeds = net.feeds.filter((f) => f.kind === 'cam');
   assert.equal(feeds.length, SPEC.oil.counts.ohv.cams, `the OHV network publishes ${feeds.length} cam feeds for ${SPEC.oil.counts.ohv.cams} drawn tunnel bushings`);
   const open = net.spec.pending.drawnHoles.open;
-  assert.ok(Array.isArray(open) && open.some((s) => /bushing/i.test(s)),
-    `SPEC.oil.pending.drawnHoles.open is ${JSON.stringify(open)}: the tunnel bushings' drilling is not machined in this tree, so the row has to name it instead of leaving it unspoken`);
+  const offenders = [];
   const rows = [];
-  for (const feed of feeds) {
+  for (let i = 0; i < feeds.length; i++) {
+    const feed = feeds[i];
+    const [a, b] = G.windows[i];
     const mesh = block.getObjectByName(feed.part);
     assert.ok(mesh, `${feed.id}: the feed is bored in ${feed.part}, which the drawn OHV block does not have`);
     const azList = mesh.userData.oilAz;
@@ -673,14 +675,39 @@ test(`${OIL_WAY}: the five OHV tunnel bushings each name the azimuth and the wal
     const az = azList[0];
     assert.ok(sameAz(az, fedAz(feed.path, [0, -C])),
       `${feed.id}: ${feed.part} carries its oil azimuth at ${az} deg while the published feed walks in at ${fedAz(feed.path, [0, -C]).toFixed(4)} deg`);
+    const m = await drilledWay(mesh, [feed.x, 0, -C], az, G.shellIdR, G.boreR);
+    if (m.hits !== 0)
+      offenders.push(`${feed.part}: a ray along its own oil azimuth ${az} deg crosses the bushing wall ${m.hits} times from the ${G.shellIdR.toFixed(4)} shell bore to the ${G.boreR.toFixed(4)} line bore - the bushing is turned solid where its cam feed has to enter, so no oil reaches this bearing's running clearance`);
+    if (m.wall[0] === 0 || m.wall[1] === 0)
+      offenders.push(`${feed.part}: the band is still open ${REACH_DEG} deg either side of its oil azimuth (wall ${m.wall.join('/')} crossings) - a region of a ring that is simply missing is not a drilled hole`);
+    if (Math.abs(m.half[0] - m.half[1]) > 0.01)
+      offenders.push(`${feed.part}: the opening runs -${m.half[0].toFixed(4)}..+${m.half[1].toFixed(4)} deg about its azimuth - a machined drilling is centred on the axis it was bored along`);
+    if (Math.abs(m.holeR - feed.drillR) > 0.01)
+      offenders.push(`${feed.part} measures ${m.holeR.toFixed(4)} cm of drilling against the ${feed.drillR} cm way its own published feed names`);
     const band = await drilledBand(mesh, [feed.x, 0, -C], G.shellIdR, G.boreR);
-    assert.ok(Math.abs(band.lo - G.shellIdR) < 1e-3 && Math.abs(band.hi - G.boreR) < 1e-3,
-      `${feed.part} holds a ${band.lo.toFixed(4)}..${band.hi.toFixed(4)} cm wall band, not the ${G.shellIdR.toFixed(4)} shell bore to ${G.boreR.toFixed(4)} line bore its feed has to be drilled through`);
-    const pitch = 360 / 48; // src/engine/ohv.js TURNED_SEGMENTS
-    const opens = 2 * Math.asin(SPEC.oil.feedDrillR / G.boreR) / DEG;
-    rows.push(`${feed.part}: band ${band.lo.toFixed(4)}..${band.hi.toFixed(4)} to drill through, iron stands at ${band.iron} of 360 deg of it, its feed arrives at ${az} deg, and a ${SPEC.oil.feedDrillR} cm drill there opens ${opens.toFixed(3)} deg = ${((opens / pitch) * 100).toFixed(1)}% of the ${pitch.toFixed(2)} deg facet pitch that ring is measured at`);
+    if (Math.abs(band.lo - G.shellIdR) > 1e-3 || Math.abs(band.hi - G.boreR) > 1e-3)
+      offenders.push(`${feed.part} holds a ${band.lo.toFixed(4)}..${band.hi.toFixed(4)} cm wall band, not the ${G.shellIdR.toFixed(4)} shell bore to ${G.boreR.toFixed(4)} line bore: machining the way ate the wall the press fit rides on`);
+    // The grid the running clearance is measured on has to survive the drilling, and it has to
+    // survive OUTSIDE the machined window. A band-scoped measure that never sees a machined ring
+    // cannot tell a drilled ring from an untouched one, so the whole-ring gap is gated too.
+    const half = bandHalf(a, b);
+    if (half >= (b - a) / 2 - 1e-9)
+      offenders.push(`${feed.part}: the machined band spans the whole ${(b - a).toFixed(2)} cm window, so no turned band is left for the running clearance to be measured on`);
+    const whole = turnedFacets(mesh, [feed.x, 0, -C]);
+    const turned = turnedFacets(mesh, [feed.x, 0, -C], { x: (a + b) / 2, half });
+    if (turned.segments !== TURNED_SEGMENTS)
+      offenders.push(`${feed.part}: its turned bands measure ${turned.segments} facets (${turned.gapDeg.toFixed(4)} deg apart) against the ${TURNED_SEGMENTS} this variant turns its bores at - the ring is no longer facet-matched to the journal it rides in`);
+    if (whole.gapDeg >= 360 / TURNED_SEGMENTS)
+      offenders.push(`${feed.part}: the whole ring still reads a uniform ${whole.gapDeg.toFixed(4)} deg azimuth grid, which is what an unmachined turned ring measures - the drilling its feed names is not bored in this ring`);
+    rows.push(`${feed.part}: open -${m.half[0].toFixed(4)}..+${m.half[1].toFixed(4)} deg at ${az} deg, implied hole ${m.holeR.toFixed(4)} cm, wall ${m.wall.join('/')} crossings at +/-${REACH_DEG} deg, band ${band.lo.toFixed(4)}..${band.hi.toFixed(4)} with iron at ${band.iron} of 360 deg, turned bands ${turned.verts} verts at ${turned.gapDeg.toFixed(4)} deg against a whole-ring gap of ${whole.gapDeg.toFixed(4)} deg`);
   }
-  console.log(`${OIL_WAY} OHV tunnel bushings pending the drilling decision:\n  ${rows.join('\n  ')}`);
+  console.log(`${OIL_WAY} OHV tunnel bushings drilled:\n  ${rows.join('\n  ')}`);
+  assert.equal(rows.length, SPEC.oil.counts.ohv.cams, `${rows.length} tunnel bushings measured, not ${SPEC.oil.counts.ohv.cams}`);
+  assert.deepEqual(offenders, [], offenders.join('\n'));
+  // last, so the record shows the measured absence of the drilling rather than a bookkeeping line
+  assert.ok(Array.isArray(open), `SPEC.oil.pending.drawnHoles.open is ${JSON.stringify(open)}`);
+  assert.equal(open.some((s) => /bushing/i.test(s)), false,
+    `SPEC.oil.pending.drawnHoles.open still names ${JSON.stringify(open.filter((s) => /bushing/i.test(s)))}: the tunnel bushings are machined in this tree, so the list has to drop the clause rather than keep it`);
 });
 
 // ================= A1-G6 slice 8E: closed water jackets, block side =============
