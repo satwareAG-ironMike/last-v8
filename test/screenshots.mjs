@@ -1623,14 +1623,26 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // software rasteriser rather than the flash. The flash itself is held to equality of its
   // measured light, in SPARK_DISC_TOLERANCE below.
   const sparkPair = shots.sparkSlow.pixels.diff;
-  // the control the pair is held against, measured in this same page at this same pose and
-  // frame rate: one more render of what is already on the framebuffer (PIXELS renders before
-  // it samples). Issue #58 defect 2: this machine's own distance between two renders of one
-  // pinned pose measured 0 of 101626 samples in six of seven runs and 596 samples / delta 191
-  // in a load-8 run, which sits on top of the absolute ceiling of 60 this pair used to hold -
-  // a ceiling inside the noise of the thing it measures refuses at random.
-  const poseNoise = (await evalJs(`(${PIXELS})`)).diff;
-  pixelGate('pose noise control, one pinned pose at 1/50 read twice', poseNoise, PIXEL_FLOORS.samePose);
+  // The control the pair is held against, taken the way the pair was taken: the same crank
+  // angle through the gate's own pin helper (setRpm(0) + start + settleView) at the same slowmo
+  // factor, then the same sampled grid. Issue #58 defect 2 measured why a bare second read is
+  // not a control: tmp/v8-8i-shots.out refused the same-pose read at 596 of 101626 samples
+  // (0.5865%) / delta 191 while that run's spark pair stayed inside the 60 ceiling, and
+  // tmp/v8-8od-shots-r1.out refused the spark pair at delta 146 (tmp/v8-8od-shots-r3.out at 89)
+  // while its same-pose read cleared 60. The pair re-pins, settles and repaints; a control that
+  // skips that measures a framebuffer repeating, not the churn the pair pays.
+  const poseControl = async (theta) => {
+    await pin(theta);
+    const stood = await evalJs('window.__v8.state.theta');
+    if (Math.abs(stood - theta) > 1e-9)
+      bad.push(`the pose control stood at crank ${stood} instead of the pair's ${theta}, so its distance is not this pair's control`);
+    const read = await evalJs(`(${PIXELS})`);
+    if (read.tree !== shots.sparkSlow.pixels.tree)
+      bad.push(`the pose control read a different rendered tree (${read.tree}) than the 1/50 spark picture it controls (${shots.sparkSlow.pixels.tree}): the re-pin did not return to the same pose`);
+    return read.diff;
+  };
+  const poseNoise = await poseControl(sparkAt);
+  pixelGate('pose noise control, one pinned pose re-posed and read again', poseNoise, PIXEL_FLOORS.samePose);
   pixelGate('spark pair 1/10 vs 1/50 at one pinned pose', sparkPair, PIXEL_FLOORS.sparkPair, poseNoise);
   if (Math.abs(lit.disc.mean - slow.disc.mean) > SPARK_DISC_TOLERANCE)
     bad.push(`plug-cyl${sparkCyl.num} reads disc ${lit.disc.mean} at 1/10 and ${slow.disc.mean} at 1/50, ${Math.abs(lit.disc.mean - slow.disc.mean).toFixed(2)} points apart against the ${SPARK_DISC_TOLERANCE} this row publishes from the measured 0.23 spread: the flash's own light depends on the frame rate and not on the crank angle`);

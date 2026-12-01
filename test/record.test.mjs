@@ -813,7 +813,7 @@ test('the control a pixel pair is held against is reached through the pose path 
   assert.ok(/poseControl\(/.test(block), 'the spark pair is not held to a pose control measured in this same pass, so the margin floors have nothing paired to take their distance from');
   const helper = src.slice(start, start + 900);
   assert.ok(/await pin\(/.test(helper), 'the pose control does not go through the gate\'s own pin helper, so it does not reproduce the re-pin and settle the pair pays');
-  assert.ok(/evalJs\(`\$\{PIXELS\}`\)/.test(helper), 'the pose control does not read the same sampled grid the pair is measured on');
+  assert.ok(/evalJs\(`\(\$\{PIXELS\}\)`\)/.test(helper), 'the pose control does not read the same sampled grid the pair is measured on');
   // the control names the pose it stands at, so a control at a different angle cannot be
   // paired with this pair by accident
   assert.ok(/theta/.test(helper), 'the pose control does not state the crank angle it measured at, so nothing ties it to the pair it controls');
