@@ -288,7 +288,9 @@ export function createCranktrain(materials, variantId = SPEC.build.variant) {
     const rod = buildRod(cyl, materials);
     const piston = buildPiston(cyl, materials);
     group.add(rod, piston);
-    rods.push({ cyl, rod, off: cyl.bank === 'R' ? 0.7 : -0.7 });
+    // two rods share one pin: each stands off the pin centre by the published
+    // SPEC.rod.pinOffCm, and test/oil.test.mjs reads this placement back off the tree
+    rods.push({ cyl, rod, off: (cyl.bank === 'R' ? 1 : -1) * SPEC.rod.pinOffCm });
     pistons.push({ cyl, piston });
   }
 

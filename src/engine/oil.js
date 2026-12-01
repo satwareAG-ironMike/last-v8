@@ -37,6 +37,7 @@ import {
   bankUp,
   camAxisBank,
   endDiscFaceX,
+  polarDir,
 } from './spec.js';
 import { bearingStack } from './bearings.js';
 import {
@@ -250,15 +251,36 @@ function mainFeeds(id, gallery) {
   return feeds;
 }
 
-/** Every rod bearing: bored through the crank, in the throw it feeds. */
+/** Every rod bearing: bored through the crank, in the throw it feeds.
+ * Slice 8Q-b (issue #8 item 5, row A1-G4): published per rod, at the x that rod's own
+ * big end stands at - SPEC.rod.pinOffCm either side of the pin centre, because a way
+ * that ends on the pin axis ends in the gap between the two rods sharing that pin and
+ * feeds neither. It leaves the main journal through a branch drilling bored in the only
+ * window where journal iron and pin iron stand together (mid the 0.40 cm of pin end
+ * past the web face, SPEC.oil.crankThrow.branchStandCm), runs along the wall of the
+ * pin's own bore out to that rod's x, and turns into the rod bore along the line of
+ * centres: so its last leg and the point it lands on read the same azimuth about the
+ * pin axis, and test/oil.test.mjs pins that azimuth as the one 8Q-b3 drills the exit at.
+ */
 function rodFeeds(mains) {
   const byStation = new Map(mains.map((f) => [f.x, f]));
+  const T = OIL.crankThrow;
   const feeds = [];
   for (const cyl of SPEC.cylinders) {
     const s = B.stations[cyl.station];
-    const az = CR.pinAz[cyl.station] * DEG;
+    const dir = polarDir(CR.pinAz[cyl.station]); // crank axis -> this pin's own axis
+    const main = MAIN_CAPS_X.find((c) => Math.abs(c - s) <= B.pitch / 2 + EPS);
+    const x = s + (cyl.bank === 'R' ? 1 : -1) * SPEC.rod.pinOffCm; // this rod's own x
+    const branchX = s + Math.sign(main - s) * T.branchStandCm;
+    const boreWall = CR.radius - T.pinBoreR; // the pin bore's wall, about the crank axis
     const rr = CR.radius - CR.pinRadius - OIL.rodFilmMidCm; // mid the film over the pin
-    const main = MAIN_CAPS_X.find((c) => Math.abs(c - s) <= B.pitch / 2 + 1e-9);
+    const path = [
+      [main, 0, 0], // out of the crank's own longitudinal gallery
+      [branchX, 0, 0],
+      [branchX, boreWall * dir[1], boreWall * dir[2]], // the branch drilling
+      [x, boreWall * dir[1], boreWall * dir[2]], // along the pin bore to this rod's x
+      [x, rr * dir[1], rr * dir[2]], // the exit drilling, mid the film over the pin
+    ];
     feeds.push({
       id: `oil-rod-cyl${cyl.num}`,
       kind: 'rod',
@@ -266,8 +288,12 @@ function rodFeeds(mains) {
       from: byStation.get(main).id,
       throughCrank: true,
       part: `pin-s${s}`,
+      x, // the x this rod's bearing stands at, off the pin centre
+      branchX, // the window the turn from journal into pin is bored in
+      pinBoreR: T.pinBoreR,
       drillR: FEED_R,
-      path: [[main, 0, 0], [s, rr * Math.sin(az), rr * Math.cos(az)]],
+      az: arriveAz(path, CR.radius * dir[1], CR.radius * dir[2]), // the exit's own azimuth
+      path,
       allow: { rotating: true }, // bored in the crank's own metal, inside its throw
     });
   }
