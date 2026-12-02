@@ -282,7 +282,9 @@ test('explode table: every rule lands on real parts, and no part is moved twice'
     }
   }
   // unlabelled castings that are not part of the table stay put on purpose
-  for (const name of ['crankcase', 'pan-rails', 'liner-cyl1', 'column-L-16.5', 'web-L-16.5', 'main-neck-x0']) {
+  // slice 8W (issue #47 ask 3): the saddle a main bearing's upper half stands in is cast iron of
+  // the reference casting itself, like the neck under the bore - it is not a service part.
+  for (const name of ['crankcase', 'pan-rails', 'liner-cyl1', 'column-L-16.5', 'web-L-16.5', 'main-neck-x0', 'main-saddle-x0']) {
     assert.equal(explodeRuleFor(name), null, `${name} must stay with the reference casting`);
     assert.ok(view.members.has(name), `${name} is missing from the assembly`);
   }

@@ -15,7 +15,7 @@ import { SPEC } from '../src/engine/spec.js';
 import { crankSwings } from '../src/engine/layout.js';
 import {
   CENTRAL_MAINS, SHELL_HALF, IRON_EPS, BEARING_SURFACE,
-  castIron, seatIron, seatArcDeg, swingAir,
+  castIron, seatIron, seatArcCoverage, swingAir,
 } from './support/crankblock-iron.mjs';
 
 const B = SPEC.block;
@@ -75,24 +75,29 @@ test('no cast iron stands inside a main bearing seat bore (both builds)', async 
 test('each central main carries a machined seat arc at the published bore radius', async () => {
   const S = seat('the seat arc law');
   // The arc the bore leaves where it meets the cast top plane is set by the two published
-  // numbers, so it is derived here and not pinned.
+  // numbers, so it is derived here and not pinned. The upper floor is published too: the seat
+  // the upper shell half bears on is machined across the window partWindows leaves open in the
+  // upper half, 180 deg less the partGapDeg the two halves are parted by.
   const cross = Math.sqrt(S.boreCm ** 2 - S.castTopCm ** 2);
   const arcDeg = 2 * Math.asin(cross / S.boreCm) * 180 / Math.PI;
+  const upperDeg = 180 - S.partGapDeg;
   const rows = [];
   for (const variant of ['dohc', 'ohv']) {
     const iron = castIron(variant);
     for (const c of CENTRAL_MAINS) {
-      const a = seatArcDeg(iron, c, S.boreCm);
+      const a = seatArcCoverage(iron, c, S.boreCm);
       assert.ok(a.faces > 0,
         `${variant} x ${c}: no drawn cast-iron face sits on the ${S.boreCm.toFixed(4)} cm seat bore at all, so this main bears on a flat plane and not on a machined seat (issue #18 ask 3)`);
-      assert.ok(a.deg >= arcDeg - ARC_DEG_EPS,
-        `${variant} x ${c}: the drawn iron covers ${a.deg.toFixed(2)} deg of the seat bore, less than the ${arcDeg.toFixed(2)} deg the ${S.boreCm.toFixed(4)} cm bore machines out of the ${S.castTopCm.toFixed(4)} cm cast top`);
-      assert.ok(a.deg <= 180 + ARC_DEG_EPS,
-        `${variant} x ${c}: the seat arc reads ${a.deg.toFixed(2)} deg, more than a half bore - nothing in this casting stands over the crank axis in a main's own band (issue #47)`);
-      rows.push(`${variant} x ${c} ${a.deg.toFixed(2)}`);
+      assert.ok(a.lowerDeg + ARC_DEG_EPS >= arcDeg,
+        `${variant} x ${c}: the lower carrier machines ${a.lowerDeg} deg of the seat bore, less than the ${arcDeg.toFixed(2)} deg the ${S.boreCm.toFixed(4)} cm bore machines out of the ${S.castTopCm.toFixed(4)} cm cast top`);
+      assert.ok(a.upperDeg + ARC_DEG_EPS >= upperDeg,
+        `${variant} x ${c}: the upper half of the seat bore carries ${a.upperDeg} deg of machined casting face, less than the ${upperDeg} deg window SPEC.block.mainSeat.partGapDeg leaves open in the upper half - the upper shell half has no housing to bear on (issue #47 ask 3)`);
+      assert.ok(a.widestGapDeg >= S.partGapDeg,
+        `${variant} x ${c}: the seat bore reads machined all the way round (${a.covered} deg covered, widest open run ${a.widestGapDeg} deg) - a closed bearing cannot reach its journal on the drawn one-piece crank (issue #47 Measured 1)`);
+      rows.push(`${variant} x ${c} ${a.covered} deg covered (${a.upperDeg} upper / ${a.lowerDeg} lower), widest open ${a.widestGapDeg} deg${a.gapAtDeg ? ` at psi ${a.gapAtDeg[0]}..${a.gapAtDeg[1]}` : ''}, iron: ${[...a.parts].map(([k, v]) => `${k} ${v}`).join(', ')}`);
     }
   }
-  console.log(`machined seat arc: the bore/cast-top crossing at |y| <= ${cross.toFixed(4)} derives ${arcDeg.toFixed(2)} deg, drawn arc per central main (deg): ${rows.join(', ')}`);
+  console.log(`machined seat arc: the bore/cast-top crossing at |y| <= ${cross.toFixed(4)} derives ${arcDeg.toFixed(2)} deg in the lower carrier and the parting leaves ${upperDeg.toFixed(2)} deg open in the upper, per central main: ${rows.join('\n  ')}`);
 });
 
 test('the swept crank keeps the published air from the cast iron in both builds', async () => {
