@@ -1147,6 +1147,43 @@ SPEC.block.mainSeat = {
  * builds and prints the tightest reading. Issue #47 records why the cap cannot simply move
  * further inboard: the swept bands are the room the crank itself needs.
  */
+/**
+ * The cast housing the UPPER half of a split main bearing stands in (issue #47 ask 3, slice 8W).
+ * Slice 8V parted every main shell at SPEC.block.mainSeat.lineBorePlaneDeg; issue #47 Measured 2
+ * reads that no iron stands over a central main bore, and test/block.test.mjs measures it off the
+ * drawn triangles: 0 of 89 azimuths over a central main's upper half are backed at the 3.4500 seat
+ * bore in either build, and the first cast iron straight up (psi 90) stands at 9.4000 - the
+ * crankcase drum's own inner wall, 5.9500 cm above the bearing it was supposed to hold
+ * (018e4462d813602c593e12fc07a5886cb81228395514e4d3d41c994d246c4baa tmp/v8-8w-red.out). The mirror
+ * image below the bore already exists: main-neck-x{c} runs from the seat bore out to the drum wall
+ * and ends inside it at mainCapLug().zBottom -11.5000.
+ *
+ * What the room allows is measured, not assumed. Walking outward from the seat bore across the
+ * published main band, the space is open to the drum wall only in the psi windows below, and the
+ * cylinder liner columns lean into the band at the bank angles: the ceiling is 5.40 cm at psi 45 and
+ * 135 and 5.50 cm at psi 35, identical in both builds (76e195c428b841e8f658934a5f41e237a4d7419d246
+ * ecaa3e19e010edd4e77ff tmp/v8-8w-maxr.out, aae269c7ff538e7319a7dfbcafd942c2f52ade3b883f967ab08e0f
+ * 9aaff6e9f7 tmp/v8-8w-ribs.out). So the housing is a thin machined arc across the whole upper half
+ * and reaches the casting wall only through ribs in the open windows: its outer face stands at
+ * 4.0500, 1.3500 cm clear of the tightest measured ceiling, and the ribs end at 11.5000 inside the
+ * drum wall, the depth the neck below the bore reaches. Measured on the drawn tree, the saddle's
+ * iron spans the 9.4000 wall over 66 deg of the upper half (16 + 34 + 16, the three windows).
+ *
+ * The half it carries is not a number here: it is the window src/render/machining.js partWindows()
+ * derives from SPEC.block.mainSeat.lineBorePlaneDeg and partGapDeg, the same derivation that names
+ * the shell halves, so the housing can never stand across the parting plane. Its seat face is cut at
+ * the compensated radius src/render/machining.js machinedSeatFaceR publishes, because a faceted arc
+ * machined with its vertices on 3.4500 puts every facet 0.0105 cm INSIDE the bore.
+ * Gate: test/block.test.mjs, the issue #47 ask 3 laws, and the seat arc law in
+ * test/crankblock.test.mjs.
+ */
+SPEC.block.mainSaddle = {
+  housingWallCm: SPEC.cam.bearing.housingWall, // 0.6000: the bearing housing wall this repo already machines cam bearings with
+  bandHalfCm: 0.85, // the 0.90 main band half less the 0.05 machining margin the shell halves are bored at
+  ribOutR: SPEC.block.caseOuterRadius - 0.1, // 11.5000: inside the drum wall (9.4000..11.6000), the depth main-neck-x{c} reaches at mainCapLug().zBottom
+  ribWindowsDeg: [[1, 17], [73, 107], [163, 179]], // the measured open windows; the outer two stand 0.5 deg clear of the 1.0 deg parting gap
+};
+
 SPEC.block.crankCastAirCm = 0.3;
 
 /**
