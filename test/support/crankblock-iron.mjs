@@ -76,11 +76,17 @@ export function castIron(variant) {
       const r = triAxisR(pos, i, j, k);
       const corners = [[pos.getY(i), pos.getZ(i)], [pos.getY(j), pos.getZ(j)], [pos.getY(k), pos.getZ(k)]];
       const at = corners.reduce((p, q2) => (Math.hypot(...q2) <= Math.hypot(...p) ? q2 : p), corners[0]);
+      // the face's own angular footprint, folded onto the face's own span: an arc facet covers
+      // every azimuth between its two corners, and a seat arc is measured by that footprint.
+      const angs = corners.map(([y, z]) => Math.atan2(z, y));
+      const rel = angs.map((a) => ((a - angs[0] + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
       tris.push({
         x0: Math.min(pos.getX(i), pos.getX(j), pos.getX(k)),
         x1: Math.max(pos.getX(i), pos.getX(j), pos.getX(k)),
         r,
         ang: Math.atan2(at[1], at[0]),
+        angLo: angs[0] + Math.min(...rel),
+        angHi: angs[0] + Math.max(...rel),
       });
     }
     out.push({ part: m.userData.part || m.name, tris });
@@ -100,23 +106,49 @@ export function seatIron(iron, c) {
 }
 
 /**
- * The angular span, in degrees, of the drawn iron sitting ON the seat bore at one main:
- * every angle is folded into the lower half, where a main seat can stand.
+ * The angular coverage of the drawn casting iron standing ON the seat bore at one main: which
+ * 1-degree bins of the circle carry a machined casting face, how many that is, the widest run the
+ * iron leaves open, and how the coverage splits about the parting plane (psi 0 = +y, 90 = +z, the
+ * src/render/machining.js convention SPEC.block.mainSeat.lineBorePlaneDeg is published in).
+ *
+ * Slice 8W (issue #47 ask 3) replaced the max-min span this function used to return: a span counts
+ * the empty run between two carriers as coverage, which is exactly what a bearing with no housing
+ * over it looks like. Coverage is counted per bin, so a seat that is machined in two setups reads
+ * as two runs with the open run between them named.
  */
-export function seatArcDeg(iron, c, boreR) {
-  const on = [];
+export function seatArcCoverage(iron, c, boreR) {
+  const bins = new Set();
+  const parts = new Map();
+  let faces = 0;
   for (const e of seatIron(iron, c)) {
     const solid = iron.find((x) => x.part === e.part);
+    let mine = 0;
     for (const t of solid.tris) {
       if (t.x1 < c - SHELL_HALF || t.x0 > c + SHELL_HALF) continue;
       if (Math.abs(t.r - boreR) > IRON_EPS) continue;
-      let a = t.ang;
-      if (a > 0) a -= 2 * Math.PI;
-      on.push(a);
+      faces++;
+      mine++;
+      const lo = Math.round((t.angLo * 180 / Math.PI + 360) % 360);
+      const hi = Math.round((t.angHi * 180 / Math.PI + 360) % 360);
+      for (let k = lo; ; k = (k + 1) % 360) {
+        bins.add(k);
+        if (k === hi) break;
+      }
     }
+    if (mine) parts.set(e.part, mine);
   }
-  if (!on.length) return { deg: 0, faces: 0 };
-  return { deg: (Math.max(...on) - Math.min(...on)) * 180 / Math.PI, faces: on.length };
+  if (!bins.size) return { faces: 0, covered: 0, widestGapDeg: 360, upperDeg: 0, lowerDeg: 0, parts };
+  const at = (k) => bins.has(((k % 360) + 360) % 360);
+  let widest = 0;
+  let atDeg = null;
+  for (let start = 0; start < 360; start++) {
+    if (at(start)) continue;
+    let run = 0;
+    while (run < 360 && !at(start + run)) run++;
+    if (run > widest) { widest = run; atDeg = [start, start + run]; }
+  }
+  const upper = [...bins].filter((d) => d > 0 && d < 180).length;
+  return { faces, covered: bins.size, widestGapDeg: widest, gapAtDeg: atDeg, upperDeg: upper, lowerDeg: bins.size - upper, parts };
 }
 
 /**

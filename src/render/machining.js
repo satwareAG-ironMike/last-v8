@@ -289,3 +289,60 @@ export function splitDrilledRingX(rIn, rOut, x0, x1, psiWay, drillR, turnedSegs,
     fedSide: fed,
   };
 }
+
+/**
+ * The radius a machined bearing FACE has to be cut at so that its closest approach to the axis
+ * IS the published bore radius. A faceted arc stands r(1 - cos(half step)) inside the radius its
+ * vertices sit at, and both oracles that measure this casting - test/support/crankblock-iron.mjs
+ * (edge distance of each drawn face) and test/support/ray-triangles.mjs (ray/face crossing) -
+ * read the face at that inset. Cutting the vertices at the published radius therefore machines
+ * every facet INSIDE the bore: measured at the uncompensated saddle, the seat face reads 3.4395
+ * against the published 3.4500 seat, 0.0105 cm of bearing seat the casting occupies
+ * (tmp/v8-8w-nocomp.out 2354f586f40a81c3d060f555361ae099f1208f08d385a9e44ac8f0182d320869).
+ * Dividing by cos(half the angular step) lands the facet's own closest approach on the published
+ * radius, exactly as the cut-corner compensation in radialCutX does for a drilling.
+ */
+export function machinedSeatFaceR(rSeat, psiLo, psiHi, turnedSegs) {
+  const segs = Math.max(1, Math.round((psiHi - psiLo) / (360 / turnedSegs)));
+  return rSeat / Math.cos(((psiHi - psiLo) / segs / 2) * DEG);
+}
+
+/**
+ * A main bearing saddle: the cast housing the upper half of a line-bored bearing sits in, and
+ * the ribs that tie it into the casting wall it has to stand on (issue #47 ask 3, slice 8W).
+ *
+ * Slice 8V machined every main shell as two halves; issue #47 Measured 2 reads that no cast iron
+ * stands over a central main bore, so the upper half of every main bearing was held by nothing.
+ * The lower half already has its carrier: src/render/block.js main-neck-x{c} runs from the seat
+ * bore out through the crankcase drum wall. A saddle is the same construction on the other side,
+ * so it is built from the same parts this file already bores rings with: an annulus sector whose
+ * inner face IS the machined seat, and sector ribs that run out through the wall.
+ *
+ * Refused here rather than drawn wrong: a rib window that stands outside the half it is asked to
+ * carry would weld the two halves of a split bearing together, and ribs that do not reach past
+ * the housing face tie nothing to anything.
+ */
+export function bearingSaddleX(rSeat, wallCm, x0, x1, window, ribWindows, ribOutR, turnedSegs = 40) {
+  const stepDeg = 360 / turnedSegs;
+  if (!(wallCm > 0)) throw new Error(`bearingSaddleX: a housing wall of ${wallCm} cm is not a wall`);
+  if (!(ribOutR > rSeat + wallCm + 1e-9))
+    throw new Error(`bearingSaddleX: ribs ending at ${ribOutR} cm do not reach past the housing face at ${(rSeat + wallCm).toFixed(4)} cm - they would tie nothing to anything`);
+  const span = window.hi - window.lo;
+  if (span > 180 + 1e-9)
+    throw new Error(`bearingSaddleX: a saddle carries one half of a bore, and the window it was given spans ${span.toFixed(4)} deg`);
+  const segsIn = (lo, hi) => Math.max(1, Math.round((hi - lo) / stepDeg));
+  // The seat is a machined FACE, so its facets are placed by what a face does: a facet of an arc
+  // bored at r stands r(1 - cos(half step)) inside r at its midpoint, and test/support/crankblock-iron.mjs
+  // measures a face by the closest its edges come to the axis. Boring the vertices at rSeat would
+  // machine a polygon whose every flat stands inside the published bore. They are therefore set at
+  // rSeat / cos(half step), which lands every facet's closest approach on the published radius -
+  // the same compensation radialCutX applies to a cut corner, applied to a bearing face.
+  const parts = [arcRingX(machinedSeatFaceR(rSeat, window.lo, window.hi, turnedSegs), rSeat + wallCm,
+    window.lo, window.hi, x0, x1, segsIn(window.lo, window.hi))];
+  for (const [lo, hi] of ribWindows) {
+    if (lo < window.lo - 1e-9 || hi > window.hi + 1e-9)
+      throw new Error(`bearingSaddleX: the rib window ${lo}..${hi} deg stands outside the ${window.lo.toFixed(4)}..${window.hi.toFixed(4)} deg half it is asked to carry - a rib across the parting plane would machine the two halves of a split bearing into one ring (issue #47 ask 1)`);
+    parts.push(arcRingX(rSeat + wallCm, ribOutR, lo, hi, x0, x1, segsIn(lo, hi)));
+  }
+  return mergeGeometries(parts.map(forMerge), false);
+}

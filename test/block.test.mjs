@@ -189,11 +189,15 @@ const GEOM_EPS = 1e-6;
 // moved because the slice moved them, on purpose and in the open; every number that did not
 // move is why this law still earns its keep - it is what catches a later OHV or bearing slice
 // shifting the shipped casting by accident.
-// READ_EPS: a Box3 read of a Float32 attribute off a rounded-box fillet, held to
-// 1e-3 cm - a millimetre, two orders below every wall this file derives.
+// RE-TAKEN AGAIN AT THE SLICE 8W TREE (issue #47 ask 3): the same census re-run on this tree
+// reports solids 60 and distinctParts 60 - three more members, main-saddle-x11 / -x0 / -x-11, the
+// cast housings the upper half of each central main bearing stands in - and again reports
+// crankcaseVerts 365, the casting box, the pan rails and the oil pan unchanged to the last digit
+// (a5c925ac3082599e0191feb91952dc81d319c0b7d53a6b6e122c471be5b6b9ad tmp/v8-8w-census.out). Nothing
+// was lowered: the only numbers that moved are the two this slice moved, on purpose and in the open.
 const DOHC_BASELINE = {
-  solids: 57,
-  distinctParts: 57,
+  solids: 60,
+  distinctParts: 60,
   crankcaseVerts: 365, // the plain OD/ID lathe at 72 segments
   box: [-26.5, 26.5, -21.846, 21.846, -15.05, 21.846],
   panRails: [-22, 22, -3.1996, 3.1996, -11.6, -11.15],
@@ -1194,4 +1198,162 @@ test('issue #47: every published main way stands clear of the line-bore parting 
     () => splitDrilledRingX(SHELL_IN, SHELL_OUT, 10, 11, inGap, SPEC.oil.feedDrillR, 40, seat.lineBorePlaneDeg, seat.partGapDeg),
     /parting gap/,
     `splitDrilledRingX accepted a way at psi ${inGap}, i.e. in the ${seat.partGapDeg} deg gap of the plane at ${seat.lineBorePlaneDeg} deg`);
+});
+
+// issue #47 ask 1 (slice 8V) machined every main shell as the two line-bored halves a
+// bearing is assembled from. Half a shell is only a bearing if something holds it: issue
+// #47 Measured 2 reads that no cast iron stands over a central main bore, and the ray
+// reading below is that measurement, taken off the drawn triangles rather than off the
+// iron map (tmp/v8-8w-tie.out reads void from the seat bore out to 9.10 cm at psi 90 of
+// every central main of both builds, with the crankcase drum wall as the first iron at
+// 9.40, while the SAME ray straight down at psi 270 meets main-neck-x{c} iron from 3.50
+// all the way out: the lower half has a carrier, the upper half has none).
+// The measures are the repo's own radial idiom (test/support/ray-triangles.mjs, the same
+// Möller-Trumbore walk test/support/drilled-way.mjs gates the oil ways with), and a shell
+// may not carry itself: only casting iron counts, so the bearingShell members are excluded.
+const UPPER_CARRIER = 'issue #47 ask 3 (slice 8W): the upper half of a main bearing shell stands in casting iron machined at the seat radius';
+const SEAT_TOL = 0.05; // a faceted machined arc: a chord of the 3.45 bore at 40 facets stands 0.0053 cm inside it
+const TIE_DEG = 24; // degrees of a carrier that must reach a published casting wall; a point touch is not a carrier
+const UPPER_MAINS_X = [11, 0, -11]; // the central mains issue #47 measures: the fore/aft pair rides the end discs' bushes
+
+/** Radial readings over one main bore: for each azimuth, where the first casting-iron face
+ * stands and where the last one does, measured on the drawn triangles of the iron that
+ * reaches this band. `psi` runs the upper half; a hole in it is a half shell with nothing over it. */
+const upperReadings = async (THREE, ironMeshes, c, rLo, rHi) => {
+  const { raycast, trisOf } = await import('./support/ray-triangles.mjs');
+  const box = new THREE.Box3();
+  // Members whose own box reaches this band in x AND whose iron crosses the shell of
+  // radius rHi about the main axis: that keeps the neck tower (which runs out through
+  // the drum wall) and the drum itself, and drops iron that stands in another band.
+  const inBand = ironMeshes.filter((m) => {
+    box.setFromObject(m);
+    const span = (lo, hi) => (lo <= 0 && hi >= 0 ? 0 : Math.min(Math.abs(lo), Math.abs(hi)));
+    const corner = (y, z) => Math.hypot(y, z);
+    const ys = [box.min.y, box.max.y];
+    const zs = [box.min.z, box.max.z];
+    // distance from the main axis to the box: the drum's own box straddles the axis in
+    // y and z, so its nearest iron stands at the bore of its shell, not at a corner.
+    const rMin = Math.hypot(span(box.min.y, box.max.y), span(box.min.z, box.max.z));
+    const rMax = Math.max(...ys.flatMap((y) => zs.map((z) => corner(y, z))));
+    return box.max.x >= c - 0.9 && box.min.x <= c + 0.9 && rMin <= rHi && rMax >= rLo;
+  });
+  const tris = trisOf(inBand);
+  const o = new THREE.Vector3(c, 0, 0);
+  const rows = [];
+  for (let psi = 2; psi <= 178; psi += 2) {
+    const d = new THREE.Vector3(0, Math.cos(psi * Math.PI / 180), Math.sin(psi * Math.PI / 180));
+    rows.push({ psi, hits: raycast(tris, o, d, rLo - 0.05, rHi + 0.05) });
+  }
+  return { rows, ironMembers: inBand.map((m) => m.name) };
+};
+
+test(`${UPPER_CARRIER}: the drawn casting backs every 2 degrees of a central main's upper half at the seat bore, both builds`, async () => {
+  const seat = SPEC.block.mainSeat;
+  const offenders = [];
+  const rows = [];
+  for (const variant of [SPEC.build.variant, 'ohv']) {
+    const { THREE, block } = await drawnBlock(variant);
+    const iron = block.children.filter((m) => m.userData.solid && m.material?.name === 'castIronBlock');
+    for (const c of UPPER_MAINS_X) {
+      const { rows: rd, ironMembers } = await upperReadings(THREE, iron, c, seat.boreCm, ID);
+      const atSeat = (h) => Math.abs(h.t - seat.boreCm) <= SEAT_TOL; // a faceted machined arc stands a hair inside the radius it is bored at
+      const backed = rd.filter((r) => r.hits.length && atSeat(r.hits[0]));
+      const gapRun = rd.length - backed.length;
+      const top = rd.find((r) => r.psi === 90);
+      rows.push(`${variant} main x${c}: ${backed.length} of ${rd.length} azimuths backed at the ${seat.boreCm} seat bore (iron in the band: ${ironMembers.join(', ') || 'none'}; straight up at psi 90 the first iron face stands at ${top.hits.length ? top.hits[0].t.toFixed(4) : 'nothing'} cm)`);
+      if (backed.length !== rd.length)
+        offenders.push(`${variant} main x${c}: ${gapRun} of ${rd.length} azimuths over the upper half of the bore have no casting iron machined at the seat radius - the widest run starts at psi ${rd.find((r) => !r.hits.length || !atSeat(r.hits[0]))?.psi}; the ${seat.boreCm} shell half it is supposed to hold floats in the crank chamber (issue #47 Measured 2)`);
+    }
+  }
+  console.log(`${UPPER_CARRIER} readings:\n  ${rows.join('\n  ')}`);
+  assert.equal(offenders.length, 0, offenders.join('\n'));
+});
+
+test(`${UPPER_CARRIER}: and the carrier that backs it crosses a published casting wall over a real footprint, it does not end in mid air`, async () => {
+  const { raycast, trisOf } = await import('./support/ray-triangles.mjs');
+  const THREE = await import('three');
+  const seat = SPEC.block.mainSeat;
+  const wall = ID; // SPEC.block.crankcaseRadius: the drum's inner wall, the wall main-neck-x{c} already sinks through
+  const offenders = [];
+  const rows = [];
+  for (const variant of [SPEC.build.variant, 'ohv']) {
+    const { block } = await drawnBlock(variant);
+    const iron = block.children.filter((m) => m.userData.solid && m.material?.name === 'castIronBlock');
+    for (const c of UPPER_MAINS_X) {
+      const { rows: rd, ironMembers } = await upperReadings(THREE, iron, c, seat.boreCm, ID);
+      // the members that actually stand on the seat bore: named by the measurement, not by a list
+      // and only for the faces that ARE at the seat radius: the drum wall is cast iron too, and a reading that counted every face in the band would let the drum carry its own bearing
+      const atSeat = (h) => Math.abs(h.t - seat.boreCm) <= SEAT_TOL;
+      const backedNames = new Set(rd.filter((r) => r.hits.length && atSeat(r.hits[0])).flatMap((r) => r.hits.filter(atSeat).map((h) => h.label)));
+      const carriers = iron.filter((m) => backedNames.has(m.name));
+      // A carrier ties into the casting when its own iron spans the wall plane: the same radial
+      // ray that meets its machined seat face must leave it on the far side of the wall, which is
+      // how src/render/block.js main-neck-x{c} ties too (its iron ends at lug.zBottom -11.5, inside
+      // the drum wall that runs from 9.4 to 11.6). A face exactly at 9.4 would be a butt joint, and
+      // a face short of it is iron ending in mid air.
+      let crossed = 0;
+      let endsAt = 0;
+      for (const m of carriers) {
+        const tris = trisOf(m);
+        const o = new THREE.Vector3(c, 0, 0);
+        for (let psi = 2; psi <= 178; psi += 2) {
+          const d = new THREE.Vector3(0, Math.cos((psi * Math.PI) / 180), Math.sin((psi * Math.PI) / 180));
+          const probe = raycast(tris, o, d, seat.boreCm - 0.05, OD + 0.1);
+          if (probe.length && probe.at(-1).t >= wall - SEAT_TOL) { crossed += 1; endsAt = Math.max(endsAt, probe.at(-1).t); }
+        }
+      }
+      const reach = Math.max(0, ...rd.flatMap((r) => r.hits.map((h) => h.t)));
+      rows.push(`${variant} main x${c}: carriers standing on the ${seat.boreCm} seat bore: ${carriers.map((m) => m.name).join(', ') || 'none'}; their iron spans the ${wall} drum wall over ${crossed * 2} deg of the upper half and ends at ${endsAt.toFixed(4)} cm (the wall runs ${wall}..${OD}); farthest cast iron out ${reach.toFixed(4)} cm`);
+      if (crossed * 2 < TIE_DEG)
+        offenders.push(`${variant} main x${c}: the carrier over this bore spans the published ${wall} cm casting wall over ${crossed * 2} deg, against the ${TIE_DEG} deg a main bearing housing has to stand on - iron that ends in mid air is a bracket hanging in the crank chamber, not a carrier (issue #47 ask 3)`);
+    }
+  }
+  console.log(`${UPPER_CARRIER} tie-in readings:\n  ${rows.join('\n  ')}`);
+  assert.equal(offenders.length, 0, offenders.join('\n'));
+});
+
+/*
+ * Third ask-3 clause: the saddle reaches the casting wall through ribs, and the rib windows were
+ * chosen because they are the runs the LINER COLUMNS leave open (tmp/v8-8w-ribs-probe.mjs). This law
+ * is that choice gated rather than narrated: the closest the carrier's own iron comes to any cylinder
+ * liner must clear the one published casting-to-casting air this repo has, SPEC.block.crankCastAirCm.
+ * Measured on the drawn tree: 1.5184 cm in both builds, at the housing's corner beside the bore
+ * tunnel (45d140cf7e42b81ba360e97c4e4b4d983dbe0a6df9e6493e85a788e075d96dfd tmp/v8-8w-liner.out). The
+ * floor is published, not pinned from that reading, so the law stays armed if a later slice moves the
+ * carrier or the liners.
+ */
+test(`${UPPER_CARRIER}: and its ribs pass the cylinder liners with the published air between the castings`, async () => {
+  const floor = B.crankCastAirCm;
+  const offenders = [];
+  const rows = [];
+  for (const variant of [SPEC.build.variant, 'ohv']) {
+    const { THREE, block: b } = await drawnBlock(variant);
+    const carrier = b.children.filter((m) => /^main-saddle-/.test(m.name));
+    const liners = b.children.filter((m) => /^liner-cyl/.test(m.name));
+    assert.equal(carrier.length, UPPER_MAINS_X.length, `${variant}: the tree draws ${carrier.length} bearing saddles, the casting needs one per central main (${UPPER_MAINS_X.length})`);
+    assert.ok(liners.length, `${variant}: no liners to measure the carrier against`);
+    const pts = [];
+    for (const m of liners) {
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+    }
+    let best = Infinity;
+    let at = null;
+    let who = null;
+    for (const m of carrier) {
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const q = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        for (const p of pts) {
+          const d = q.distanceTo(p);
+          if (d < best) { best = d; at = [q.x, q.y, q.z].map((v) => v.toFixed(2)); who = m.name; }
+        }
+      }
+    }
+    rows.push(`${variant}: closest carrier-to-liner iron ${best.toFixed(4)} cm (${who} at y ${at[1]} z ${at[2]})`);
+    if (best < floor)
+      offenders.push(`${variant}: the bearing carrier stands ${best.toFixed(4)} cm from a cylinder liner, against the ${floor} cm least air any two castings of this block keep between them (SPEC.block.crankCastAirCm) - a rib that reaches the wall through a window the liners occupy will not cast`);
+  }
+  console.log(`${UPPER_CARRIER} liner clearance readings:\n  ${rows.join('\n  ')}`);
+  assert.equal(offenders.length, 0, offenders.join('\n'));
 });
