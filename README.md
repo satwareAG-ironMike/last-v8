@@ -147,7 +147,7 @@ carry different metalness and roughness laws - see the G7 row in `GATES.md`.
 | `npm test` | the unit gates: kinematics, timing, heads, manifolds, stand, camera rig, view controls, oil-path connectivity (`test/oil.test.mjs`) |
 | `npm run smoke` | the page loads in headless Chromium with zero console errors and a rendered WebGL frame |
 | `node test/controls.smoke.mjs` | G6: every control driven through real CDP mouse/key events |
-| `node test/screenshots.mjs` | G7: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/` |
+| `node test/screenshots.mjs` | G7: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/`. The harness pins the rasteriser (`--use-gl=angle --use-angle=swiftshader`, the backend a CI runner has) and the gate refuses a pinned read taken on another backend; a pin gets the frame budget published in the `SETTLE` block, so a starved software rasteriser refuses with a named number instead of looking like a broken engine |
 | `node scripts/valve-train-audit.mjs --check` | re-derives every published valve-train claim (lift, durations, lobe bands, valve/piston clearance) from `src/engine/spec.js` and refuses a claim the geometry no longer measures; `npm test` runs the same check through `test/release.test.mjs` (issue #57) |
 | `node scripts/ledger-audit.mjs` | recomputes every `gate-sig` from the recipe and resolves every cited `output-sha256` to the file it names |
 
