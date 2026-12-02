@@ -566,6 +566,42 @@ test('the screenshot gate pictures the spark in CUTAWAY at the two slowmo factor
   assert.ok(/viewsDiffer\('sparkLit', 'sparkOff'/.test(src), 'the gate never compares the lit picture with the picture past the burn window, so a flash that changes nothing on screen would pass');
 });
 
+// Slice 8R (issue #91): every floor above compares readings taken on a rasteriser this harness
+// never chose. Measured on ONE pinned pose, ONE camera pose (84.4, -117.6, 104.5) and ONE
+// sample anchor (748, 391), the published spark disc reads 187.92 on "ANGLE (NVIDIA
+// Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL ES 3.2)" (tmp/v8-8r-w3-default.out)
+// and 183.91 on "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)),
+// SwiftShader driver)" (tmp/v8-8r-w3-soft.out), and the published 185 sits between those two
+// readings of the same tree. The 183.89 row P1-G6 refused on (tmp/v8-8qc-shots.out) is the
+// SwiftShader one; two renders inside ONE launch read byte-identically on either backend
+// (tmp/v8-8r-warrant2.out, tmp/v8-8r-w3-soft.out), so the spread is launch-to-launch backend
+// choice, not the flash and not the anchor.
+test('the screenshot harness pins the WebGL backend instead of letting chromium pick one per launch', () => {
+  const src = readFileSync('test/support/browser.mjs', 'utf8');
+  for (const flag of ['--use-gl=angle', '--use-angle=swiftshader'])
+    assert.ok(src.includes(`'${flag}'`), `test/support/browser.mjs launches chromium without '${flag}', so the rasteriser the pixel floors were measured on is chromium's choice per launch (one pinned pose read 187.92 on ANGLE-on-GL and 183.91 on SwiftShader: tmp/v8-8r-w3-default.out against tmp/v8-8r-w3-soft.out)`);
+});
+
+test('the gate names the backend its floors derive from and refuses a pinned read taken on another', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  assert.ok(/const RASTER_BACKEND = '[a-z]+';/.test(src), 'the gate publishes no backend its floors derive from, so a published floor is a number measured on an unnamed rasteriser (issue #91)');
+  assert.ok(/WEBGL_debug_renderer_info/.test(src) && /UNMASKED_RENDERER_WEBGL/.test(src), 'the gate never reads which rasteriser the page actually got, so it cannot tell a hardware-GL frame from a software-rasterised one');
+  const at = src.indexOf('const takePin');
+  assert.ok(at > 0, 'the gate has no takePin, so there is no single place every pinned read goes through');
+  const body = src.slice(at, src.indexOf('const takeSettle', at));
+  assert.ok(/RASTER_BACKEND/.test(body), 'takePin pins a crank pose without checking the rasteriser the read is about to be taken on');
+  assert.ok(/bad\.push/.test(body), 'takePin reads the backend but never refuses a read taken on a different one');
+});
+
+test('the recorded backend line carries the published token, not the driver string', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const at = src.indexOf('console.log(`webgl backend');
+  assert.ok(at > 0, 'the gate prints no backend line, so a recorded run never states which rasteriser its pixel floors were measured on');
+  const line = src.slice(at, src.indexOf('\n', at));
+  assert.ok(/RASTER_BACKEND/.test(line), `the backend line does not print the published token:\n  ${line}`);
+  assert.ok(!/UNMASKED_RENDERER_WEBGL/.test(line), `the backend line pastes a per-launch driver string into a hashable record line, which is the volatile field issue #43 keeps out of the record:\n  ${line}`);
+});
+
 // Slice 8F-5, measured on the same pair the law above names. The tip line printed the disc and
 // ring MEANS, and the means are what this rasteriser does not reproduce: 187.92 / 187.92 /
 // 187.93 / 188.15 for the disc and 41.37 / 41.12 / 41.16 for the ring, for one pinned pose at
