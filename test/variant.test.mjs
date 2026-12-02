@@ -235,7 +235,7 @@ test('both builds assemble into the shell: no two drawn members share the name t
     }
     const insp = view.inspectables();
     assert.ok(insp.length > 0, `${id}: PART INSPECTION offers ${insp.length} members for this build`);
-    for (const probe of ['main-shell-x11', 'oil-pan', 'liner-cyl1']) {
+    for (const probe of ['main-shell-x11+', 'main-shell-x11-', 'oil-pan', 'liner-cyl1']) {
       const hit = insp.find((p) => p.name === probe);
       assert.ok(hit, `${id}: PART INSPECTION does not offer "${probe}", which this build draws`);
       const focused = view.focusPart(hit.name);
@@ -283,11 +283,15 @@ test('CUTAWAY, EXPLODED VIEW and ASSEMBLE run on both builds, and the teardown s
     assert.ok(b.min[2] > floor, `${id}: the exploded assembly reaches down to z ${b.min[2].toFixed(4)}, through its own cell floor plate at ${floor.toFixed(4)} (src/engine/view.js explodeLift reads the floor the hoist lifts off)`);
 
     // PART INSPECTION while the engine is taken apart - the row's inspectability clause.
-    const hit = view.inspectables().find((p) => p.name === 'main-shell-x11');
-    assert.ok(hit, `${id}: PART INSPECTION does not offer main-shell-x11 while the engine is exploded`);
-    const focused = view.focusPart(hit.name);
-    assert.ok(focused, `${id}: inspecting "${hit.name}" while exploded produced ${JSON.stringify(focused)}`);
-    assert.ok(focused.explode, `${id}: ${hit.name} is inspected but has no place in the teardown chain: ${JSON.stringify(focused.explode)}`);
+    // Issue #47 ask 1 (slice 8V): a main shell is two line-bored halves, so the teardown has to
+    // offer and move both of them, not one ring that could never have been assembled anyway.
+    for (const probe of ['main-shell-x11+', 'main-shell-x11-']) {
+      const hit = view.inspectables().find((p) => p.name === probe);
+      assert.ok(hit, `${id}: PART INSPECTION does not offer ${probe} while the engine is exploded`);
+      const focused = view.focusPart(hit.name);
+      assert.ok(focused, `${id}: inspecting "${hit.name}" while exploded produced ${JSON.stringify(focused)}`);
+      assert.ok(focused.explode, `${id}: ${hit.name} is inspected but has no place in the teardown chain: ${JSON.stringify(focused.explode)}`);
+    }
     view.clearInspect();
 
     // ASSEMBLE: back to the installed datum with nothing left hanging.
