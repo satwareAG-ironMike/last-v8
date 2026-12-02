@@ -148,6 +148,18 @@ export async function withPage(opts = {}, fn) {
         '--disable-extensions',
         '--disable-dev-shm-usage',
         '--enable-unsafe-swiftshader',
+        // Slice 8R (issue #91): the rasteriser is pinned here instead of being chromium's
+        // choice per launch. Measured on ONE pinned pose, ONE camera pose (84.4, -117.6,
+        // 104.5), ONE distance (174.095031) and ONE sample anchor (748, 391): the published
+        // spark disc reads 187.92 on "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060/
+        // PCIe/SSE2, OpenGL ES 3.2)" (tmp/v8-8r-w3-default.out) and 183.91 on
+        // "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)),
+        // SwiftShader driver)" (tmp/v8-8r-w3-soft.out), and the floor test/screenshots.mjs
+        // published sits between those two readings of one tree. SwiftShader is the backend
+        // a GitHub runner has, so pinning it makes a local run and a CI run measure the same
+        // machine; test/screenshots.mjs names the backend and refuses a read on another.
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
         '--hide-scrollbars',
         `--window-size=${win}`,
         'about:blank',

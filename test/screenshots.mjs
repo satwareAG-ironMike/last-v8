@@ -693,6 +693,35 @@ const takeShot = (capture) => async (file) => {
   writeFileSync(path, png);
   return { path, bytes: png.length };
 };
+// The rasteriser every pixel floor in this file is measured on, named because the floors are
+// distances between rendered frames and a frame is only comparable with a floor if the reader
+// knows what drew it. test/support/browser.mjs launches chromium with --use-angle=swiftshader,
+// which is the backend a GitHub runner has. Measured (issue #91): one pinned pose, one camera
+// pose (84.4, -117.6, 104.5) and one sample anchor (748, 391) read spark disc 187.92 on
+// ANGLE-on-GL (tmp/v8-8r-w3-default.out) and 183.91 on SwiftShader (tmp/v8-8r-w3-soft.out).
+const RASTER_BACKEND = 'swiftshader';
+const READ_BACKEND = `(() => {
+  const gl = window.__v8.renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+})()`;
+/** The backend each pin measured, cleared once per gate session by reportBackend(). */
+const backendReads = [];
+/**
+ * One record line per gate session. It carries the published token and the read count, not the
+ * driver string: the driver text is per-launch and per-process, which is the volatile field
+ * issue #43 keeps out of a hashable line. The raw string reaches the record only inside a
+ * refusal, where it is the evidence.
+ */
+const reportBackend = () => {
+  const seen = backendReads.map((r) => String(r || '').toLowerCase());
+  const off = [...new Set(seen.filter((r) => !r.includes(RASTER_BACKEND)))];
+  const mixed = new Set(seen).size > 1;
+  console.log(`webgl backend ${RASTER_BACKEND}: ${backendReads.length} pinned reads, ${off.length || mixed ? 'some taken on another rasteriser' : 'all taken on the rasteriser these floors derive from'}`);
+  if (off.length || mixed)
+    bad.push(`webgl backend: ${backendReads.length} pinned reads were taken on ${[...new Set(backendReads.map(String))].join(' | ')}, so this run compared frames drawn by different rasterisers against one published floor (issue #91)`);
+  backendReads.length = 0;
+};
 /**
  * Pin the crank angle and let the loop repaint the poses from it. The wait is a measured
  * frame count, never a wall clock: the OHV home shot printed `lit 27.7%` in one run and
@@ -707,7 +736,17 @@ const takePin = (evalJs) => async (theta) => {
   await evalJs('window.__v8.state.theta = ' + theta + '; window.__v8.settleView(); "ok"');
   for (let i = 0; i < 90; i++) {
     await sleep(120);
-    if ((await evalJs('window.__v8.frameCount()')) - from >= 4) return;
+    if ((await evalJs('window.__v8.frameCount()')) - from >= 4) {
+      // The floors below are distances between rendered frames, so every read that follows a
+      // pin has to be taken on the rasteriser those floors were measured on. Chromium picks a
+      // backend per launch unless test/support/browser.mjs pins one, and issue #91 measured
+      // what that costs: one pinned pose read 187.92 on ANGLE-on-GL and 183.91 on SwiftShader.
+      const raw = String(await evalJs(READ_BACKEND) ?? '');
+      if (!raw.toLowerCase().includes(RASTER_BACKEND))
+        bad.push(`webgl backend: after pinning crank ${theta} the page renders on "${raw}", not on the ${RASTER_BACKEND} rasteriser these floors derive from, so the readings that follow this pin cannot be compared with them (issue #91)`);
+      backendReads.push(raw);
+      return;
+    }
   }
   throw new Error('the page produced no animation frames after pinning crank ' + theta);
 };
@@ -1271,6 +1310,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   if (warnings.length) console.log(`warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`${errors.length} console/CDP error(s) while the gate rendered its pictures`);
+  reportBackend();
 
 });
 
@@ -1478,6 +1518,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
   if (warnings.length) console.log(`ohv warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`ohv console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`ohv: ${errors.length} console/CDP error(s) while the gate rendered its OHV pictures`);
+  reportBackend();
 });
 
 // ---- row P1-G6: the spark in CUTAWAY at 1/10 and 1/50, and past its burn window ----------
@@ -1688,6 +1729,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   if (warnings.length) console.log(`spark warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`spark console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`spark: ${errors.length} console/CDP error(s) while the gate rendered its spark pictures`);
+  reportBackend();
 });
 
 finish();
