@@ -166,7 +166,15 @@ const CLAIMS = [
   ['outline min curvature cm', out.perValve.exhaust.outlineMinCurvatureCm, 0.4, 5e-4],
   ['outline max radius cm', out.perValve.exhaust.outlineMaxRadiusCm, 3.1, 5e-4],
   ['base circle read back cm', out.perValve.exhaust.baseCircleReadBackCm, 2.0, 5e-4],
-  ['worst valve/piston clearance cm', out.clearance.worstValveToPistonCm, 0.2093, 5e-4],
+  // Re-derived from a recorded run at slice 8U (issue #57). The 0.2093 this entry used to
+  // pin is the reading a 17 Nov record took on the valve row before row P1-G13 re-proportioned
+  // it (5888fd59194809b3f775664117c65b7573d2c5a73865f532136b9b3c23ae8795, tmp/v8-a1g1-audit.out,
+  // which reads "published 0.2093 measured 0.2093"); fifteen hours later the same generator
+  // measured 0.3163 on the re-proportioned 4.4 / 4.0 cm disc row
+  // (883c57a167c29585618b81b6e9b4a0f17c65982a7cee43b47689f4c97e5663bc, tmp/v8-plug-valveaudit.out),
+  // and 0d061ce - the first commit carrying this script - already fails the claim. Nothing in
+  // the suite ran the audit, so the drift was silent. test/release.test.mjs now runs `--check`.
+  ['worst valve/piston clearance cm', out.clearance.worstValveToPistonCm, 0.3163, 5e-4],
   ['near-TDC lift cm', out.clearance.maxLiftNearTdcCm.measured, 0.5781, 5e-4],
 ];
 
