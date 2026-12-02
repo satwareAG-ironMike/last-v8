@@ -30,7 +30,7 @@ import { ohvBearings, ohvHousing, ohvLifterGallery, panPlanes, variantEntry } fr
 import { TURNED_SEGMENTS } from '../engine/ohv.js'; // the angular step this variant turns its bores at
 import { oilNetwork } from '../engine/oil.js';
 import { boxInBank, worldBox, latheX, latheBank, machinedArc, machinedCircle } from './parts.js';
-import { drilledRingX, ringX } from './machining.js';
+import { drilledRingX, ringX, splitDrilledRingX, splitRingX } from './machining.js';
 import { alignX, circleHole, extrude } from './primitives.js';
 
 const B = SPEC.block;
@@ -412,7 +412,11 @@ export function createBlock(materials, variantId = SPEC.build.variant) {
     const x0 = c - 0.9;
     const x1 = c + 0.9;
     const name = `main-shell-x${c}`;
-    const feed = OILNET.feeds.find((f) => f.part === name);
+    // The published network names the BEARING it feeds; the drawing names the two halves that
+    // bearing is machined from (issue #47 ask 1, slice 8V). The lookup maps the drawn name onto
+    // the member by dropping the half suffix, so a feed can name either half and still find the
+    // main it belongs to.
+    const feed = OILNET.feeds.find((f) => f.part.replace(/[+-]$/, '') === name);
     // A1-G4 / issue #8 item 5 (slice 8D-2b): the shell is machined with its own
     // drilled oil way, bored radially at the azimuth its published feed arrives
     // from. Slice 8Q-a put the OHV fore and aft mains on this same branch: their
@@ -420,11 +424,22 @@ export function createBlock(materials, variantId = SPEC.build.variant) {
     // shells of both builds carry a drilling. The plain-ring branch stays as the
     // derivation it is - a main the published network does not feed gets no way
     // bored to nowhere.
-    const shell = feed
-      ? drilledRingX(SHELL_IN, SHELL_OUT, x0 + 0.05, x1 - 0.05, feed.az, SPEC.oil.feedDrillR, 40)
-      : latheX(ringX(SHELL_OUT, SHELL_IN, x0 + 0.05, x1 - 0.05), 40);
-    const sh = put(name, shell, materials.bearingShell);
-    if (feed) sh.userData.oilAz = [feed.az];
+    // issue #47 ask 1 (slice 8V): the shell is machined as the two halves a line-bored seat
+    // bore is assembled from, parted at SPEC.block.mainSeat.lineBorePlaneDeg with
+    // SPEC.block.mainSeat.partGapDeg, because a full 360 deg shell cannot reach its journal on
+    // this crank (issue #47 Measured 1). The names keep the shell prefix and gain the half they
+    // stand on, exactly as main-cap-* and main-bolt-* already do: '+' over the bore, '-' under
+    // it, and the published drilling stands in the half its feed walks in from (az 270 in both
+    // builds, tmp/v8-8v-az.out).
+    const seat = SPEC.block.mainSeat;
+    const halves = feed
+      ? splitDrilledRingX(SHELL_IN, SHELL_OUT, x0 + 0.05, x1 - 0.05, feed.az, SPEC.oil.feedDrillR, 40, seat.lineBorePlaneDeg, seat.partGapDeg)
+      : splitRingX(SHELL_IN, SHELL_OUT, x0 + 0.05, x1 - 0.05, 40, seat.lineBorePlaneDeg, seat.partGapDeg);
+    const fedSide = halves.fedSide ?? 1; // splitDrilledRingX always names it; a plain ring has no way
+    for (const [side, geo] of [[1, halves.upper], [-1, halves.lower]]) {
+      const sh = put(`${name}${side > 0 ? '+' : '-'}`, geo, materials.bearingShell);
+      if (feed && side === fedSide) sh.userData.oilAz = [feed.az];
+    }
     if (c === MAIN_CAPS_X[0] || c === MAIN_CAPS_X[4]) continue; // fore/aft mains ride the end discs
     if (H) {
       for (const sgn of [1, -1]) {

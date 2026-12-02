@@ -131,7 +131,7 @@ const rule = (re, family, stage) => ({ re, family, stage });
  *          that bore. Splitting them into two chains lets a piston overtake the
  *          head it came out of, which is exactly what the first measurement of
  *          this table showed (pistons at 34.6 cm, heads at 12.0 cm).
- *   down : crank -> main bearing shells -> main caps -> cap bolts -> oil pan
+ *   down : crank -> main bearing shell halves -> main caps -> cap bolts -> oil pan
  *          (+ its drain plug, which travels with the pan)
  *   fore : fore end disc -> fore main bushing -> cam drive sprocket (all slid off the nose)
  *   aft  : aft end disc -> aft main bushing -> flywheel (unbolted from the flange)
@@ -149,7 +149,7 @@ const rule = (re, family, stage) => ({ re, family, stage });
 export function explodeRules() {
   return [
     rule(/^crank$/, 'down', 1),
-    rule(/^main-shell-x-?[\d.]+$/, 'down', 2),
+    rule(/^main-shell-x-?[\d.]+[-+]$/, 'down', 2), // issue #47 ask 1: a main shell is two line-bored halves, and both come off with it
     rule(/^main-cap-/, 'down', 3),
     rule(/^main-bolt-/, 'down', 4),
     rule(/^oil-pan$/, 'down', 5),
@@ -420,7 +420,9 @@ export function partLabel(name) {
   if (name === 'sprocket') return 'Cam drive sprocket (18 teeth -> cams turn at half crank)';
   if (/^main-cap-/.test(name)) return `Main bearing cap - station ${name.slice(9)}`;
   if (/^main-bolt-/.test(name)) return `Main cap bolts - station ${name.slice(10)}`;
-  if (/^main-shell-/.test(name)) return `Main bearing shell - station ${name.slice(11)}`;
+  const mainShell = /^main-shell-x(-?[\d.]+)([-+])?$/.exec(name);
+  if (mainShell)
+    return `Main bearing shell - station ${mainShell[1]}${mainShell[2] ? ` (${mainShell[2] === '+' ? 'upper' : 'lower'} half, parted at the line bore)` : ''}`;
   if (/^main-bush-/.test(name)) return `Front/rear main bushing (${name.slice(10)})`;
   if (/^end-disc-/.test(name)) return `Block end disc (${name.slice(9)}) - the face the stand locates on`;
   if (name === 'oil-pan') return 'Oil pan (cast steel, on the pan rails)';

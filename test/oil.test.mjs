@@ -15,7 +15,8 @@
 //   the wall band - ID 9.4 / OD 11.6 about the crank axis, mid radius 10.5, so a
 //     gallery bored at the mid radius holds (OD-ID)/2 - housingWall = 0.5 cm of
 //     bore with SPEC.cam.bearing.housingWall 0.60 cm of iron left on BOTH sides;
-//   the main bearings - 5 at MAIN_CAPS_X, each drawn as main-shell-x*, measured
+//   the main bearings - 5 at MAIN_CAPS_X, each drawn as the two line-bored halves
+//   main-shell-x*+ / main-shell-x*- (issue #47 ask 1), measured
 //     radial band 2.7500..3.4500 in both variants, so a feed ends on 3.4500;
 //   the rod bearings - 4 at SPEC.block.stations, drawn rod big-end bore band
 //     2.4500..3.1000 over a 2.4 cm crank pin: the film is the 0.05 between them;
@@ -324,8 +325,10 @@ test('oil: the main gallery is bored in the crankcase wall band and leaves the p
     assert.equal(s.galleryMidR, MID_R, `${id}: the gallery does not sit on the wall band mid radius`);
     assert.equal(net.galleries.every((g) => g.r === s.galleryR), true, `${id}: a gallery has another radius`);
 
-    // the carriers the gallery has to underlie are the ones the block draws
-    const carriers = ['main-bush-fore', 'main-bush-aft'].concat(MAIN_CAPS_X.map((c) => `main-shell-x${c}`))
+    // the carriers the gallery has to underlie are the ones the block draws (issue #47 ask 1,
+    // slice 8V: each main is drawn as two halves, and the gallery has to run past both of them)
+    const carriers = ['main-bush-fore', 'main-bush-aft']
+      .concat(MAIN_CAPS_X.flatMap((c) => [`main-shell-x${c}+`, `main-shell-x${c}-`]))
       .map((n) => boxOf(partOf(blk, n)));
     const reach = Math.max(...carriers.map((b) => Math.max(Math.abs(b.min.x), Math.abs(b.max.x))));
 
@@ -378,9 +381,20 @@ test('oil: every main bearing is fed from the gallery and the feed ends on its d
 
     for (const c of MAIN_CAPS_X) {
       const name = `main-shell-x${c}`;
-      const band = radialBand(blk, name);
-      assert.equal(Math.abs(band.hi - SHELL_OUT) < EPS, true, `${name} drawn band reaches ${band.hi}, not ${SHELL_OUT}`);
-      assert.equal(Math.abs(band.lo - SHELL_IN) < EPS, true, `${name} drawn bore is ${band.lo}, not ${SHELL_IN}`);
+      // issue #47 ask 1 (slice 8V): the main is drawn as two halves parted at
+      // SPEC.block.mainSeat.lineBorePlaneDeg, and a split may not shrink the bearing - both
+      // halves have to stand at the published radii, and together they fill the published band.
+      const halves = ['+', '-'].map((h) => radialBand(blk, `${name}${h}`));
+      for (const [h, b] of [['+', halves[0]], ['-', halves[1]]]) {
+        assert.equal(Math.abs(b.hi - SHELL_OUT) < EPS, true, `${name}${h} drawn band reaches ${b.hi.toFixed(4)}, not ${SHELL_OUT}`);
+        assert.equal(Math.abs(b.lo - SHELL_IN) < EPS, true, `${name}${h} drawn bore is ${b.lo.toFixed(4)}, not ${SHELL_IN}`);
+      }
+      const band = {
+        x: {
+          min: { x: Math.min(...halves.map((b) => b.x.min.x)) },
+          max: { x: Math.max(...halves.map((b) => b.x.max.x)) },
+        },
+      };
 
       const feed = feeds.find((f) => f.x === c);
       if (!feed) {
@@ -1031,7 +1045,8 @@ test('oil: every oil count is generated from the published position lists and ma
   assert.equal(drawn.size, 28, `the heads draw ${drawn.size} cam bearings, not 28`);
   for (const id of ['dohc', 'ohv']) {
     const blk = blockOf(id);
-    assert.equal(MAIN_CAPS_X.filter((c) => blk.getObjectByName(`main-shell-x${c}`)).length, 5, `${id}: fewer than 5 main shells are drawn`);
+    assert.equal(MAIN_CAPS_X.filter((c) => blk.getObjectByName(`main-shell-x${c}+`) && blk.getObjectByName(`main-shell-x${c}-`)).length, 5,
+      `${id}: fewer than 5 mains are drawn as the two line-bored halves issue #47 ask 1 requires`);
     assert.equal(blockOf('ohv').children.filter((o) => /^cam-bushing-\d+$/.test(o.name)).length, ohvBearings().stations.length,
       'the OHV block draws a different number of tunnel bushings than ohvBearings() publishes');
   }
