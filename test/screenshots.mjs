@@ -635,6 +635,13 @@ const PIXEL_FLOORS = {
   // measured noise 0.5865% against the cutaway pair's steady 1.5931%, while noise delta 220
   // already exceeds that pair's delta floor of 40 - read the 40 as a floor to clear, never as a
   // noise separation.
+  // Slice 8R (issue #91) names what that noise actually was: the harness did not pin a
+  // rasteriser, so a "same pose" control could compare one read on ANGLE-on-GL against one on
+  // ANGLE-on-SwiftShader. With test/support/browser.mjs pinning --use-angle=swiftshader the
+  // same-pose distance measures 0 of 101626 samples, worst luminance delta 0, in both recorded
+  // launches (tmp/v8-8r-swift-1.out, tmp/v8-8r-swift-2.out), so the load that produced the 596
+  // samples / 0.5865% of tmp/v8-8i-shots.out no longer changes the answer. The ceilings stay
+  // as published upper bounds, and the root cause is named here so nobody widens them again.
   samePose: { pctMax: 0.75, maxDeltaMax: 260 },
   // a pair of frame rates at one pose may not travel further than this run's own control did,
   // by more than the published margin. An absolute ceiling of the same size as the control's
@@ -1611,18 +1618,29 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
       bad.push(`spark ${label}: the page is running slowmo ${got} although the gate asked for ${want} (src/engine/animation.js:54 clamps to 0.02..1)`);
   };
   // The two published numbers this row's spark clauses are held to, declared here because the
-  // printed line states the verdict against them.
-  //   FLOOR: the lit tip's own light. Derived from the fixed build's measured 187.92
-  //     (tmp/v8-8f4-shots2.out) with 1.5 points of rasteriser slack. The ring stays the
-  //     relative reference it is measured against, without an equality demand of its own:
-  //     tmp/v8-8f4-nc-live.out showed a flash culled down to 172.6 still printing READS
-  //     against a 41-point ring, so "disc > ring" alone is not a floor.
+  // printed line states the verdict against them. Both are readings of a frame drawn by
+  // RASTER_BACKEND, which is why test/support/browser.mjs pins that backend (slice 8R, issue
+  // #91): one pinned pose measured 187.92 on ANGLE-on-GL and 183.91 on ANGLE-on-SwiftShader,
+  // so a floor derived on one backend is not a number the other one produces, and the old
+  // 185 sat between two readings of the same tree.
+  //   FLOOR: the lit tip's own light, measured on the pinned backend. The lit tip reads
+  //     183.91 at 1/10 and 183.91 at 1/50 in two recorded launches (tmp/v8-8r-swift-1.out,
+  //     tmp/v8-8r-swift-2.out; tmp/v8-8r-w3-soft.out reads the same pose outside the gate),
+  //     so the floor sits 3.91 points under that reading. Its job is the cull the ring
+  //     comparison cannot do: with the issue #52 depth test put back on the published spark
+  //     family the same tip reads 172.84 on this backend (tmp/v8-8r-w3-soft.out), 7.16 points
+  //     under the floor, while the same tip past its burn window reads 28.78 against a 42.86
+  //     ring - so "disc > ring" alone is still not a floor. The superseded value was 185, which sat
+  //     2.92 points under the ANGLE-on-GL reading 187.92 it was derived from
+  //     (tmp/v8-8f4-shots2.out; tmp/v8-8f4-nc-live.out showed that backend's cull at 172.6).
   //   TOLERANCE: how far the tip's measured light may move between the 1/10 and the 1/50
-  //     frame of ONE pinned pose. Derived from the spread five recorded runs measured -
-  //     187.92/187.92, 187.92/187.92, 187.93/187.92, 188.15/187.92 - worst 0.23 points,
-  //     published at 1.0. The number is a reading of a rendered frame, not a fact about the
-  //     pose; the pose itself is held to equality by the opacity and crank-angle clauses.
-  const SPARK_DISC_FLOOR = 185;
+  //     frame of ONE pinned pose. On the pinned backend that spread measures 0.00 in both
+  //     recorded launches (183.91 against 183.91) and the whole-frame pair measures 0 of
+  //     101626 samples differing, so 1.0 is slack, not a measured spread. The 0.23-point
+  //     spread the older records list (187.92 / 187.93 / 188.15) was the same comparison on
+  //     ANGLE-on-GL. The pose itself is held to equality by the opacity and crank-angle
+  //     clauses, not by this number.
+  const SPARK_DISC_FLOOR = 180;
   const SPARK_DISC_TOLERANCE = 1.0;
   const tipLine = (label, t) => `${label} plug-cyl${t.cyl} op ${t.opacity} at crank ${t.theta} slowmo ${t.slowmo} plane ${String(t.planeDist).padStart(7)} r ${t.radiusPx}px | disc peak ${t.disc.peak} over ${t.disc.samples} px, ring peak ${t.disc.ringPeak} over ${t.disc.ringSamples} px | ${t.disc.mean > t.disc.ringMean ? 'READS' : 'dark'} | ${t.opacity > 0 ? (t.disc.mean >= SPARK_DISC_FLOOR ? `clears the ${SPARK_DISC_FLOOR} floor` : `BELOW the ${SPARK_DISC_FLOOR} floor`) : 'flash off, floor not applicable'}`;
   const tipDetail = (label, t) => `detail ${label}disc mean ${t.disc.mean} over ${t.disc.samples} px, ring mean ${t.disc.ringMean} over ${t.disc.ringSamples} px, disc against ring ${t.disc.mean > t.disc.ringMean}`;
@@ -1715,7 +1733,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   if (process.argv.includes('--detail')) console.log('  ' + tipDetail('off      ', off));
 
   if (!(lit.disc.mean >= SPARK_DISC_FLOOR))
-    bad.push(`plug-cyl${sparkCyl.num} at its own spark instant reads disc mean ${lit.disc.mean} against its ring mean ${lit.disc.ringMean}, below the ${SPARK_DISC_FLOOR} this row publishes from the fixed build's measured 187.92: the flash is being culled by the metal it emits from (issue #52 measured 172.6 with the depth test answered)`);
+    bad.push(`plug-cyl${sparkCyl.num} at its own spark instant reads disc mean ${lit.disc.mean} against its ring mean ${lit.disc.ringMean}, below the ${SPARK_DISC_FLOOR} this row publishes from the ${RASTER_BACKEND} backend's measured 183.91: the flash is being culled by the metal it emits from (issue #52 measured 172.84 with the depth test answered on this backend)`);
   if (!(lit.disc.mean > lit.disc.ringMean))
     bad.push(`plug-cyl${sparkCyl.num} at its own spark instant reads disc mean ${lit.disc.mean} against its ring mean ${lit.disc.ringMean}: the flash is not visible in CUTAWAY`);
   if (!(lit.disc.mean > off.disc.mean))

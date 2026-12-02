@@ -535,12 +535,17 @@ test('the screenshot gate pictures the spark in CUTAWAY at the two slowmo factor
   assert.ok(/pixelGate\('spark pair 1\/10 vs 1\/50[^)]*PIXEL_FLOORS\.sparkPair/.test(src), 'the spark pair is compared without a published floor to state, so the record would print counts a reviewer cannot re-derive (issue #43)');
   // Amended after the live control (tmp/8f4-live-control.sh -> tmp/v8-8f4-nc-live.out): with
   // the depth test put back on the published spark family the flash dims from 187.92 to 172.6
-  // and the gate still printed READS, refusing only on the RING (41.42 against 41.37 in one
+  // (that control ran before the backend was pinned, so both numbers are ANGLE-on-GL
+  // readings; the pinned backend's pair is 183.91 against 172.84) and the gate still printed
+  // READS, refusing only on the RING (41.42 against 41.37 in one
   // run). The ring is background around the glow sphere and is not bit-exact between renders -
   // the fixed build itself printed 41.42 and 41.37 for one pose (tmp/v8-8f4-shots1.out,
   // tmp/v8-8f4-shots2.out) - so only the disc, the flash's own light, is held to equality, and
   // "disc > ring" alone is a relative test a dimmed flash passes: the lit disc also has to
-  // clear the floor this row publishes from the fixed build's measured 187.92.
+  // clear the floor this row publishes. As of slice 8R that floor is derived on the backend
+  // the harness pins: 183.91 lit against 172.84 with the same cull put back on that backend
+  // (tmp/v8-8r-w3-soft.out), because the 187.92 this comment opens with is the ANGLE-on-GL
+  // reading of the same pose and the same tree (tmp/v8-8r-w3-default.out).
   // Amended a second time after measuring (slice 8F-5). The disc was held to a 0.01-point
   // equality on the belief that the flash's own light is bit-exact. It is not: five recorded
   // runs of one pinned pose at one head read 187.92 / 187.92 (tmp/v8-8f4-shots2.out),
