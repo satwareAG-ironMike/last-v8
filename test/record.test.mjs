@@ -947,3 +947,66 @@ test('a refusal on the same-pose line reads as this machine not reproducing a pi
     assert.ok(!/piston|valve|cam|crank/i.test(line), `the ${key} refusal blames a moving part for what this gate measures as the render pass: "${line}"`);
   }
 });
+
+// issue #96, measured on the pinned backend slice 8R put in place: the frame budget a pin
+// gets is itself a measurement, and the one test/screenshots.mjs carried was a bare `90` no
+// record derived. Row P1-G6's own CHECK refused on the third launch of a three-launch series:
+// tmp/v8-8r-plain-1.out (843aed8fc86322fe790cfce7cb3c8cdd4e479ffc87444d2a5d2c1f79bbc4c0c3) and
+// the byte-identical tmp/v8-8r-plain-2.out printed SHOTS OK, while tmp/v8-8r-plain-3.out
+// (081d51e1bc6ba2655b4beac16b7f007c079472ccfe26114cf76332a3e28bf6d6) died at the first shot pin
+// with "the page produced no animation frames after pinning crank 0" (test/screenshots.mjs:757)
+// after the law sampling and the material audit had already printed, at a 1-minute load of 10.46.
+// tmp/8r-pinwait-probe.mjs reproduces the gate's own prefix (resetView, stop(), state.theta = 0,
+// start()) and stamps when each frame lands:
+//   tmp/v8-8r-pinwait-serial-1.out  4 frames at 3073 ms  (1 min load 2.02)
+//   tmp/v8-8r-pinwait-serial-2.out  4 frames at 3103 ms  (load 5.20)
+//   tmp/v8-8r-pinwait-serial-3.out  4 frames at 3058 ms  (load 7.32)
+//   tmp/v8-8r-pinwait-conc-1.out    4 frames at 6718 ms  (three rasterisers racing, load 20.69)
+//   tmp/v8-8r-pinwait-conc-2.out    4 frames at 7112 ms  (the worst measured)
+//   tmp/v8-8r-pinwait-conc-3.out    4 frames at 6916 ms
+// The page paints at ~1.5 fps at a shot pin, so the old 90 x 120 ms budget covered the worst
+// measured case by 1.5x only, and the launch that refused exceeded it outright.
+test('the settle budget a pin gets is derived from the recorded frame landing times, and the refusal names what it saw', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const m = src.match(/^const SETTLE = \{([\s\S]*?)^\};/m);
+  assert.ok(m, 'test/screenshots.mjs publishes no SETTLE block, so the frame budget a pin gets is a bare number in a loop instead of a published measurement a record derives (issue #96)');
+  const keys = new Set([...m[1].matchAll(/(frames|pollMs|polls|coverage|measured):/g)].map((p) => p[1]));
+  for (const k of ['frames', 'pollMs', 'polls', 'coverage', 'measured'])
+    assert.ok(keys.has(k), `the SETTLE block has no ${k}, so a reviewer cannot see what the pin budget is or where it came from`);
+
+  const nums = {};
+  for (const p of m[1].matchAll(/(frames|pollMs|polls|coverage): ([0-9.]+)/g)) nums[p[1]] = Number(p[2]);
+  assert.ok(nums.polls > 90, `the settle budget is ${nums.polls} polls, which does not exceed the 90 the aborting launch ran out of (tmp/v8-8r-plain-3.out)`);
+  const entries = [...m[1].matchAll(/landingMs: ([0-9.]+),[^}]*record: '(tmp\/[\w.-]+\.out)'/g)];
+  assert.ok(entries.length >= 4, `the SETTLE block derives its budget from ${entries.length} recorded runs: both the uncontended and the contended case have to be named`);
+  let hasSerial = false, hasConc = false;
+  for (const e of entries) {
+    assert.ok(Number(e[1]) > 0 && e[2], 'a SETTLE.measured entry names no landing time or no record file');
+    if (/pinwait-serial-/.test(e[2])) hasSerial = true;
+    if (/pinwait-conc-/.test(e[2])) hasConc = true;
+  }
+  assert.ok(hasSerial && hasConc, 'the SETTLE block names only one contention case: the budget has to cover the page alone and the page sharing cores with other software rasterisers');
+  const worst = Math.max(...entries.map((e) => Number(e[1])));
+  const budgetMs = nums.polls * nums.pollMs;
+  assert.ok(budgetMs > worst, `the settle budget ${budgetMs} ms does not even reach the worst landing time ${worst} ms this machine recorded: the gate refuses a starved software rasteriser as if the engine were broken (issue #96)`);
+  assert.ok(budgetMs >= nums.coverage * worst,
+    `the settle budget covers the worst measured landing (${worst} ms) by ${(budgetMs / worst).toFixed(2)}x, below the ${nums.coverage}x margin the SETTLE block itself publishes`);
+  assert.ok(/tmp\/[\w.-]+\.out/.test(m[1]), 'the SETTLE block cites no recorded run, so the budget is an unmeasured constant (AGENTS.md Honesty: generated, not hand-copied)');
+
+  const at = src.indexOf('const takePin =');
+  assert.ok(at > 0, 'there is no shared pin helper to check');
+  const end = src.indexOf('const takeSettle =', at);
+  const block = src.slice(at, end > at ? end : at + 3000);
+  assert.ok(block.includes(`>= SETTLE.frames`), `the pin does not wait for SETTLE.frames: ${block.slice(0, 400)}`);
+  assert.ok(block.includes('SETTLE.polls') && block.includes('SETTLE.pollMs'),
+    'the pin still polls a bare count and a bare sleep instead of the published SETTLE budget');
+  assert.equal(/for \(let i = 0; i < \d+; i\+\+\)/.test(block), false,
+    'the pin loop carries a typed ceiling, which is the unmeasured constant issue #96 is about');
+  const throwAt = block.indexOf('throw new Error');
+  assert.ok(throwAt > 0, 'the pin has no refusal');
+  const refusal = block.slice(throwAt);
+  assert.ok(/frames/.test(refusal) && /ms/.test(refusal) && /SETTLE\.polls|SETTLE\.pollMs/.test(refusal),
+    'the pin refusal does not name the frames that landed, the milliseconds that elapsed and the budget it ran out of: "no animation frames" cannot tell a starved rasteriser from a page that never repaints (issue #96)');
+  assert.equal(/produced no animation frames/.test(refusal), false,
+    `the pin refusal still asserts zero frames: "${refusal.slice(0, 140)}" - the clause must state what it counted`);
+});
