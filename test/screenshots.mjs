@@ -22,7 +22,7 @@
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
 import { ROOT, withPage } from './support/browser.mjs';
-import { compareDetail, compareLine, compareVerdict, detailLine, normalizeWarning, refusal, shotLine, shotVerdict } from './support/record.mjs';
+import { compareDetail, compareLine, compareVerdict, detailLine, normalizeWarning, PINNED_BACKEND, backendVerdict, refusal, shotLine, shotVerdict } from './support/record.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SPEC } from '../src/engine/spec.js';
@@ -699,7 +699,7 @@ const takeShot = (capture) => async (file) => {
 // which is the backend a GitHub runner has. Measured (issue #91): one pinned pose, one camera
 // pose (84.4, -117.6, 104.5) and one sample anchor (748, 391) read spark disc 187.92 on
 // ANGLE-on-GL (tmp/v8-8r-w3-default.out) and 183.91 on SwiftShader (tmp/v8-8r-w3-soft.out).
-const RASTER_BACKEND = 'swiftshader';
+const RASTER_BACKEND = PINNED_BACKEND;
 const READ_BACKEND = `(() => {
   const gl = window.__v8.renderer.getContext();
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -714,12 +714,10 @@ const backendReads = [];
  * refusal, where it is the evidence.
  */
 const reportBackend = () => {
-  const seen = backendReads.map((r) => String(r || '').toLowerCase());
-  const off = [...new Set(seen.filter((r) => !r.includes(RASTER_BACKEND)))];
-  const mixed = new Set(seen).size > 1;
-  console.log(`webgl backend ${RASTER_BACKEND}: ${backendReads.length} pinned reads, ${off.length || mixed ? 'some taken on another rasteriser' : 'all taken on the rasteriser these floors derive from'}`);
-  if (off.length || mixed)
-    bad.push(`webgl backend: ${backendReads.length} pinned reads were taken on ${[...new Set(backendReads.map(String))].join(' | ')}, so this run compared frames drawn by different rasterisers against one published floor (issue #91)`);
+  const v = backendVerdict(backendReads, RASTER_BACKEND);
+  console.log(`webgl backend ${RASTER_BACKEND}: ${v.reads} pinned reads, ${v.ok ? 'all taken on the rasteriser these floors derive from' : 'not all taken on it'}`);
+  if (!v.ok)
+    bad.push(`webgl backend: ${v.reads} pinned reads were taken on ${v.distinct.join(' | ')}${v.off.length ? `, and ${v.off.length === 1 ? 'one of them is' : 'several of them are'} not the ${RASTER_BACKEND} backend these floors were measured on` : ', so the session never read a backend at all'} - a run like this compares frames drawn by different rasterisers against one published floor (issue #91)`);
   backendReads.length = 0;
 };
 /**
@@ -742,7 +740,8 @@ const takePin = (evalJs) => async (theta) => {
       // backend per launch unless test/support/browser.mjs pins one, and issue #91 measured
       // what that costs: one pinned pose read 187.92 on ANGLE-on-GL and 183.91 on SwiftShader.
       const raw = String(await evalJs(READ_BACKEND) ?? '');
-      if (!raw.toLowerCase().includes(RASTER_BACKEND))
+      const v = backendVerdict([raw], RASTER_BACKEND);
+      if (!v.ok)
         bad.push(`webgl backend: after pinning crank ${theta} the page renders on "${raw}", not on the ${RASTER_BACKEND} rasteriser these floors derive from, so the readings that follow this pin cannot be compared with them (issue #91)`);
       backendReads.push(raw);
       return;
