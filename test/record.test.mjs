@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-import { LIVE_POSE, VOLATILE, compareDetail, compareLine, detailLine, normalizeWarning, shotLine } from './support/record.mjs';
+import { LIVE_POSE, VOLATILE, backendVerdict, compareDetail, compareLine, detailLine, normalizeWarning, shotLine } from './support/record.mjs';
 
 /** The two real handles issue #43 measured in two runs of the same gate. */
 const HANDLE_A = 'log[rendering]: [.WebGL-0xafc00379a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall on vendor plugin';
@@ -584,14 +584,36 @@ test('the screenshot harness pins the WebGL backend instead of letting chromium 
 
 test('the gate names the backend its floors derive from and refuses a pinned read taken on another', () => {
   const src = readFileSync('test/screenshots.mjs', 'utf8');
-  assert.ok(/const RASTER_BACKEND = '[a-z]+';/.test(src), 'the gate publishes no backend its floors derive from, so a published floor is a number measured on an unnamed rasteriser (issue #91)');
+  assert.ok(/const RASTER_BACKEND = PINNED_BACKEND;/.test(src), 'the gate publishes no backend its floors derive from, or publishes it as a second copy of the harness constant, so a published floor is a number measured on an unnamed or drifting rasteriser (issue #91)');
   assert.ok(/WEBGL_debug_renderer_info/.test(src) && /UNMASKED_RENDERER_WEBGL/.test(src), 'the gate never reads which rasteriser the page actually got, so it cannot tell a hardware-GL frame from a software-rasterised one');
   const at = src.indexOf('const takePin');
   assert.ok(at > 0, 'the gate has no takePin, so there is no single place every pinned read goes through');
   const body = src.slice(at, src.indexOf('const takeSettle', at));
-  assert.ok(/RASTER_BACKEND/.test(body), 'takePin pins a crank pose without checking the rasteriser the read is about to be taken on');
+  assert.ok(/backendVerdict\(/.test(body), 'takePin pins a crank pose without running the read through the harness backend predicate');
   assert.ok(/bad\.push/.test(body), 'takePin reads the backend but never refuses a read taken on a different one');
+  const rep = src.indexOf('const reportBackend');
+  assert.ok(rep > 0 && src.indexOf('backendVerdict(', rep) > 0 && src.indexOf('backendVerdict(', rep) < src.indexOf('};', rep), 'reportBackend does not state the session verdict through the same predicate takePin used, which is issue #58 defect 1 (one fact, two writers)');
 });
+
+// The predicate every backend check of this harness runs through, gated with the two strings
+// the warrant read off the same page (slice 8R, issue #91): the ANGLE-on-GL backend of
+// tmp/v8-8r-w3-default.out and the ANGLE-on-SwiftShader backend of tmp/v8-8r-w3-soft.out.
+test('the harness backend predicate refuses the backend the floors were not measured on', () => {
+  const GL = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL ES 3.2)';
+  const SWIFT = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)';
+  const good = backendVerdict([SWIFT, SWIFT], 'swiftshader');
+  assert.ok(good.ok, `the predicate refused the backend the floors derive from: ${JSON.stringify(good)}`);
+  assert.equal(good.off.length, 0, `the predicate listed ${JSON.stringify(good.off)} as off-backend reads while every read was the pinned one`);
+  const bad = backendVerdict([GL], 'swiftshader');
+  assert.ok(!bad.ok, 'the predicate accepted ANGLE-on-GL, the backend that read 187.92 where the pinned one read 183.91 for one pinned pose (tmp/v8-8r-w3-default.out against tmp/v8-8r-w3-soft.out)');
+  assert.deepEqual(bad.off, [GL], `the refusal does not name the backend it is refusing: ${JSON.stringify(bad.off)}`);
+  assert.equal(bad.reads, 1, `the verdict counts ${bad.reads} reads for a one-read session`);
+  assert.ok(!backendVerdict([], 'swiftshader').ok, 'the predicate accepts a session that never read a backend, so a gate that forgot to look reports clean');
+  const mixed = backendVerdict([SWIFT, GL, SWIFT], 'swiftshader');
+  assert.ok(!mixed.ok, 'the predicate accepts a session whose reads landed on two different rasterisers, which is what a mid-launch GPU fallback does to a pixel floor');
+  assert.deepEqual(mixed.distinct.length, 2, `the verdict did not count the distinct backends: ${JSON.stringify(mixed.distinct)}`);
+});
+
 
 test('the recorded backend line carries the published token, not the driver string', () => {
   const src = readFileSync('test/screenshots.mjs', 'utf8');
