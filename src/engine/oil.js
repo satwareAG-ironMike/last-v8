@@ -239,16 +239,26 @@ function mainFeeds(id, gallery) {
     const path = legs
       ? legs.map(([y, z]) => [x, y, z]) // the corridor its cast boot legs leave free
       : [[x, 0, -MID_R], [x, 0, -SHELL_OUT]];
+    const az = arriveAz(path, 0, 0); // the azimuth this shell has to be drilled at
+    // issue #47 ask 1 (slice 8V): a main shell is drawn as two halves parted at
+    // SPEC.block.mainSeat.lineBorePlaneDeg, and a drilling stands in the half its feed walks in
+    // from. The half is derived from that arrival azimuth in the same convention
+    // src/render/machining.js arcRingX bores at (z = r sin psi): measured at 9b97974 the reading
+    // reading is az 270.0000 for all five mains of both builds, i.e. due -z, so every published
+    // main way is machined in the lower half (e32013ba58d5963935cd2466544e0133487125853c112c2fe933fb196cf2a858
+    // tmp/v8-8v-az.out). A feed that arrived on the parting plane instead would name a half the
+    // split refuses to machine (splitDrilledRingX throws rather than halve a hole).
+    const part = `main-shell-x${x}${Math.sin(az * Math.PI / 180) > 0 ? '+' : '-'}`;
     feeds.push({
       id: `oil-main-x${x}`,
       kind: 'main',
       x,
       gallery: gallery.id,
-      part: `main-shell-x${x}`,
+      part,
       drillR: FEED_R,
-      az: arriveAz(path, 0, 0), // the azimuth this shell has to be drilled at
+      az,
       path,
-      allow: { solid: [`main-shell-x${x}`], oil: [`film-main-x${x}`] },
+      allow: { solid: [part], oil: [`film-main-x${x}`] },
     });
   }
   return feeds;
@@ -764,6 +774,8 @@ export function oilNetwork(id = SPEC.build.variant) {
   const pendingMains = (v.id === 'ohv' ? MAIN_CAPS_X.filter((x) => !OIL.ohvMainStationsX.includes(x)) : [])
     .map((x) => ({
       x,
+      // issue #47 ask 1 (slice 8V): a pending main names the BEARING, not one of its halves -
+      // with no feed there is no arrival azimuth to decide which half a drilling would stand in.
       part: `main-shell-x${x}`,
       why: 'no iron corridor in SPEC.oil.ohvMainStationsX reaches this main',
     }));

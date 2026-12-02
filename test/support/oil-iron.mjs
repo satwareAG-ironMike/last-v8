@@ -673,8 +673,14 @@ function drawnSolids(id) {
   const out = [];
   const push = (name, test) => out.push({ name, test });
   for (const c of MAIN_CAPS_X) {
-    push(`main-shell-x${c}`, (p) => r2(p[1], p[2]) >= SHELL_IN + FILM && r2(p[1], p[2]) <= SHELL_OUT - FILM
-      && Math.abs(p[0] - c) <= SHELL_HALF - FILM);
+    // issue #47 ask 1 (slice 8V): src/render/block.js machines each main shell as two halves
+    // parted at SPEC.block.mainSeat.lineBorePlaneDeg, so the map names each half and its own side
+    // of the bore. The z sign is the same convention src/render/machining.js partWindows opens
+    // the two windows at: '+' stands over the crank axis, '-' under it.
+    for (const [half, side] of [['+', 1], ['-', -1]]) {
+      push(`main-shell-x${c}${half}`, (p) => r2(p[1], p[2]) >= SHELL_IN + FILM && r2(p[1], p[2]) <= SHELL_OUT - FILM
+        && Math.abs(p[0] - c) <= SHELL_HALF - FILM && Math.sign(p[2]) === side);
+    }
   }
   for (const cyl of SPEC.cylinders) {
     const s = B.stations[cyl.station];
