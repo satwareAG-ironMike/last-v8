@@ -33,6 +33,31 @@ export const VOLATILE = ['bytes', 'hash', 'mean', 'drawCalls', 'differing', 'pct
  *  A line for one of these shots carries only what its laws compare. */
 export const LIVE_POSE = ['running'];
 
+/** The rasteriser this harness measures on, named once (slice 8R, issue #91).
+ *  test/support/browser.mjs launches chromium with `--use-angle=swiftshader` and
+ *  test/screenshots.mjs refuses a pinned read taken on any other backend. SwiftShader is the
+ *  backend a GitHub runner has, so a local run and the CI run of a pixel row measure the same
+ *  machine. Chromium chose the backend per launch before this: one pinned pose, one camera
+ *  pose (84.4, -117.6, 104.5), one distance (174.095031) and one sample anchor (748, 391) read
+ *  spark disc 187.92 on ANGLE-on-GL (tmp/v8-8r-w3-default.out) and 183.91 on ANGLE-on-
+ *  SwiftShader (tmp/v8-8r-w3-soft.out), and two renders inside one launch read
+ *  byte-identically on either backend. The same mechanism explains the same-pose distances the
+ *  comment above records (0 differing against 120 differing for one pose). */
+export const PINNED_BACKEND = 'swiftshader';
+
+/** The one predicate every backend check of this harness runs through, so a session cannot
+ *  print a backend verdict in one place and refuse in another (issue #58 defect 1).
+ *  `reads` are the `WEBGL_debug_renderer_info` strings the page actually reported. */
+export const backendVerdict = (reads, backend = PINNED_BACKEND) => {
+  assert(Array.isArray(reads), 'backendVerdict was given no list of page renderer strings to evaluate');
+  assert(typeof backend === 'string' && backend.length > 0, 'backendVerdict was given no backend to compare the reads against');
+  const mark = backend.toLowerCase();
+  const raw = reads.map((r) => String(r ?? ''));
+  const off = [...new Set(raw.filter((r) => !r.toLowerCase().includes(mark)))];
+  const distinct = [...new Set(raw)];
+  return { reads: raw.length, off, distinct, ok: raw.length > 0 && off.length === 0 };
+};
+
 /** A per-process handle the GL driver prints into a console warning: identical
  *  warning text, a different number in every process (issue #43 measured
  *  `[.WebGL-0xafc00379a00]` against `[.WebGL-0x134400e6de00]` for one run pair). */

@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-import { LIVE_POSE, VOLATILE, compareDetail, compareLine, detailLine, normalizeWarning, shotLine } from './support/record.mjs';
+import { LIVE_POSE, VOLATILE, backendVerdict, compareDetail, compareLine, detailLine, normalizeWarning, shotLine } from './support/record.mjs';
 
 /** The two real handles issue #43 measured in two runs of the same gate. */
 const HANDLE_A = 'log[rendering]: [.WebGL-0xafc00379a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall on vendor plugin';
@@ -535,12 +535,17 @@ test('the screenshot gate pictures the spark in CUTAWAY at the two slowmo factor
   assert.ok(/pixelGate\('spark pair 1\/10 vs 1\/50[^)]*PIXEL_FLOORS\.sparkPair/.test(src), 'the spark pair is compared without a published floor to state, so the record would print counts a reviewer cannot re-derive (issue #43)');
   // Amended after the live control (tmp/8f4-live-control.sh -> tmp/v8-8f4-nc-live.out): with
   // the depth test put back on the published spark family the flash dims from 187.92 to 172.6
-  // and the gate still printed READS, refusing only on the RING (41.42 against 41.37 in one
+  // (that control ran before the backend was pinned, so both numbers are ANGLE-on-GL
+  // readings; the pinned backend's pair is 183.91 against 172.84) and the gate still printed
+  // READS, refusing only on the RING (41.42 against 41.37 in one
   // run). The ring is background around the glow sphere and is not bit-exact between renders -
   // the fixed build itself printed 41.42 and 41.37 for one pose (tmp/v8-8f4-shots1.out,
   // tmp/v8-8f4-shots2.out) - so only the disc, the flash's own light, is held to equality, and
   // "disc > ring" alone is a relative test a dimmed flash passes: the lit disc also has to
-  // clear the floor this row publishes from the fixed build's measured 187.92.
+  // clear the floor this row publishes. As of slice 8R that floor is derived on the backend
+  // the harness pins: 183.91 lit against 172.84 with the same cull put back on that backend
+  // (tmp/v8-8r-w3-soft.out), because the 187.92 this comment opens with is the ANGLE-on-GL
+  // reading of the same pose and the same tree (tmp/v8-8r-w3-default.out).
   // Amended a second time after measuring (slice 8F-5). The disc was held to a 0.01-point
   // equality on the belief that the flash's own light is bit-exact. It is not: five recorded
   // runs of one pinned pose at one head read 187.92 / 187.92 (tmp/v8-8f4-shots2.out),
@@ -564,6 +569,64 @@ test('the screenshot gate pictures the spark in CUTAWAY at the two slowmo factor
   assert.ok(/lit\.disc\.mean > off\.disc\.mean/.test(src), 'the gate never compares the lit tip against the same tip past its burn window, so a glow that simply stands there lit would pass');
   assert.ok(/slow\.disc\.mean > off\.disc\.mean/.test(src), 'the gate never requires the flash to read at the clamp floor 1/50 as well as at 1/10, so a flash that only survives at one frame rate would pass');
   assert.ok(/viewsDiffer\('sparkLit', 'sparkOff'/.test(src), 'the gate never compares the lit picture with the picture past the burn window, so a flash that changes nothing on screen would pass');
+});
+
+// Slice 8R (issue #91): every floor above compares readings taken on a rasteriser this harness
+// never chose. Measured on ONE pinned pose, ONE camera pose (84.4, -117.6, 104.5) and ONE
+// sample anchor (748, 391), the published spark disc reads 187.92 on "ANGLE (NVIDIA
+// Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL ES 3.2)" (tmp/v8-8r-w3-default.out)
+// and 183.91 on "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)),
+// SwiftShader driver)" (tmp/v8-8r-w3-soft.out), and the published 185 sits between those two
+// readings of the same tree. The 183.89 row P1-G6 refused on (tmp/v8-8qc-shots.out) is the
+// SwiftShader one; two renders inside ONE launch read byte-identically on either backend
+// (tmp/v8-8r-warrant2.out, tmp/v8-8r-w3-soft.out), so the spread is launch-to-launch backend
+// choice, not the flash and not the anchor.
+test('the screenshot harness pins the WebGL backend instead of letting chromium pick one per launch', () => {
+  const src = readFileSync('test/support/browser.mjs', 'utf8');
+  for (const flag of ['--use-gl=angle', '--use-angle=swiftshader'])
+    assert.ok(src.includes(`'${flag}'`), `test/support/browser.mjs launches chromium without '${flag}', so the rasteriser the pixel floors were measured on is chromium's choice per launch (one pinned pose read 187.92 on ANGLE-on-GL and 183.91 on SwiftShader: tmp/v8-8r-w3-default.out against tmp/v8-8r-w3-soft.out)`);
+});
+
+test('the gate names the backend its floors derive from and refuses a pinned read taken on another', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  assert.ok(/const RASTER_BACKEND = PINNED_BACKEND;/.test(src), 'the gate publishes no backend its floors derive from, or publishes it as a second copy of the harness constant, so a published floor is a number measured on an unnamed or drifting rasteriser (issue #91)');
+  assert.ok(/WEBGL_debug_renderer_info/.test(src) && /UNMASKED_RENDERER_WEBGL/.test(src), 'the gate never reads which rasteriser the page actually got, so it cannot tell a hardware-GL frame from a software-rasterised one');
+  const at = src.indexOf('const takePin');
+  assert.ok(at > 0, 'the gate has no takePin, so there is no single place every pinned read goes through');
+  const body = src.slice(at, src.indexOf('const takeSettle', at));
+  assert.ok(/backendVerdict\(/.test(body), 'takePin pins a crank pose without running the read through the harness backend predicate');
+  assert.ok(/bad\.push/.test(body), 'takePin reads the backend but never refuses a read taken on a different one');
+  const rep = src.indexOf('const reportBackend');
+  assert.ok(rep > 0 && src.indexOf('backendVerdict(', rep) > 0 && src.indexOf('backendVerdict(', rep) < src.indexOf('};', rep), 'reportBackend does not state the session verdict through the same predicate takePin used, which is issue #58 defect 1 (one fact, two writers)');
+});
+
+// The predicate every backend check of this harness runs through, gated with the two strings
+// the warrant read off the same page (slice 8R, issue #91): the ANGLE-on-GL backend of
+// tmp/v8-8r-w3-default.out and the ANGLE-on-SwiftShader backend of tmp/v8-8r-w3-soft.out.
+test('the harness backend predicate refuses the backend the floors were not measured on', () => {
+  const GL = 'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3060/PCIe/SSE2, OpenGL ES 3.2)';
+  const SWIFT = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)';
+  const good = backendVerdict([SWIFT, SWIFT], 'swiftshader');
+  assert.ok(good.ok, `the predicate refused the backend the floors derive from: ${JSON.stringify(good)}`);
+  assert.equal(good.off.length, 0, `the predicate listed ${JSON.stringify(good.off)} as off-backend reads while every read was the pinned one`);
+  const bad = backendVerdict([GL], 'swiftshader');
+  assert.ok(!bad.ok, 'the predicate accepted ANGLE-on-GL, the backend that read 187.92 where the pinned one read 183.91 for one pinned pose (tmp/v8-8r-w3-default.out against tmp/v8-8r-w3-soft.out)');
+  assert.deepEqual(bad.off, [GL], `the refusal does not name the backend it is refusing: ${JSON.stringify(bad.off)}`);
+  assert.equal(bad.reads, 1, `the verdict counts ${bad.reads} reads for a one-read session`);
+  assert.ok(!backendVerdict([], 'swiftshader').ok, 'the predicate accepts a session that never read a backend, so a gate that forgot to look reports clean');
+  const mixed = backendVerdict([SWIFT, GL, SWIFT], 'swiftshader');
+  assert.ok(!mixed.ok, 'the predicate accepts a session whose reads landed on two different rasterisers, which is what a mid-launch GPU fallback does to a pixel floor');
+  assert.deepEqual(mixed.distinct.length, 2, `the verdict did not count the distinct backends: ${JSON.stringify(mixed.distinct)}`);
+});
+
+
+test('the recorded backend line carries the published token, not the driver string', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const at = src.indexOf('console.log(`webgl backend');
+  assert.ok(at > 0, 'the gate prints no backend line, so a recorded run never states which rasteriser its pixel floors were measured on');
+  const line = src.slice(at, src.indexOf('\n', at));
+  assert.ok(/RASTER_BACKEND/.test(line), `the backend line does not print the published token:\n  ${line}`);
+  assert.ok(!/UNMASKED_RENDERER_WEBGL/.test(line), `the backend line pastes a per-launch driver string into a hashable record line, which is the volatile field issue #43 keeps out of the record:\n  ${line}`);
 });
 
 // Slice 8F-5, measured on the same pair the law above names. The tip line printed the disc and
@@ -883,4 +946,67 @@ test('a refusal on the same-pose line reads as this machine not reproducing a pi
     assert.ok(/render noise/.test(line), `the ${key} refusal does not name render noise: "${line}"`);
     assert.ok(!/piston|valve|cam|crank/i.test(line), `the ${key} refusal blames a moving part for what this gate measures as the render pass: "${line}"`);
   }
+});
+
+// issue #96, measured on the pinned backend slice 8R put in place: the frame budget a pin
+// gets is itself a measurement, and the one test/screenshots.mjs carried was a bare `90` no
+// record derived. Row P1-G6's own CHECK refused on the third launch of a three-launch series:
+// tmp/v8-8r-plain-1.out (843aed8fc86322fe790cfce7cb3c8cdd4e479ffc87444d2a5d2c1f79bbc4c0c3) and
+// the byte-identical tmp/v8-8r-plain-2.out printed SHOTS OK, while tmp/v8-8r-plain-3.out
+// (081d51e1bc6ba2655b4beac16b7f007c079472ccfe26114cf76332a3e28bf6d6) died at the first shot pin
+// with "the page produced no animation frames after pinning crank 0" (test/screenshots.mjs:757)
+// after the law sampling and the material audit had already printed, at a 1-minute load of 10.46.
+// tmp/8r-pinwait-probe.mjs reproduces the gate's own prefix (resetView, stop(), state.theta = 0,
+// start()) and stamps when each frame lands:
+//   tmp/v8-8r-pinwait-serial-1.out  4 frames at 3073 ms  (1 min load 2.02)
+//   tmp/v8-8r-pinwait-serial-2.out  4 frames at 3103 ms  (load 5.20)
+//   tmp/v8-8r-pinwait-serial-3.out  4 frames at 3058 ms  (load 7.32)
+//   tmp/v8-8r-pinwait-conc-1.out    4 frames at 6718 ms  (three rasterisers racing, load 20.69)
+//   tmp/v8-8r-pinwait-conc-2.out    4 frames at 7112 ms  (the worst measured)
+//   tmp/v8-8r-pinwait-conc-3.out    4 frames at 6916 ms
+// The page paints at ~1.5 fps at a shot pin, so the old 90 x 120 ms budget covered the worst
+// measured case by 1.5x only, and the launch that refused exceeded it outright.
+test('the settle budget a pin gets is derived from the recorded frame landing times, and the refusal names what it saw', () => {
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const m = src.match(/^const SETTLE = \{([\s\S]*?)^\};/m);
+  assert.ok(m, 'test/screenshots.mjs publishes no SETTLE block, so the frame budget a pin gets is a bare number in a loop instead of a published measurement a record derives (issue #96)');
+  const keys = new Set([...m[1].matchAll(/(frames|pollMs|polls|coverage|measured):/g)].map((p) => p[1]));
+  for (const k of ['frames', 'pollMs', 'polls', 'coverage', 'measured'])
+    assert.ok(keys.has(k), `the SETTLE block has no ${k}, so a reviewer cannot see what the pin budget is or where it came from`);
+
+  const nums = {};
+  for (const p of m[1].matchAll(/(frames|pollMs|polls|coverage): ([0-9.]+)/g)) nums[p[1]] = Number(p[2]);
+  assert.ok(nums.polls > 90, `the settle budget is ${nums.polls} polls, which does not exceed the 90 the aborting launch ran out of (tmp/v8-8r-plain-3.out)`);
+  const entries = [...m[1].matchAll(/landingMs: ([0-9.]+),[^}]*record: '(tmp\/[\w.-]+\.out)'/g)];
+  assert.ok(entries.length >= 4, `the SETTLE block derives its budget from ${entries.length} recorded runs: both the uncontended and the contended case have to be named`);
+  let hasSerial = false, hasConc = false;
+  for (const e of entries) {
+    assert.ok(Number(e[1]) > 0 && e[2], 'a SETTLE.measured entry names no landing time or no record file');
+    if (/pinwait-serial-/.test(e[2])) hasSerial = true;
+    if (/pinwait-conc-/.test(e[2])) hasConc = true;
+  }
+  assert.ok(hasSerial && hasConc, 'the SETTLE block names only one contention case: the budget has to cover the page alone and the page sharing cores with other software rasterisers');
+  const worst = Math.max(...entries.map((e) => Number(e[1])));
+  const budgetMs = nums.polls * nums.pollMs;
+  assert.ok(budgetMs > worst, `the settle budget ${budgetMs} ms does not even reach the worst landing time ${worst} ms this machine recorded: the gate refuses a starved software rasteriser as if the engine were broken (issue #96)`);
+  assert.ok(budgetMs >= nums.coverage * worst,
+    `the settle budget covers the worst measured landing (${worst} ms) by ${(budgetMs / worst).toFixed(2)}x, below the ${nums.coverage}x margin the SETTLE block itself publishes`);
+  assert.ok(/tmp\/[\w.-]+\.out/.test(m[1]), 'the SETTLE block cites no recorded run, so the budget is an unmeasured constant (AGENTS.md Honesty: generated, not hand-copied)');
+
+  const at = src.indexOf('const takePin =');
+  assert.ok(at > 0, 'there is no shared pin helper to check');
+  const end = src.indexOf('const takeSettle =', at);
+  const block = src.slice(at, end > at ? end : at + 3000);
+  assert.ok(block.includes(`>= SETTLE.frames`), `the pin does not wait for SETTLE.frames: ${block.slice(0, 400)}`);
+  assert.ok(block.includes('SETTLE.polls') && block.includes('SETTLE.pollMs'),
+    'the pin still polls a bare count and a bare sleep instead of the published SETTLE budget');
+  assert.equal(/for \(let i = 0; i < \d+; i\+\+\)/.test(block), false,
+    'the pin loop carries a typed ceiling, which is the unmeasured constant issue #96 is about');
+  const throwAt = block.indexOf('throw new Error');
+  assert.ok(throwAt > 0, 'the pin has no refusal');
+  const refusal = block.slice(throwAt);
+  assert.ok(/frames/.test(refusal) && /ms/.test(refusal) && /SETTLE\.polls|SETTLE\.pollMs/.test(refusal),
+    'the pin refusal does not name the frames that landed, the milliseconds that elapsed and the budget it ran out of: "no animation frames" cannot tell a starved rasteriser from a page that never repaints (issue #96)');
+  assert.equal(/produced no animation frames/.test(refusal), false,
+    `the pin refusal still asserts zero frames: "${refusal.slice(0, 140)}" - the clause must state what it counted`);
 });

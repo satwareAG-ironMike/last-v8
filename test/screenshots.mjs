@@ -22,7 +22,7 @@
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
 import { ROOT, withPage } from './support/browser.mjs';
-import { compareDetail, compareLine, compareVerdict, detailLine, normalizeWarning, refusal, shotLine, shotVerdict } from './support/record.mjs';
+import { compareDetail, compareLine, compareVerdict, detailLine, normalizeWarning, PINNED_BACKEND, backendVerdict, refusal, shotLine, shotVerdict } from './support/record.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SPEC } from '../src/engine/spec.js';
@@ -635,6 +635,13 @@ const PIXEL_FLOORS = {
   // measured noise 0.5865% against the cutaway pair's steady 1.5931%, while noise delta 220
   // already exceeds that pair's delta floor of 40 - read the 40 as a floor to clear, never as a
   // noise separation.
+  // Slice 8R (issue #91) names what that noise actually was: the harness did not pin a
+  // rasteriser, so a "same pose" control could compare one read on ANGLE-on-GL against one on
+  // ANGLE-on-SwiftShader. With test/support/browser.mjs pinning --use-angle=swiftshader the
+  // same-pose distance measures 0 of 101626 samples, worst luminance delta 0, in both recorded
+  // launches (tmp/v8-8r-swift-1.out, tmp/v8-8r-swift-2.out), so the load that produced the 596
+  // samples / 0.5865% of tmp/v8-8i-shots.out no longer changes the answer. The ceilings stay
+  // as published upper bounds, and the root cause is named here so nobody widens them again.
   samePose: { pctMax: 0.75, maxDeltaMax: 260 },
   // a pair of frame rates at one pose may not travel further than this run's own control did,
   // by more than the published margin. An absolute ceiling of the same size as the control's
@@ -693,23 +700,95 @@ const takeShot = (capture) => async (file) => {
   writeFileSync(path, png);
   return { path, bytes: png.length };
 };
+// The rasteriser every pixel floor in this file is measured on, named because the floors are
+// distances between rendered frames and a frame is only comparable with a floor if the reader
+// knows what drew it. test/support/browser.mjs launches chromium with --use-angle=swiftshader,
+// which is the backend a GitHub runner has. Measured (issue #91): one pinned pose, one camera
+// pose (84.4, -117.6, 104.5) and one sample anchor (748, 391) read spark disc 187.92 on
+// ANGLE-on-GL (tmp/v8-8r-w3-default.out) and 183.91 on SwiftShader (tmp/v8-8r-w3-soft.out).
+const RASTER_BACKEND = PINNED_BACKEND;
+const READ_BACKEND = `(() => {
+  const gl = window.__v8.renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+})()`;
+/** The backend each pin measured, cleared once per gate session by reportBackend(). */
+const backendReads = [];
+/**
+ * One record line per gate session. It carries the published token and the read count, not the
+ * driver string: the driver text is per-launch and per-process, which is the volatile field
+ * issue #43 keeps out of a hashable line. The raw string reaches the record only inside a
+ * refusal, where it is the evidence.
+ */
+const reportBackend = () => {
+  const v = backendVerdict(backendReads, RASTER_BACKEND);
+  console.log(`webgl backend ${RASTER_BACKEND}: ${v.reads} pinned reads, ${v.ok ? 'all taken on the rasteriser these floors derive from' : 'not all taken on it'}`);
+  if (!v.ok)
+    bad.push(`webgl backend: ${v.reads} pinned reads were taken on ${v.distinct.join(' | ')}${v.off.length ? `, and ${v.off.length === 1 ? 'one of them is' : 'several of them are'} not the ${RASTER_BACKEND} backend these floors were measured on` : ', so the session never read a backend at all'} - a run like this compares frames drawn by different rasterisers against one published floor (issue #91)`);
+  backendReads.length = 0;
+};
+/**
+ * The frame budget a pin gets, published because the wait it bounds is a measurement
+ * (issue #96). `frames` is how many repaints a pose needs; `pollMs` x `polls` is the wall
+ * the page is allowed to need them on the pinned rasteriser. The landing times below come
+ * from tmp/8r-pinwait-probe.mjs, which replays this gate's own prefix (resetView, stop(),
+ * `state.theta = 0`, start()) and stamps when each frame lands on the pinned SwiftShader
+ * backend (tmp/v8-8r-pinwait-serial-1.out, tmp/v8-8r-pinwait-conc-2.out).
+ */
+const SETTLE = {
+  frames: 4, // the pose reads need one full loop pass, and the frame law samples at 4
+  pollMs: 120, // how often the frame counter is read; unchanged from the clause this replaces
+  polls: 150, // 150 x 120 = 18 000 ms; see `measured` and `coverage`
+  coverage: 2, // the budget has to sit at least this far above the slowest landing recorded
+  measured: [
+    { probe: 'one launch, 1 min load 2.02', landingMs: 3073, record: 'tmp/v8-8r-pinwait-serial-1.out' },
+    { probe: 'one launch, 1 min load 5.20', landingMs: 3103, record: 'tmp/v8-8r-pinwait-serial-2.out' },
+    { probe: 'one launch, 1 min load 7.32', landingMs: 3058, record: 'tmp/v8-8r-pinwait-serial-3.out' },
+    { probe: 'three rasterisers racing, load 20.69', landingMs: 6718, record: 'tmp/v8-8r-pinwait-conc-1.out' },
+    { probe: 'three rasterisers racing, load 20.69', landingMs: 7112, record: 'tmp/v8-8r-pinwait-conc-2.out' },
+    { probe: 'three rasterisers racing, load 20.69', landingMs: 6916, record: 'tmp/v8-8r-pinwait-conc-3.out' },
+  ],
+};
 /**
  * Pin the crank angle and let the loop repaint the poses from it. The wait is a measured
  * frame count, never a wall clock: the OHV home shot printed `lit 27.7%` in one run and
  * `lit 27.2%` in the next (tmp/v8-8f3-shots3.out against tmp/v8-8f3-shots4.out) while every
  * other line matched, because the capture followed `sleep(1400)` on a page measured at 1.6
  * fps under software rasterisation - the number of repaints that had landed varied, which is
- * exactly the stopwatch dependency issue #43 is about.
+ * exactly the stopwatch dependency issue #43 is about. The ceiling on that count is the
+ * SETTLE budget above, and the refusal states what it counted (issue #96): the third launch
+ * of row P1-G6's CHECK died here on a busy box with a message that claimed zero frames
+ * (tmp/v8-8r-plain-3.out) when the clause had only run out of polls.
  */
 const takePin = (evalJs) => async (theta) => {
   const from = await evalJs('window.__v8.frameCount()');
   await evalJs('window.__v8.setRpm(0); window.__v8.start(); "ok"');
   await evalJs('window.__v8.state.theta = ' + theta + '; window.__v8.settleView(); "ok"');
-  for (let i = 0; i < 90; i++) {
-    await sleep(120);
-    if ((await evalJs('window.__v8.frameCount()')) - from >= 4) return;
+  const t0 = Date.now();
+  let landed = 0;
+  for (let i = 0; i < SETTLE.polls; i++) {
+    await sleep(SETTLE.pollMs);
+    landed = (await evalJs('window.__v8.frameCount()')) - from;
+    if (landed >= SETTLE.frames) {
+      // The floors below are distances between rendered frames, so every read that follows a
+      // pin has to be taken on the rasteriser those floors were measured on. Chromium picks a
+      // backend per launch unless test/support/browser.mjs pins one, and issue #91 measured
+      // what that costs: one pinned pose read 187.92 on ANGLE-on-GL and 183.91 on SwiftShader.
+      const raw = String(await evalJs(READ_BACKEND) ?? '');
+      const v = backendVerdict([raw], RASTER_BACKEND);
+      if (!v.ok)
+        bad.push(`webgl backend: after pinning crank ${theta} the page renders on "${raw}", not on the ${RASTER_BACKEND} rasteriser these floors derive from, so the readings that follow this pin cannot be compared with them (issue #91)`);
+      backendReads.push(raw);
+      return;
+    }
   }
-  throw new Error('the page produced no animation frames after pinning crank ' + theta);
+  throw new Error(
+    `the page landed ${landed} of ${SETTLE.frames} animation frames inside ${SETTLE.polls * SETTLE.pollMs} ms ` +
+    `(${SETTLE.polls} polls of ${SETTLE.pollMs} ms) after pinning crank ${theta}; ${Date.now() - t0} ms elapsed, ` +
+    `and the slowest landing SETTLE derives its budget from measured 7112 ms with three software rasterisers ` +
+    `sharing the cores (tmp/v8-8r-pinwait-conc-2.out), so a box busier than that is what this refusal names ` +
+    `rather than a build whose poses stopped moving (issue #96)`
+  );
 };
 /**
  * Wait for a view transition to reach its published goal, and prove it did. The cutaway
@@ -1271,6 +1350,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   if (warnings.length) console.log(`warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`${errors.length} console/CDP error(s) while the gate rendered its pictures`);
+  reportBackend();
 
 });
 
@@ -1478,6 +1558,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
   if (warnings.length) console.log(`ohv warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`ohv console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`ohv: ${errors.length} console/CDP error(s) while the gate rendered its OHV pictures`);
+  reportBackend();
 });
 
 // ---- row P1-G6: the spark in CUTAWAY at 1/10 and 1/50, and past its burn window ----------
@@ -1571,18 +1652,29 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
       bad.push(`spark ${label}: the page is running slowmo ${got} although the gate asked for ${want} (src/engine/animation.js:54 clamps to 0.02..1)`);
   };
   // The two published numbers this row's spark clauses are held to, declared here because the
-  // printed line states the verdict against them.
-  //   FLOOR: the lit tip's own light. Derived from the fixed build's measured 187.92
-  //     (tmp/v8-8f4-shots2.out) with 1.5 points of rasteriser slack. The ring stays the
-  //     relative reference it is measured against, without an equality demand of its own:
-  //     tmp/v8-8f4-nc-live.out showed a flash culled down to 172.6 still printing READS
-  //     against a 41-point ring, so "disc > ring" alone is not a floor.
+  // printed line states the verdict against them. Both are readings of a frame drawn by
+  // RASTER_BACKEND, which is why test/support/browser.mjs pins that backend (slice 8R, issue
+  // #91): one pinned pose measured 187.92 on ANGLE-on-GL and 183.91 on ANGLE-on-SwiftShader,
+  // so a floor derived on one backend is not a number the other one produces, and the old
+  // 185 sat between two readings of the same tree.
+  //   FLOOR: the lit tip's own light, measured on the pinned backend. The lit tip reads
+  //     183.91 at 1/10 and 183.91 at 1/50 in two recorded launches (tmp/v8-8r-swift-1.out,
+  //     tmp/v8-8r-swift-2.out; tmp/v8-8r-w3-soft.out reads the same pose outside the gate),
+  //     so the floor sits 3.91 points under that reading. Its job is the cull the ring
+  //     comparison cannot do: with the issue #52 depth test put back on the published spark
+  //     family the same tip reads 172.84 on this backend (tmp/v8-8r-w3-soft.out), 7.16 points
+  //     under the floor, while the same tip past its burn window reads 28.78 against a 42.86
+  //     ring - so "disc > ring" alone is still not a floor. The superseded value was 185, which sat
+  //     2.92 points under the ANGLE-on-GL reading 187.92 it was derived from
+  //     (tmp/v8-8f4-shots2.out; tmp/v8-8f4-nc-live.out showed that backend's cull at 172.6).
   //   TOLERANCE: how far the tip's measured light may move between the 1/10 and the 1/50
-  //     frame of ONE pinned pose. Derived from the spread five recorded runs measured -
-  //     187.92/187.92, 187.92/187.92, 187.93/187.92, 188.15/187.92 - worst 0.23 points,
-  //     published at 1.0. The number is a reading of a rendered frame, not a fact about the
-  //     pose; the pose itself is held to equality by the opacity and crank-angle clauses.
-  const SPARK_DISC_FLOOR = 185;
+  //     frame of ONE pinned pose. On the pinned backend that spread measures 0.00 in both
+  //     recorded launches (183.91 against 183.91) and the whole-frame pair measures 0 of
+  //     101626 samples differing, so 1.0 is slack, not a measured spread. The 0.23-point
+  //     spread the older records list (187.92 / 187.93 / 188.15) was the same comparison on
+  //     ANGLE-on-GL. The pose itself is held to equality by the opacity and crank-angle
+  //     clauses, not by this number.
+  const SPARK_DISC_FLOOR = 180;
   const SPARK_DISC_TOLERANCE = 1.0;
   const tipLine = (label, t) => `${label} plug-cyl${t.cyl} op ${t.opacity} at crank ${t.theta} slowmo ${t.slowmo} plane ${String(t.planeDist).padStart(7)} r ${t.radiusPx}px | disc peak ${t.disc.peak} over ${t.disc.samples} px, ring peak ${t.disc.ringPeak} over ${t.disc.ringSamples} px | ${t.disc.mean > t.disc.ringMean ? 'READS' : 'dark'} | ${t.opacity > 0 ? (t.disc.mean >= SPARK_DISC_FLOOR ? `clears the ${SPARK_DISC_FLOOR} floor` : `BELOW the ${SPARK_DISC_FLOOR} floor`) : 'flash off, floor not applicable'}`;
   const tipDetail = (label, t) => `detail ${label}disc mean ${t.disc.mean} over ${t.disc.samples} px, ring mean ${t.disc.ringMean} over ${t.disc.ringSamples} px, disc against ring ${t.disc.mean > t.disc.ringMean}`;
@@ -1675,7 +1767,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   if (process.argv.includes('--detail')) console.log('  ' + tipDetail('off      ', off));
 
   if (!(lit.disc.mean >= SPARK_DISC_FLOOR))
-    bad.push(`plug-cyl${sparkCyl.num} at its own spark instant reads disc mean ${lit.disc.mean} against its ring mean ${lit.disc.ringMean}, below the ${SPARK_DISC_FLOOR} this row publishes from the fixed build's measured 187.92: the flash is being culled by the metal it emits from (issue #52 measured 172.6 with the depth test answered)`);
+    bad.push(`plug-cyl${sparkCyl.num} at its own spark instant reads disc mean ${lit.disc.mean} against its ring mean ${lit.disc.ringMean}, below the ${SPARK_DISC_FLOOR} this row publishes from the ${RASTER_BACKEND} backend's measured 183.91: the flash is being culled by the metal it emits from (issue #52 measured 172.84 with the depth test answered on this backend)`);
   if (!(lit.disc.mean > lit.disc.ringMean))
     bad.push(`plug-cyl${sparkCyl.num} at its own spark instant reads disc mean ${lit.disc.mean} against its ring mean ${lit.disc.ringMean}: the flash is not visible in CUTAWAY`);
   if (!(lit.disc.mean > off.disc.mean))
@@ -1688,6 +1780,7 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   if (warnings.length) console.log(`spark warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`spark console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`spark: ${errors.length} console/CDP error(s) while the gate rendered its spark pictures`);
+  reportBackend();
 });
 
 finish();
