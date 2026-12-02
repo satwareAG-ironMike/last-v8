@@ -28,6 +28,8 @@ import { bearingStack } from '../../src/engine/bearings.js';
 import { createBlock } from '../../src/render/block.js';
 import { createCranktrain } from '../../src/render/cranktrain.js';
 import { createHeads } from '../../src/render/heads.js';
+import { TURNED_SEGMENTS } from '../../src/engine/ohv.js'; // the angular step the bores are machined at
+import { machinedSeatFaceR } from '../../src/render/machining.js'; // the radius a machined face is cut at
 
 const B = SPEC.block;
 const HH = SPEC.head;
@@ -321,6 +323,30 @@ function blockParts(id) {
         && Math.abs(p[1]) >= -LUG.y1 - EPS && p[2] >= LUG.zBottom - EPS && p[2] <= LUG.zTop + EPS,
         claimWorld(c - 2.3, c + 2.3, -LUG.y1, -LUG.y0, LUG.zBottom, LUG.zTop));
     }
+
+    // Slice 8W (issue #47 ask 3): the cast saddle the UPPER half of each central main bearing
+    // stands in. Every extent below is SPEC.block.mainSaddle and SPEC.block.mainSeat - the same
+    // numbers src/render/block.js draws from and test/block.test.mjs gates - so the map cannot
+    // drift from the casting: a housing annulus machined on the seat bore, plus the ribs that
+    // sink it into the drum wall. The half it carries is derived from the parting plane exactly
+    // as src/render/machining.js partWindows() derives the shell halves.
+    const SAD = B.mainSaddle;
+    const sadSeat = SHELL_OUT; // 3.45: the saddle is machined ON the seat bore, its face IS the seat
+    const sadHouse = sadSeat + SAD.housingWallCm; // 4.05: the housing's outer face
+    const sadRibOut = SAD.ribOutR; // 11.5: inside the drum wall (ID 9.4 .. OD 11.6), like main-neck
+    const sadWin = [B.mainSeat.lineBorePlaneDeg + B.mainSeat.partGapDeg / 2,
+      B.mainSeat.lineBorePlaneDeg + 180 - B.mainSeat.partGapDeg / 2]; // the half over the bore
+    const sadAz = (p) => { const d = (Math.atan2(p[2], p[1]) * 180) / Math.PI; return d < 0 ? d + 360 : d; };
+    const sadIn = (p, w) => { const a = sadAz(p); return a >= w[0] - EPS && a <= w[1] + EPS; };
+    for (const c of MAIN_CAPS_X) {
+      if (c === MAIN_CAPS_X[0] || c === MAIN_CAPS_X[MAIN_CAPS_X.length - 1]) continue; // no saddle there
+      push(`main-saddle-x${c}`, (p) => Math.abs(p[0] - c) <= SAD.bandHalfCm + EPS
+        && ((r2(p[1], p[2]) >= sadSeat - FILM && r2(p[1], p[2]) <= sadHouse + EPS && sadIn(p, sadWin))
+          || (r2(p[1], p[2]) > sadHouse + EPS && r2(p[1], p[2]) <= sadRibOut + EPS
+            && SAD.ribWindowsDeg.some((w) => sadIn(p, w)))),
+        claimArcX(c - SAD.bandHalfCm, c + SAD.bandHalfCm,
+          machinedSeatFaceR(sadSeat, sadWin[0], sadWin[1], TURNED_SEGMENTS), sadRibOut, sadWin[0], sadWin[1]));
+    }
   }
 
   push('pan-rails', (p) => Math.abs(p[0]) <= railX + EPS
@@ -352,7 +378,7 @@ function polar(meshes, mode, p) {
     // endpoint machined at exactly +/-90 carries cos(90) = 6e-17 of numerical slop
     // past its own bound, and a start-anchored window reads that slop as a
     // 360-degree jump. Mid-anchored, the endpoint stays where it was machined.
-    if (mode === 'bankline') {
+    if (mode !== 'bankUp' && p.psi0 !== undefined) {
       const mid = (p.psi0 + p.psi1) / 2;
       while (d - mid > 180) d -= 360;
       while (d - mid < -180) d += 360;
@@ -427,6 +453,10 @@ function worldSpan(meshes) {
  *   planes    a merged casting: the machined bank planes its faces stand on
  */
 const claimWorld = (x0, x1, y0, y1, z0, z1) => ({ frame: 'world', x0, x1, y0, y1, z0, z1 });
+// a ring or sector machined ABOUT the crank axis: its own frame is the polar one the seat bore
+// is bored in, psi in the src/render/machining.js convention (0 = +y, 90 = +z) that
+// SPEC.block.mainSeat.lineBorePlaneDeg and the shell half names are published in.
+const claimArcX = (x0, x1, r0, r1, psi0, psi1) => ({ frame: 'arcX', x0, x1, r0, r1, psi0, psi1 });
 const claimBank = (bank, r) => ({ frame: 'bank', bank, ...r });
 const claimLathe = (x0, x1, r0, r1, cy = 0, cz = 0) => ({ frame: 'lathe', x0, x1, r0, r1, cy, cz });
 const claimLatheBank = (bank, s, a0, a1, r0, r1) => ({ frame: 'latheBank', bank, s, a0, a1, r0, r1 });
@@ -1036,7 +1066,11 @@ export function oilOracle(variant = SPEC.build.variant) {
     // them - the exemption was listed and never applied, and the warrant named all
     // 14 of them once the oracle started auditing its own variant's head tree.
     const SHEET_COVER = /[a-z]-cover-/;
-    const MULTI_OK = /^(main-neck-x|wall-|plate$|shell-|tab-|bolt-hole-|shaft-boss|pushrod-gallery)/; // 8O-b: a shaft boot and a guide gallery are each ONE drawn solid decomposed into the rectangles and hubs they are cast from
+    // Slice 8W: a per-x family (main-neck-x11 / -x0 / -x-11, main-saddle-x11 / -x0 / -x-11)
+    // collapses to one name when the trailing number is stripped, so each drawn member reads
+    // the whole family's entries. Exempting the family is the standing main-neck-x precedent;
+    // the entries themselves are gated one by one by their claim below.
+    const MULTI_OK = /^(main-neck-x|main-saddle-x|wall-|plate$|shell-|tab-|bolt-hole-|shaft-boss|pushrod-gallery)/; // 8O-b: a shaft boot and a guide gallery are each ONE drawn solid decomposed into the rectangles and hubs they are cast from
     for (const [name, meshes] of drawn) {
       const fam = name.replace(/[-+][0-9.+-]+$/, '');
       // Slice 8G (issue #49): this clause used to also skip every name containing a
@@ -1090,6 +1124,14 @@ export function oilOracle(variant = SPEC.build.variant) {
         const w = polar(meshes, 'bankUp', { bank: c.bank, s: c.s });
         near(bad, 'drawn inner r', w.r0, c.r0); near(bad, 'outer r', w.r1, c.r1);
         near(bad, 'drawn along', w.a0, c.a0); near(bad, 'along', w.a1, c.a1);
+      } else if (c.frame === 'arcX') {
+        // a seat machined ABOUT the crank axis: the polar reading is taken in the world frame,
+        // psi in the src/render/machining.js convention (0 = +y, 90 = +z) the shell half names
+        // and SPEC.block.mainSeat.lineBorePlaneDeg are published in
+        const w = polar(meshes, 'xline', { cy: 0, cz: 0, psi0: c.psi0, psi1: c.psi1 });
+        near(bad, 'drawn inner r', w.r0, c.r0); near(bad, 'outer r', w.r1, c.r1);
+        near(bad, 'drawn psi', w.psi0, c.psi0); near(bad, 'psi', w.psi1, c.psi1);
+        near(bad, 'drawn x', w.x0, c.x0); near(bad, 'x', w.x1, c.x1);
       } else if (c.frame === 'arc') {
         const w = polar(meshes, 'bankline', { bank: c.bank, A: c.A, O: c.O, psi0: c.psi0, psi1: c.psi1 });
         near(bad, 'drawn inner r', w.r0, c.r0); near(bad, 'outer r', w.r1, c.r1);
