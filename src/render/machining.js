@@ -70,6 +70,24 @@ export function arcRingX(rIn, rOut, psi0, psi1, x0, x1, segs) {
 }
 
 /**
+ * The angular segments a half-window keeps of a machined band: the window, less the band's
+ * own cut gap [gapLo, gapHi] (the wedge the radial cuts stand in, arcRingX's complement).
+ * A window is at most 180 deg and a gap is a fraction of the ring's facet pitch, so the two
+ * can only meet once and the result is at most two arc segments.
+ */
+export function windowSegs(window, gapLo, gapHi) {
+  const hits = [-1, 0, 1].map((k) => [Math.max(window.lo, gapLo + 360 * k), Math.min(window.hi, gapHi + 360 * k)])
+    .filter(([a, b]) => b > a + 1e-9);
+  if (!hits.length) return [[window.lo, window.hi]];
+  const [g0, g1] = hits[0]; // a window (<=180 deg) and a cut gap (a facet pitch) cannot meet twice
+  const segs = [];
+  const push = (a, b) => { if (b > a + 1e-9) segs.push([a, b]); };
+  push(window.lo, g0);
+  push(g1, window.hi);
+  return segs;
+}
+
+/**
  * One radial cut of a bearing ring: a slab extruded ALONG the radial direction, so
  * a circle in its outline is a radial through-drill rather than a notch.
  * (X, d x X, d) is a right-handed basis for a radial d standing off world X, which
@@ -98,7 +116,7 @@ export function radialCutX(bx, psi, rIn, rFace, halfAxial, cutDeg, drillR) {
  * past the arc's gap at every radius of the band, so the only opening left in the
  * wall is the drilled hole itself.
  */
-export function machinedBandX(rIn, rOut, x0, x1, psiWay, drillR, turnedSegs) {
+export function machinedBandX(rIn, rOut, x0, x1, psiWay, drillR, turnedSegs, window = null) {
   const stepDeg = 360 / turnedSegs; // the ring's own angular step: 9 deg at 40 facets
   const gapDeg = OIL_CUT_RATIO * stepDeg; // one cut's azimuth half width, as published above
   const bx = (x0 + x1) / 2;
@@ -137,19 +155,28 @@ export function machinedBandX(rIn, rOut, x0, x1, psiWay, drillR, turnedSegs) {
   // which is also the widest cut whose corner still stands on the published OD. The bore is
   // then locally counterbored to the arc's floor - the entrance a cross-drilling leaves.
   const arcIn = Math.max(rIn, drillR / sinStep + OIL_ARC_CLR);
+  // An optional angular `window` bores this band into ONE half of a parted ring (issue #47
+  // ask 1, slice 8V): the arc is the window minus the band's own cut gap, and a flank cut
+  // standing outside the window belongs to the other half. With no window the layout is
+  // exactly the one every caller above has always produced.
+  const arc = (innerR) => (window
+    ? windowSegs(window, psiWay - stepDeg, psiWay + stepDeg)
+      .map(([p0, p1]) => arcRingX(innerR, rOut, p0, p1, x0, x1, Math.max(1, Math.round((p1 - p0) / stepDeg))))
+    : [arcRingX(innerR, rOut, psiWay + stepDeg, psiWay + 360 - stepDeg, x0, x1, turnedSegs - 2)]);
+  const flankStands = (psi) => !window || (psi >= window.lo - 1e-9 && psi <= window.hi + 1e-9);
   if (arcIn <= rIn + 1e-9 && sinGap * ((arcIn + rFace) / 2) < arcIn * tanStep) {
     return [
-      arcRingX(rIn, rOut, psiWay + stepDeg, psiWay + 360 - stepDeg, x0, x1, turnedSegs - 2),
+      ...arc(rIn),
       radialCutX(bx, psiWay, rIn, rFace, halfAxial, gapDeg, drillR),
-      radialCutX(bx, psiWay - stepDeg, rIn, rFace, halfAxial, gapDeg, 0),
-      radialCutX(bx, psiWay + stepDeg, rIn, rFace, halfAxial, gapDeg, 0),
+      ...(flankStands(psiWay - stepDeg) ? [radialCutX(bx, psiWay - stepDeg, rIn, rFace, halfAxial, gapDeg, 0)] : []),
+      ...(flankStands(psiWay + stepDeg) ? [radialCutX(bx, psiWay + stepDeg, rIn, rFace, halfAxial, gapDeg, 0)] : []),
     ];
   }
   const cutTang = (rOut * sinStep) / Math.sqrt(1 + sinStep ** 2);
   const deepFace = Math.sqrt(rOut ** 2 - cutTang ** 2);
   const cutDeg = Math.asin(cutTang / ((arcIn + deepFace) / 2)) / DEG;
   return [
-    arcRingX(arcIn, rOut, psiWay + stepDeg, psiWay + 360 - stepDeg, x0, x1, turnedSegs - 2),
+    ...arc(arcIn),
     radialCutX(bx, psiWay, arcIn, deepFace, halfAxial, cutDeg, drillR),
   ];
 }
@@ -183,4 +210,82 @@ export function drilledRingX(rIn, rOut, x0, x1, psiWay, drillR, turnedSegs) {
   const bx = (x0 + x1) / 2;
   const mid = bandHalf(x0, x1);
   return machinedRingX(rIn, rOut, x0, x1, [{ x0: bx - mid, x1: bx + mid, psi: psiWay, drillR }], turnedSegs);
+}
+
+/**
+ * The two half-windows a ring parted at `planeDeg` with an angular `partGapDeg` leaves open:
+ * `+1` is the half whose iron stands over the bore (psi in (plane, plane+180), i.e. z > 0 in the
+ * arcRingX convention), `-1` the half under it. The gap sits half on each side of the plane, so
+ * the two windows plus the gap add to the full 360 deg of the bore.
+ */
+export function partWindows(planeDeg, partGapDeg) {
+  const plane = ((planeDeg % 180) + 180) % 180; // a parting plane is one line through the bore axis
+  if (!(partGapDeg > 0 && partGapDeg < 180))
+    throw new Error(`partWindows: a parting gap of ${partGapDeg} deg is not an angular gap between two bore halves (it must be 0 < gap < 180)`);
+  return {
+    1: { lo: plane + partGapDeg / 2, hi: plane + 180 - partGapDeg / 2 },
+    '-1': { lo: plane + 180 + partGapDeg / 2, hi: plane + 360 - partGapDeg / 2 },
+  };
+}
+
+/** The plain turned halves of a parted ring: no drilling stands in either half. */
+export function splitRingX(rIn, rOut, x0, x1, turnedSegs, planeDeg = 0, partGapDeg = 1) {
+  const stepDeg = 360 / turnedSegs;
+  const win = partWindows(planeDeg, partGapDeg);
+  const half = (side) => {
+    const w = win[side];
+    return arcRingX(rIn, rOut, w.lo, w.hi, x0, x1, Math.max(1, Math.round((w.hi - w.lo) / stepDeg)));
+  };
+  return { upper: half(1), lower: half(-1) };
+}
+
+/**
+ * The two line-bored halves a bearing shell is machined as (issue #47 ask 1, row A1-G7): the same
+ * ring machinedRingX builds, parted at the published line-bore plane with a published angular gap,
+ * so no piece spans both sides of the bore and a half reaches its journal radially instead of being
+ * slid along x through the crank's own iron (issue #47 Measured 1: crank iron at r 6.4000 on
+ * pin-s16.5 and r 7.1000 on the bosses in the columns a full 360 deg ring would have to pass;
+ * fc7ed0629423ee3e8ef17a3c2249437377eda214915e0ccb17e331ccb5cdc113 tmp/v8-8v-clearance.out).
+ *
+ * The cut layout is not re-derived here: the fed half is machinedBandX with its half-window, so its
+ * arc is that window minus the band's own cut gap and its radial cuts stand exactly where they
+ * always stood. The other half is the plain turned iron that window would otherwise hold - the half
+ * a line-bored cap bore closes. Measured basis for which half is which: every main feed of both
+ * builds walks in at az 270.0000, 90 deg clear of the +/-y plane
+ * (e32013ba58d5963935cd2466544e0133487125853c112c2fe933fb196cf2a858 tmp/v8-8v-az.out), so all the
+ * machining lands in the lower half and no hole is halved across the parting.
+ *
+ * Returns { upper, lower, fedSide }: upper is the half standing at z > 0, fedSide is the +1/-1
+ * side the drilling stands in, so a caller can name the half the published way is machined in.
+ */
+export function splitDrilledRingX(rIn, rOut, x0, x1, psiWay, drillR, turnedSegs, planeDeg = 0, partGapDeg = 1) {
+  const stepDeg = 360 / turnedSegs;
+  const bx = (x0 + x1) / 2;
+  const mid = bandHalf(x0, x1);
+  const a = bx - mid;
+  const b = bx + mid;
+  const win = partWindows(planeDeg, partGapDeg);
+  const standsIn = (side) => {
+    const w = win[side];
+    const rel = (((psiWay - w.lo) % 360) + 360) % 360;
+    return rel <= w.hi - w.lo + 1e-9;
+  };
+  if (!standsIn(1) && !standsIn(-1))
+    throw new Error(`splitDrilledRingX: the drilling at psi ${psiWay} stands in the ${partGapDeg} deg parting gap of the plane at ${planeDeg} deg - a hole parted across the line-bore plane is not a machined hole (issue #47)`);
+  const fed = standsIn(1) ? 1 : -1;
+  const segsIn = (side) => Math.max(1, Math.round((win[side].hi - win[side].lo) / stepDeg));
+  const halfPieces = (side) => {
+    const w = win[side];
+    const pieces = side === fed
+      ? machinedBandX(rIn, rOut, a, b, psiWay, drillR, turnedSegs, w)
+      : [arcRingX(rIn, rOut, w.lo, w.hi, a, b, segsIn(side))]; // the band the drilling is not in
+    if (a > x0 + 1e-9) pieces.push(arcRingX(rIn, rOut, w.lo, w.hi, x0, a, segsIn(side)));
+    if (b < x1 - 1e-9) pieces.push(arcRingX(rIn, rOut, w.lo, w.hi, b, x1, segsIn(side)));
+    return pieces;
+  };
+  return {
+    upper: mergeGeometries(halfPieces(1).map(forMerge), false),
+    lower: mergeGeometries(halfPieces(-1).map(forMerge), false),
+    fedSide: fed,
+  };
 }

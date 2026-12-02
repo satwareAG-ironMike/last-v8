@@ -1121,6 +1121,20 @@ SPEC.block.mainSeat = {
   boreCm: SPEC.crank.mainRadius + SPEC.oil.mainShell.filmCm + SPEC.oil.mainShell.wallCm, // 3.4500
   castTopCm: 3.35, // the nominal plane the central main supports are cast on, 0.1000 short of the bore bottom
   interferenceCm: 0, // line contact at the bore: decision recorded on #18 (2026-11-24), machine it out
+  // issue #47 ask 1 (slice 8V): the shell is machined as two halves parted at the line-bore
+  // plane, the horizontal plane the seat bore is bored in, because issue #47 measures that a
+  // full 360 deg shell cannot reach its journal (crank iron at r 6.4000 / 7.1000 in the x
+  // columns a ring would have to slide through; fc7ed0629423ee3e8ef17a3c2249437377eda214915e0ccb17e331ccb5cdc113
+  // tmp/v8-8v-clearance.out). The gap is published in degrees because a parting between two
+  // bore halves is an angular fact - a linear one would be ambiguous between the arc at the OD
+  // and the axial band width. Decision recorded under the standing instruction on #8: 1.0 deg
+  // at the 3.4500 bore is 0.0602 cm of arc, wide enough for two distinct machined faces on a
+  // 40-facet ring (9 deg facets) and 0.016x the 0.05 cm oil film the bore runs, so it does not
+  // open a leak path; measured basis for the split itself: every main feed in both builds
+  // arrives at az 270.0000, 90 deg clear of this plane (e32013ba58d5963935cd2466544e0133487125853c112c2fe933fb196cf2a858
+  // tmp/v8-8v-az.out), so all machining stays in the lower half. Gated by test/block.test.mjs.
+  lineBorePlaneDeg: 0, // psi 0 = +y, 90 = +z in src/render/machining.js arcRingX: the +/-y plane through the crank axis
+  partGapDeg: 1.0,
 };
 
 /**
