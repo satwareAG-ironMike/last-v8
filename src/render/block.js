@@ -30,7 +30,7 @@ import { ohvBearings, ohvHousing, ohvLifterGallery, panPlanes, variantEntry } fr
 import { TURNED_SEGMENTS } from '../engine/ohv.js'; // the angular step this variant turns its bores at
 import { oilNetwork } from '../engine/oil.js';
 import { boxInBank, worldBox, latheX, latheBank, machinedArc, machinedCircle } from './parts.js';
-import { drilledRingX, ringX, splitDrilledRingX, splitRingX } from './machining.js';
+import { arcRingX, bearingSaddleX, drilledRingX, partWindows, ringX, splitDrilledRingX, splitRingX } from './machining.js';
 import { alignX, circleHole, extrude } from './primitives.js';
 
 const B = SPEC.block;
@@ -441,6 +441,17 @@ export function createBlock(materials, variantId = SPEC.build.variant) {
       if (feed && side === fedSide) sh.userData.oilAz = [feed.az];
     }
     if (c === MAIN_CAPS_X[0] || c === MAIN_CAPS_X[4]) continue; // fore/aft mains ride the end discs
+    // issue #47 ask 3 (slice 8W): a split bearing needs a carrier on BOTH sides of its parting
+    // plane. Below the bore that carrier is main-neck-x{c} - iron from the seat bore out through the
+    // crankcase drum wall, ending inside it at mainCapLug().zBottom. Above it the laws measured
+    // nothing: 0 of 89 azimuths over a central main's upper half backed at the 3.45 seat bore, the
+    // first cast iron straight up 5.95 cm above the bearing. The saddle is the mirror image of the
+    // neck: machined on the same seat bore, given the same half partWindows() parted shell 8V from,
+    // and sunk into the same drum wall through the ribs SPEC.block.mainSaddle measured open.
+    const SAD = SPEC.block.mainSaddle;
+    put(`main-saddle-x${c}`, bearingSaddleX(SHELL_OUT, SAD.housingWallCm, c - SAD.bandHalfCm, c + SAD.bandHalfCm,
+      partWindows(seat.lineBorePlaneDeg, seat.partGapDeg)[1], SAD.ribWindowsDeg, SAD.ribOutR, TURNED_SEGMENTS),
+      materials.castIronBlock);
     if (H) {
       for (const sgn of [1, -1]) {
         // boot legs standing on the housing wall beside the bored tunnel, from

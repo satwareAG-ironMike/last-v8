@@ -189,9 +189,15 @@ const GEOM_EPS = 1e-6;
 // moved because the slice moved them, on purpose and in the open; every number that did not
 // move is why this law still earns its keep - it is what catches a later OHV or bearing slice
 // shifting the shipped casting by accident.
+// RE-TAKEN AGAIN AT THE SLICE 8W TREE (issue #47 ask 3): the same census re-run on this tree
+// reports solids 60 and distinctParts 60 - three more members, main-saddle-x11 / -x0 / -x-11, the
+// cast housings the upper half of each central main bearing stands in - and again reports
+// crankcaseVerts 365, the casting box, the pan rails and the oil pan unchanged to the last digit
+// (a5c925ac3082599e0191feb91952dc81d319c0b7d53a6b6e122c471be5b6b9ad tmp/v8-8w-census.out). Nothing
+// was lowered: the only numbers that moved are the two this slice moved, on purpose and in the open.
 const DOHC_BASELINE = {
-  solids: 57,
-  distinctParts: 57,
+  solids: 60,
+  distinctParts: 60,
   crankcaseVerts: 365, // the plain OD/ID lathe at 72 segments
   box: [-26.5, 26.5, -21.846, 21.846, -15.05, 21.846],
   panRails: [-22, 22, -3.1996, 3.1996, -11.6, -11.15],
