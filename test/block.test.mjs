@@ -1311,3 +1311,49 @@ test(`${UPPER_CARRIER}: and the carrier that backs it crosses a published castin
   console.log(`${UPPER_CARRIER} tie-in readings:\n  ${rows.join('\n  ')}`);
   assert.equal(offenders.length, 0, offenders.join('\n'));
 });
+
+/*
+ * Third ask-3 clause: the saddle reaches the casting wall through ribs, and the rib windows were
+ * chosen because they are the runs the LINER COLUMNS leave open (tmp/v8-8w-ribs-probe.mjs). This law
+ * is that choice gated rather than narrated: the closest the carrier's own iron comes to any cylinder
+ * liner must clear the one published casting-to-casting air this repo has, SPEC.block.crankCastAirCm.
+ * Measured on the drawn tree: 1.5184 cm in both builds, at the housing's corner beside the bore
+ * tunnel (45d140cf7e42b81ba360e97c4e4b4d983dbe0a6df9e6493e85a788e075d96dfd tmp/v8-8w-liner.out). The
+ * floor is published, not pinned from that reading, so the law stays armed if a later slice moves the
+ * carrier or the liners.
+ */
+test(`${UPPER_CARRIER}: and its ribs pass the cylinder liners with the published air between the castings`, async () => {
+  const floor = B.crankCastAirCm;
+  const offenders = [];
+  const rows = [];
+  for (const variant of [SPEC.build.variant, 'ohv']) {
+    const { THREE, block: b } = await drawnBlock(variant);
+    const carrier = b.children.filter((m) => /^main-saddle-/.test(m.name));
+    const liners = b.children.filter((m) => /^liner-cyl/.test(m.name));
+    assert.equal(carrier.length, UPPER_MAINS_X.length, `${variant}: the tree draws ${carrier.length} bearing saddles, the casting needs one per central main (${UPPER_MAINS_X.length})`);
+    assert.ok(liners.length, `${variant}: no liners to measure the carrier against`);
+    const pts = [];
+    for (const m of liners) {
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+    }
+    let best = Infinity;
+    let at = null;
+    let who = null;
+    for (const m of carrier) {
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const q = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        for (const p of pts) {
+          const d = q.distanceTo(p);
+          if (d < best) { best = d; at = [q.x, q.y, q.z].map((v) => v.toFixed(2)); who = m.name; }
+        }
+      }
+    }
+    rows.push(`${variant}: closest carrier-to-liner iron ${best.toFixed(4)} cm (${who} at y ${at[1]} z ${at[2]})`);
+    if (best < floor)
+      offenders.push(`${variant}: the bearing carrier stands ${best.toFixed(4)} cm from a cylinder liner, against the ${floor} cm least air any two castings of this block keep between them (SPEC.block.crankCastAirCm) - a rib that reaches the wall through a window the liners occupy will not cast`);
+  }
+  console.log(`${UPPER_CARRIER} liner clearance readings:\n  ${rows.join('\n  ')}`);
+  assert.equal(offenders.length, 0, offenders.join('\n'));
+});
