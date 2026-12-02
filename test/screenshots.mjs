@@ -728,20 +728,48 @@ const reportBackend = () => {
   backendReads.length = 0;
 };
 /**
+ * The frame budget a pin gets, published because the wait it bounds is a measurement
+ * (issue #96). `frames` is how many repaints a pose needs; `pollMs` x `polls` is the wall
+ * the page is allowed to need them on the pinned rasteriser. The landing times below come
+ * from tmp/8r-pinwait-probe.mjs, which replays this gate's own prefix (resetView, stop(),
+ * `state.theta = 0`, start()) and stamps when each frame lands on the pinned SwiftShader
+ * backend (tmp/v8-8r-pinwait-serial-1.out, tmp/v8-8r-pinwait-conc-2.out).
+ */
+const SETTLE = {
+  frames: 4, // the pose reads need one full loop pass, and the frame law samples at 4
+  pollMs: 120, // how often the frame counter is read; unchanged from the clause this replaces
+  polls: 150, // 150 x 120 = 18 000 ms; see `measured` and `coverage`
+  coverage: 2, // the budget has to sit at least this far above the slowest landing recorded
+  measured: [
+    { probe: 'one launch, 1 min load 2.02', landingMs: 3073, record: 'tmp/v8-8r-pinwait-serial-1.out' },
+    { probe: 'one launch, 1 min load 5.20', landingMs: 3103, record: 'tmp/v8-8r-pinwait-serial-2.out' },
+    { probe: 'one launch, 1 min load 7.32', landingMs: 3058, record: 'tmp/v8-8r-pinwait-serial-3.out' },
+    { probe: 'three rasterisers racing, load 20.69', landingMs: 6718, record: 'tmp/v8-8r-pinwait-conc-1.out' },
+    { probe: 'three rasterisers racing, load 20.69', landingMs: 7112, record: 'tmp/v8-8r-pinwait-conc-2.out' },
+    { probe: 'three rasterisers racing, load 20.69', landingMs: 6916, record: 'tmp/v8-8r-pinwait-conc-3.out' },
+  ],
+};
+/**
  * Pin the crank angle and let the loop repaint the poses from it. The wait is a measured
  * frame count, never a wall clock: the OHV home shot printed `lit 27.7%` in one run and
  * `lit 27.2%` in the next (tmp/v8-8f3-shots3.out against tmp/v8-8f3-shots4.out) while every
  * other line matched, because the capture followed `sleep(1400)` on a page measured at 1.6
  * fps under software rasterisation - the number of repaints that had landed varied, which is
- * exactly the stopwatch dependency issue #43 is about.
+ * exactly the stopwatch dependency issue #43 is about. The ceiling on that count is the
+ * SETTLE budget above, and the refusal states what it counted (issue #96): the third launch
+ * of row P1-G6's CHECK died here on a busy box with a message that claimed zero frames
+ * (tmp/v8-8r-plain-3.out) when the clause had only run out of polls.
  */
 const takePin = (evalJs) => async (theta) => {
   const from = await evalJs('window.__v8.frameCount()');
   await evalJs('window.__v8.setRpm(0); window.__v8.start(); "ok"');
   await evalJs('window.__v8.state.theta = ' + theta + '; window.__v8.settleView(); "ok"');
-  for (let i = 0; i < 90; i++) {
-    await sleep(120);
-    if ((await evalJs('window.__v8.frameCount()')) - from >= 4) {
+  const t0 = Date.now();
+  let landed = 0;
+  for (let i = 0; i < SETTLE.polls; i++) {
+    await sleep(SETTLE.pollMs);
+    landed = (await evalJs('window.__v8.frameCount()')) - from;
+    if (landed >= SETTLE.frames) {
       // The floors below are distances between rendered frames, so every read that follows a
       // pin has to be taken on the rasteriser those floors were measured on. Chromium picks a
       // backend per launch unless test/support/browser.mjs pins one, and issue #91 measured
@@ -754,7 +782,13 @@ const takePin = (evalJs) => async (theta) => {
       return;
     }
   }
-  throw new Error('the page produced no animation frames after pinning crank ' + theta);
+  throw new Error(
+    `the page landed ${landed} of ${SETTLE.frames} animation frames inside ${SETTLE.polls * SETTLE.pollMs} ms ` +
+    `(${SETTLE.polls} polls of ${SETTLE.pollMs} ms) after pinning crank ${theta}; ${Date.now() - t0} ms elapsed, ` +
+    `and the slowest landing SETTLE derives its budget from measured 7112 ms with three software rasterisers ` +
+    `sharing the cores (tmp/v8-8r-pinwait-conc-2.out), so a box busier than that is what this refusal names ` +
+    `rather than a build whose poses stopped moving (issue #96)`
+  );
 };
 /**
  * Wait for a view transition to reach its published goal, and prove it did. The cutaway
