@@ -180,11 +180,20 @@ const GEOM_EPS = 1e-6;
 // with tmp/baseline-census.mjs running that tree's own src/render/block.js. This
 // is what "the shipped casting stayed exactly the same" is measured against, so
 // the claim below is a reading and not a restatement of the drawing.
+// RE-PINNED AT 915c1a8 (issue #47 ask 1, slice 8V): the same census re-taken off this
+// tree's own src/render/block.js by tmp/8v-baseline-census.mjs (tmp/v8-8v-census.out
+// output-sha256=e8d015bf7ab0e231e545a1ec08dfe4441544d9960221cfb97ce6d85cca3ca3ca), which
+// reports solids 52 -> 57 and distinctParts 52 -> 57 because a main is now machined as the
+// two line-bored halves main-shell-x{c}+ / main-shell-x{c}-, and reports crankcaseVerts 365,
+// the casting box, the pan rails and the oil pan unchanged to the last digit. The two counts
+// moved because the slice moved them, on purpose and in the open; every number that did not
+// move is why this law still earns its keep - it is what catches a later OHV or bearing slice
+// shifting the shipped casting by accident.
 // READ_EPS: a Box3 read of a Float32 attribute off a rounded-box fillet, held to
 // 1e-3 cm - a millimetre, two orders below every wall this file derives.
 const DOHC_BASELINE = {
-  solids: 52,
-  distinctParts: 52,
+  solids: 57,
+  distinctParts: 57,
   crankcaseVerts: 365, // the plain OD/ID lathe at 72 segments
   box: [-26.5, 26.5, -21.846, 21.846, -15.05, 21.846],
   panRails: [-22, 22, -3.1996, 3.1996, -11.6, -11.15],
@@ -409,21 +418,21 @@ test(`${OHV_CAST}: the switch casts two different blocks, and the DOHC casting t
       assert.equal(co[n], 1, `the OHV build draws ${n} ${co[n] ?? 0} times: the main at x ${c} has to be carried by exactly one boot leg on each side of the bored tunnel`);
     }
   }
-  // the DOHC casting measured against the pre-OHV record above, not against itself
+  // the DOHC casting measured against the pinned record above, not against itself
   const readBox = (o) => {
     const b = new THREE.Box3().setFromObject(o);
     return [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z];
   };
   const same = (label, got, want) => {
     const bad = got.map((v, i) => (Math.abs(v - want[i]) > READ_EPS ? `${v.toFixed(6)} != ${want[i]}` : null)).filter(Boolean);
-    assert.equal(bad.length, 0, `${label} moved off the pre-OHV record: ${bad.join(', ')} (reading eps ${READ_EPS} cm)`);
+    assert.equal(bad.length, 0, `${label} moved off the pinned record: ${bad.join(', ')} (reading eps ${READ_EPS} cm)`);
   };
   const solidsD = dohc.children.filter((m) => m.userData.solid);
   const drumD0 = dohc.children.find((m) => m.userData.part === 'crankcase');
-  assert.equal(solidsD.length, DOHC_BASELINE.solids, `the DOHC build now draws ${solidsD.length} solids, the pre-OHV record is ${DOHC_BASELINE.solids}`);
-  assert.equal(Object.keys(cd).length, DOHC_BASELINE.distinctParts, `the DOHC part census now names ${Object.keys(cd).length} solids, the pre-OHV record is ${DOHC_BASELINE.distinctParts}`);
+  assert.equal(solidsD.length, DOHC_BASELINE.solids, `the DOHC build now draws ${solidsD.length} solids, the pinned record is ${DOHC_BASELINE.solids}`);
+  assert.equal(Object.keys(cd).length, DOHC_BASELINE.distinctParts, `the DOHC part census now names ${Object.keys(cd).length} solids, the pinned record is ${DOHC_BASELINE.distinctParts}`);
   assert.equal(drumD0.geometry.attributes.position.count, DOHC_BASELINE.crankcaseVerts,
-    `the DOHC drum now draws ${drumD0.geometry.attributes.position.count} vertices, the pre-OHV lathe drew ${DOHC_BASELINE.crankcaseVerts}`);
+    `the DOHC drum now draws ${drumD0.geometry.attributes.position.count} vertices, the pinned record drew ${DOHC_BASELINE.crankcaseVerts}`);
   same('DOHC casting envelope', readBox(dohc), DOHC_BASELINE.box);
   same('DOHC pan rails', readBox(dohc.children.find((m) => m.userData.part === 'pan-rails')), DOHC_BASELINE.panRails);
   same('DOHC oil pan', readBox(dohc.children.find((m) => m.userData.part === 'oil-pan')), DOHC_BASELINE.oilPan);
@@ -1153,4 +1162,36 @@ test('issue #47: every main bearing shell is drawn as two halves parted at the p
         `${variant} main x${c}: the two shell halves span ${spanOf(up).toFixed(2)} + ${spanOf(lo).toFixed(2)} deg and the published parting gap is ${seat.partGapDeg} deg, which adds to ${sum.toFixed(2)} deg, not the 360 deg of a line-bored bore: a wedge of the bore would be uncovered (2 deg of facet allowance)`);
     }
   }
+});
+
+// issue #47 ask 1 (slice 8V): the parting plane and the parting gap are published facts
+// (SPEC.block.mainSeat), and a fact that lands on a drilling is a defect - a hole cut in two
+// by the parting is not a machined hole. src/render/machining.js splitDrilledRingX refuses
+// that case outright; this law keeps the published network and the published plane apart
+// before the drawing ever has to find out.
+test('issue #47: every published main way stands clear of the line-bore parting gap, and a way that did not is refused rather than halved', async () => {
+  const seat = SPEC.block.mainSeat;
+  const O = await import('../src/engine/oil.js');
+  const { partWindows, splitDrilledRingX } = await import('../src/render/machining.js');
+  const win = partWindows(seat.lineBorePlaneDeg, seat.partGapDeg);
+  const standsIn = (az) => [win[1], win[-1]]
+    .some((w) => ((((az - w.lo) % 360) + 360) % 360) <= w.hi - w.lo + 1e-9);
+  const rows = [];
+  for (const variant of [SPEC.build.variant, 'ohv']) {
+    for (const f of O.oilNetwork(variant).feeds.filter((f) => f.kind === 'main')) {
+      assert.ok(standsIn(f.az),
+        `${variant} ${f.id}: its way arrives at az ${f.az} deg, which stands in the ${seat.partGapDeg} deg parting gap of the plane at ${seat.lineBorePlaneDeg} deg - the bore would be machined across the parting (issue #47 ask 1)`);
+      assert.ok(f.part.endsWith('-') || f.part.endsWith('+'),
+        `${variant} ${f.id}: the feed names ${f.part}, which does not say which half of the split shell it drills`);
+      rows.push(`${variant} ${f.part} at az ${f.az}`);
+    }
+  }
+  assert.equal(rows.length, 2 * SPEC.oil.counts.dohc.mains, `${rows.length} main ways measured, not the 5 of each build`);
+  console.log(`issue #47 main ways clear of the parting gap:\n  ${rows.join('\n  ')}`);
+  // the refusal itself, measured: a way standing in the gap is an error, not a half hole
+  const inGap = seat.lineBorePlaneDeg + 180;
+  assert.throws(
+    () => splitDrilledRingX(SHELL_IN, SHELL_OUT, 10, 11, inGap, SPEC.oil.feedDrillR, 40, seat.lineBorePlaneDeg, seat.partGapDeg),
+    /parting gap/,
+    `splitDrilledRingX accepted a way at psi ${inGap}, i.e. in the ${seat.partGapDeg} deg gap of the plane at ${seat.lineBorePlaneDeg} deg`);
 });
