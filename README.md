@@ -148,6 +148,7 @@ carry different metalness and roughness laws - see the G7 row in `GATES.md`.
 | `npm run smoke` | the page loads in headless Chromium with zero console errors and a rendered WebGL frame |
 | `node test/controls.smoke.mjs` | G6: every control driven through real CDP mouse/key events |
 | `node test/screenshots.mjs` | G7: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/` |
+| `node scripts/valve-train-audit.mjs --check` | re-derives every published valve-train claim (lift, durations, lobe bands, valve/piston clearance) from `src/engine/spec.js` and refuses a claim the geometry no longer measures; `npm test` runs the same check through `test/release.test.mjs` (issue #57) |
 | `node scripts/ledger-audit.mjs` | recomputes every `gate-sig` from the recipe and resolves every cited `output-sha256` to the file it names |
 
 `GATES.md` is the ledger: each row carries `CHECK`, `EXPECT`, and `EVIDENCE` with the
