@@ -1064,3 +1064,93 @@ test(`${OHV_GAL}: the drawn OHV block casts those ribs and bores those lifter bo
     console.log(`${OHV_GAL} drawn ${bank}: ${mine.length} ribs, ${verts} vertices, bores ${onBore.size} x ${[...onBore.values()][0]} face vertices, iron r ${minR.toFixed(5)}..${maxR.toFixed(5)} against the room ${G.reliefR.toFixed(4)} and the void wall ${ID}, tunnel bore ${G.tunnelBoreR.toFixed(4)} clear`);
   }
 });
+
+// issue #47 (row A1-G7): a bearing shell that is drawn as one closed 360 deg ring cannot
+// reach its journal, because the only path to it is along x and the columns a ring would
+// have to pass are occupied by the crank's own iron (tmp/v8-8v-clearance.out reads r 6.4000
+// on pin-s16.5 and r 7.1000 on the bosses at x 13.5..14.0, while the shell band c +/- 0.9
+// holds only the journal at r 2.7000). Manufacturable bearings are therefore two halves
+// parted at the line-bore plane, which is also what the addendum asks for. Measured basis of
+// the split: every main feed arrives at az 270.0000 (tmp/v8-8v-az.out), 90 deg clear of that
+// plane, so the machining is entirely in the lower half and the upper half is the plain
+// turned half a cap bore expects.
+const PART_EPS = 1e-6;
+const halfSide = (v) => (Math.abs(v[1]) <= PART_EPS ? 0 : v[1] > 0 ? 1 : -1); // +1 over the bore, -1 under
+const azimuthOf = (y, z) => (Math.atan2(z, y) / (Math.PI / 180) + 360) % 360; // the arcRingX convention: 0 = +y, 90 = +z
+
+test('issue #47: every main bearing shell is drawn as two halves parted at the published line-bore plane, not as one closed ring', async () => {
+  const seat = SPEC.block.mainSeat;
+  assert.ok(Number.isFinite(seat.lineBorePlaneDeg),
+    'SPEC.block.mainSeat publishes no lineBorePlaneDeg, so the plane a bearing shell is parted at is not a published fact of this engine and no law can check it (issue #47 ask 1)');
+  assert.equal(seat.lineBorePlaneDeg % 180, 0,
+    `the published line-bore plane is ${seat.lineBorePlaneDeg} deg: a line-bore is machined in a plane through the bore axis, so the plane has to be a multiple of 180 deg`);
+  assert.ok(Number.isFinite(seat.partGapDeg) && seat.partGapDeg >= 0.5,
+    `SPEC.block.mainSeat.partGapCm/partGapDeg is not a published parting gap in degrees (${seat.partGapDeg}): the gap between two line-bored halves is an angular fact on a bore - a linear one would be ambiguous between the arc at the OD and the axial band width - and without a published figure a reader cannot tell machined halves from one ring cut in two`);
+
+  for (const variant of [SPEC.build.variant, 'ohv']) {
+    const { block } = await drawnBlock(variant);
+    const net = await (await import('../src/engine/oil.js')).oilNetwork(variant);
+    const fedParts = new Set(net.feeds.filter((f) => f.kind === 'main').map((f) => f.part));
+    for (const c of MAIN_CAPS_X) {
+      const up = block.getObjectByName(`main-shell-x${c}+`);
+      const lo = block.getObjectByName(`main-shell-x${c}-`);
+      assert.ok(up && lo,
+        `${variant} main x${c}: drawn shell parts are ${[up, lo].filter(Boolean).map((m) => m.name).join(', ') || 'none'}; a line-bored bearing is two halves and the issue measures that a full ring cannot be assembled onto this crank at all`);
+      const sides = (mesh) => {
+        const s = new Set();
+        const pos = mesh.geometry.attributes.position;
+        mesh.updateWorldMatrix(true, false);
+        const e = mesh.matrixWorld.elements;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+          const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
+          const wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+          const r = Math.hypot(wy, wz);
+          if (r < SHELL_IN - 1e-4 || r > SHELL_OUT + 1e-4) continue; // only iron in the shell's own annulus
+          s.add(halfSide([wy, wz]));
+        }
+        return s;
+      };
+      for (const mesh of [up, lo]) {
+        const s = sides(mesh);
+        assert.ok(!s.has(0), `${variant} ${mesh.name}: a vertex sits exactly on the ${seat.lineBorePlaneDeg} deg parting plane, which is a coincident face pair, not a machined parting gap of ${seat.partGapCm} cm`);
+        assert.equal(s.size, 1,
+          `${variant} ${mesh.name}: the drawn shell part carries iron on ${[...s].join(' and ')} sides of the line-bore plane - a part that spans both sides is the closed ring this issue refuses (issue #47)`);
+        const want = mesh.name.endsWith('+') ? 1 : -1;
+        assert.equal([...s][0], want,
+          `${variant} ${mesh.name} is named for the ${want > 0 ? 'upper' : 'lower'} half but its iron sits at z ${[...s][0] > 0 ? '> 0' : '< 0'}: the name has to match the half it draws`);
+      }
+      if (fedParts.has(`main-shell-x${c}`) || fedParts.has(`main-shell-x${c}-`)) {
+        const fed = fedParts.has(`main-shell-x${c}-`) ? lo : up;
+        assert.ok(Array.isArray(fed.userData.oilAz) && fed.userData.oilAz.length >= 1,
+          `${variant} main x${c}: the fed half ${fed.name} carries no oil azimuth, so the published drilling has no machined home after the split (issue #47 ask 1)`);
+      }
+      assert.equal(up.userData.oilAz, undefined,
+        `${variant} main x${c}: the half over the bore carries an oil azimuth, but every published main feed walks in at 270 deg (tmp/v8-8v-az.out), i.e. into the lower half - the upper half is the plain turned half a line-bored cap bores`);
+
+      // The two halves plus the published parting gap have to add up to the whole bore: a
+      // split that leaves a wedge of the bore uncovered is not a line-bored bearing either.
+      const spanOf = (mesh) => {
+        const pos = mesh.geometry.attributes.position;
+        mesh.updateWorldMatrix(true, false);
+        const e = mesh.matrixWorld.elements;
+        let lo = 360, hi = -1;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+          const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
+          const wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+          const r = Math.hypot(wy, wz);
+          if (r < SHELL_IN - 1e-4 || r > SHELL_OUT + 1e-4) continue;
+          const az = azimuthOf(wy, wz);
+          lo = Math.min(lo, az);
+          hi = Math.max(hi, az);
+        }
+        assert.ok(hi >= lo, `${variant} ${mesh.name}: no iron in the shell's own annulus to measure a span from`);
+        return hi - lo;
+      };
+      const sum = spanOf(up) + spanOf(lo) + seat.partGapDeg;
+      assert.ok(Math.abs(sum - 360) <= 2,
+        `${variant} main x${c}: the two shell halves span ${spanOf(up).toFixed(2)} + ${spanOf(lo).toFixed(2)} deg and the published parting gap is ${seat.partGapDeg} deg, which adds to ${sum.toFixed(2)} deg, not the 360 deg of a line-bored bore: a wedge of the bore would be uncovered (2 deg of facet allowance)`);
+    }
+  }
+});
