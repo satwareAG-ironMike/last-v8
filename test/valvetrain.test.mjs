@@ -2182,3 +2182,99 @@ test(`${KIN}: every drawn pushrod stands on the top face of the lifter it rides 
     `the pushrod-lifter joint opens or closes as the cycle turns: it moved ${worstDrift.toExponential(3)} cm off the gap the build pose has - a follower that leaves its rod is a follower that does not get lifted, and one that passes its rod is iron through iron`);
   console.log(`${KIN} pushrod-lifter joints: ${rows.length} joints, published joint gap ${worstPublished.toExponential(3)} cm, widest drawn joint gap ${worstDrawn.toFixed(6)} cm (${worstAt}), widest opening over ${KIN_CYCLE.length} crank poses ${worstDrift.toExponential(3)} cm; every joint sitting in a ${F.boreRadius.toFixed(4)} cm bore carrying a ${F.lifters[0].radius.toFixed(4)} cm follower`);
 });
+
+/** One drawn lever's published turn geometry: its hub on its own shaft line, and the
+ *  bank's own along/out basis for reading a point in the plane that turn happens in. */
+function leverPivot(R, rk, valve) {
+  const shaft = R.shafts.find((s) => s.bank === rk.bank && s.valve === valve);
+  assert.ok(shaft, `no published rocker shaft for bank ${rk.bank} ${valve}`);
+  const up = new THREE.Vector3().fromArray(bankUp(rk.bank));
+  const out = new THREE.Vector3().fromArray(bankOut(rk.bank));
+  const hub = new THREE.Vector3(rk.x, 0, 0).addScaledVector(up, shaft.along).addScaledVector(out, shaft.pivotOut);
+  return {
+    shaft, up, out, hub,
+    at: (x, along, o) => new THREE.Vector3(x, 0, 0).addScaledVector(up, along).addScaledVector(out, o),
+    // cm along and cm out of the shaft line, and the radius about it: the shaft line
+    // runs along x, so dropping x is what measures distance to that line
+    along: (p) => p.clone().sub(hub).dot(up),
+    out: (p) => p.clone().sub(hub).dot(out),
+    radius: (p) => Math.hypot(p.clone().sub(hub).dot(up), p.clone().sub(hub).dot(out)),
+    angle: (p) => Math.atan2(p.clone().sub(hub).dot(up), p.clone().sub(hub).dot(out)),
+  };
+}
+
+const wrapHalf = (a) => { let x = a; while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+
+test(`${KIN}: every drawn rocker lever turns about its own published shaft line as one rigid solid, and carries no iron inside the bore that line is machined at`, async () => {
+  const L = await ohvLayout();
+  const R = L.ohvRockerLayout();
+  const K = SPEC.variants.ohv.rocker;
+  const built = await ohvBuilt();
+  // 32nd vertex: the turn is the same for every point of a rigid solid, so a sampled
+  // ring of iron pins the axis exactly - and tmp/8ad-probe11.mjs measured the full scan
+  // against the sampled one and got the same innermost reach to 1e-4 cm.
+  const STEP = 32;
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    for (const rk of R.sides[valve].rockers) {
+      const mesh = built.group.getObjectByName(`rocker-cyl${rk.cyl}-${valve}`);
+      assert.ok(mesh, `the OHV build draws no lever named rocker-cyl${rk.cyl}-${valve} for the published rocker at x ${rk.x.toFixed(4)}`);
+      const pv = leverPivot(R, rk, valve);
+      assert.ok(rk.x >= pv.shaft.x0 - CORNER && rk.x <= pv.shaft.x1 + CORNER,
+        `${mesh.name} stands at x ${rk.x.toFixed(4)} while the shaft journal it turns on runs x ${pv.shaft.x0.toFixed(4)}..${pv.shaft.x1.toFixed(4)} - a lever outside its journal has nothing to turn in`);
+      rows.push({ rk, valve, mesh, pv, pos: mesh.geometry.attributes.position, bank: rk.bank, cyl: rk.cyl });
+    }
+  }
+  // The iron is re-read off the live geometry at every pose, not off a copy taken once:
+  // a drawn lever whose vertices themselves moved would otherwise hide from this law.
+  const readIron = (it) => {
+    const v = new THREE.Vector3();
+    const out = [];
+    for (let i = 0; i < it.pos.count; i += STEP) {
+      v.fromBufferAttribute(it.pos, i).applyMatrix4(it.mesh.matrixWorld);
+      out.push({ r: it.pv.radius(v), a: it.pv.angle(v), x: v.clone().sub(it.pv.hub).x });
+    }
+    return out;
+  };
+  let worstRadius = 0, worstX = 0, worstSpread = 0, innermost = Infinity, outermost = -Infinity;
+  let worstAt = '', swingIntake = 0, swingExhaust = 0, swingAt = { intake: '', exhaust: '' };
+  for (const it of rows) {
+    built.update(0);
+    built.group.updateMatrixWorld(true, true);
+    const rest = readIron(it);
+    for (const s of rest) {
+      innermost = Math.min(innermost, s.r);
+      outermost = Math.max(outermost, s.r);
+    }
+    assert.ok(innermost >= R.shaftBoreR - CORNER,
+      `${it.mesh.name} carries iron ${innermost.toFixed(6)} cm from the shaft line it turns on, inside the ${R.shaftBoreR.toFixed(4)} cm bore that line is machined at - a lever whose hub is cut smaller than its journal cannot be pressed onto it`);
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const now = readIron(it);
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < now.length; i++) {
+        if (Math.abs(now[i].r - rest[i].r) > worstRadius) {
+          worstRadius = Math.abs(now[i].r - rest[i].r);
+          worstAt = `${it.mesh.name} at ${theta} crank deg: a point of its iron moved to ${now[i].r.toFixed(6)} cm from the shaft line against ${rest[i].r.toFixed(6)} cm at the build pose`;
+        }
+        worstX = Math.max(worstX, Math.abs(now[i].x - rest[i].x));
+        const d = wrapHalf(now[i].a - rest[i].a);
+        lo = Math.min(lo, d);
+        hi = Math.max(hi, d);
+      }
+      // every sampled point of one lever turns by the same angle, or the solid bent
+      worstSpread = Math.max(worstSpread, hi - lo);
+      const turn = (lo + hi) / 2;
+      const best = it.valve === 'intake' ? swingIntake : swingExhaust;
+      if (Math.abs(turn) > Math.abs(best)) {
+        if (it.valve === 'intake') swingIntake = turn; else swingExhaust = turn;
+        swingAt[it.valve] = `${it.mesh.name} at ${theta} crank deg`;
+      }
+    }
+  }
+  assert.ok(worstRadius < CORNER, `a drawn lever does not keep its iron at a fixed reach of its shaft line: ${worstAt} is off by ${worstRadius.toExponential(3)} cm - that lever is not turning about the line its shaft is bored at`);
+  assert.ok(worstX < CORNER, `a drawn lever slid along its shaft line as the cycle turned: the widest shift was ${worstX.toExponential(3)} cm - a lever that walks down its journal presses nothing, and it walks out of its support`);
+  assert.ok(worstSpread < CORNER, `one lever's sampled iron turned by different amounts: the widest disagreement inside a single lever was ${worstSpread.toExponential(3)} rad - a rocker that flexes across its own arms is not a rigid lever`);
+  console.log(`${KIN} lever turns: ${rows.length} drawn levers, drawn iron ${innermost.toFixed(6)}..${outermost.toFixed(6)} cm about the shaft line against the ${R.shaftBoreR.toFixed(4)} cm bore it turns in and the ${(R.shaftBoreR + K.castWall).toFixed(4)} cm hub; worst reach invariance ${worstRadius.toExponential(3)} cm, worst shift along the line ${worstX.toExponential(3)} cm, widest turn disagreement inside one lever ${worstSpread.toExponential(3)} rad; widest turn over the cycle intake ${(swingIntake / DEG).toFixed(4)} deg (${swingAt.intake}), exhaust ${(swingExhaust / DEG).toFixed(4)} deg (${swingAt.exhaust})`);
+});
