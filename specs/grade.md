@@ -25,7 +25,8 @@ Answer: both builds cast a block with cylinder-bore rib columns, a valley, a ski
 water jackets, and every coolant riser is bored up through the deck face so the same window
 carries on into the head casting. Owning rows: `A1-G6` (closed: the casting and its passages
 are procedural and inspectable, `node --test test/block.test.mjs test/heads.test.mjs
-test/view.test.mjs`), `A1-G5` (open: the screenshot evidence of these passages).
+test/view.test.mjs`), `A1-G5` (closed: the screenshot evidence of these passages, in the
+sectioned frame of both builds).
 
 At `v1.0.0` the addendum measured `git grep -i -E 'jacket|coolant|cooling'` with no match in
 `src` or `test`: nothing modelled a water passage at all.
@@ -157,8 +158,8 @@ Kept: the cutaway, the press-fit liners it shows and the rod small end inside th
 rod small end sits outside it, so this is measured rather than mentioned. The liner it shows is
 press-fit iron: a 5.3 cm machined bore wall carries a 0.15 cm published interference up to a
 5.45 cm liner OD, and the water stands off that liner on a 0.4 cm cast land at 5.85 cm. Owning
-rows: `A1-G6` (closed: procedural and inspectable) and `A1-G5` (open: the screenshot evidence of
-the passages, with `smallEndInsidePiston` still true).
+rows: `A1-G6` (closed: procedural and inspectable) and `A1-G5` (closed: the screenshot evidence of
+the passages, `smallEndInsidePiston` measured true at the sampled poses).
 
 Measured at this head: `praise.linerOdCm = 5.45`, `praise.linerWallCm = 0.15`,
 `praise.waterLandCm = 0.4`.
@@ -173,8 +174,10 @@ no follower-face penetration over a full 720 deg in both variants).
 
 What this rubric does not claim, stated where the target grade sits:
 
-- The screenshot evidence half of complaints 1, 5 and 6 is rows `P1-G6` (open) and `A1-G5` (open),
-  both unrecorded at the head the tag names.
+- The screenshot evidence half of complaints 1, 5 and 6 is rows `P1-G6` (closed) and `A1-G5` (closed),
+  each clause read off three byte-identical runs of `node test/screenshots.mjs` at this head. What the
+  flash is measured on is the CUTAWAY plane that keeps 4 of the 8 plugs and removes 4, and in the pose
+  sampled 1 of 8 plugs stands at its spark instant.
 - Row `A1-G1` refuses to claim the contact-patch *walk* across a lobe - issue #108 files the
   contact-patch walk defect it found in its own sampling.
 - The drive angle a pad riding its own press arc actually turns at is open in issue #79; row
