@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 
 import { SPEC } from '../src/engine/spec.js';
 import { chainPitch } from '../src/engine/drive.js';
-import { bearingFacts, coolingFacts, driveFacts, lobeFacts, VARIANTS } from './support/grade-facts.mjs';
+import { bearingFacts, coolingFacts, driveFacts, lobeFacts, oilFacts, praiseFacts, VARIANTS } from './support/grade-facts.mjs';
 import { camLiftCm, eventDuration, lobeContactLift } from '../src/engine/timing.js';
 
 const VALVES = ['intake', 'exhaust'];
@@ -262,4 +262,65 @@ test(`${GRADE}: complaint 4 - the cam bearings are a split, line-bored stack wit
     ['bearing.ohvWindows', o.windows.length],
   ]) claim(token, Number(value.toFixed(6)));
   console.log(`${GRADE} bearings: DOHC line bore ${s.boreR.toFixed(4)} cm under a ${s.noseR.toFixed(4)} cm nose, split bolt ring ${s.tabR.toFixed(4)} cm clear of it, ${s.oilFilm} cm film under a ${s.shellWall} cm shell, oil ways at ${JSON.stringify(B.oilAz)}, ${facts.columns} columns; OHV tunnel bored to ${tunnel.tunnelBoreR.toFixed(4)} cm over a ${o.journalR.toFixed(4)} cm journal in ${o.windows.length} windows; at v1.0.0 a 2.10 cm full-ring boss stood under a 2.80 cm nose`);
+});
+
+test(`${GRADE}: complaint 5 - pump, pickup, gallery and a drilled feed to every main, rod and cam bearing, through the crank to the rod bearings and on to the OHV lifter gallery, each feed walking back to the pump`, () => {
+  const brg = bearingFacts();
+  const read = [];
+  for (const id of VARIANTS) {
+    const o = oilFacts(id);
+    const net = o.net;
+    assert.ok(net.pump?.id && net.pickup?.id, `${id}: no pump (${net.pump?.id}) or pan pickup (${net.pickup?.id}) - the addendum's "no oil supply" half is still open`);
+    assert.ok(net.gauge?.id, `${id}: no pressure gauge member in the published network`);
+    assert.equal(net.supply.from, net.pump.id, `${id}: the supply leg starts at ${net.supply.from} instead of the pump ${net.pump.id}`);
+    assert.equal(o.mismatched.length, 0, `${id}: the feeds this network drills do not match the bearings and followers it publishes - ${o.mismatched.map(([name, want]) => `${name} wants ${want} feeds, ${o.kinds[name] ?? 0} exist`).join('; ')}`);
+    assert.equal(o.dry.length, 0, `${id}: ${o.dry.length} of ${o.total} feeds cannot walk back to the pump - ${o.dry.slice(0, 3).map((w) => w.chain.join(' <- ')).join('; ')}`);
+    assert.equal(o.unpathed.length, 0, `${id}: ${o.unpathed.length} of ${o.total} feeds have no drilled path (a path of at least two points at a published drilling radius)`);
+    if (id === 'dohc') {
+      assert.equal(o.kinds.cam, brg.columns, `${id}: ${o.kinds.cam} cam feeds for the ${brg.columns} cam bearing columns this build casts - one bearing without a feed is a bearing without oil`);
+      assert.ok(net.lifterGallery === null, `${id}: a DOHC build has no lifters, so its ${net.lifterGallery?.id} gallery belongs to the other variant`);
+    } else {
+      assert.equal(o.kinds.cam, brg.ohv.windows.length, `${id}: ${o.kinds.cam} cam feeds for the ${brg.ohv.windows.length} bearing windows its tunnel bores`);
+      assert.ok(net.lifterGallery?.id, `${id}: no lifter gallery, so the ${o.kinds.lifter} lifter drillings of this variant have nothing to come out of - the review's OHV half stays unanswered`);
+      assert.equal(net.lifterGallery.pending, null, `the ${net.lifterGallery.id} gallery still reports pending hardware ${net.lifterGallery.pending}`);
+      const lifters = net.feeds.filter((f) => f.kind === 'lifter');
+      assert.deepEqual([...net.lifterGallery.feeds].sort(), lifters.map((f) => f.id).sort(), `the ${net.lifterGallery.id} gallery names ${net.lifterGallery.feeds.length} feeds while the network drills ${lifters.length} lifter feedings`);
+      for (const up of net.lifterGallery.fedBy) {
+        assert.ok(net.galleries.some((g) => g.id === up), `the lifter gallery names ${up} as its supply, which is not a gallery this network publishes`);
+      }
+    }
+    read.push(`${id}: ${o.total} feeds (${Object.entries(o.kinds).map(([k, v]) => `${v} ${k}`).join(', ')}) over pump ${net.pump.id}, pickup ${net.pickup.id}, gallery ${net.galleries[0]?.id}${net.lifterGallery ? ` + ${net.lifterGallery.id}` : ''}`);
+  }
+  const dohc = oilFacts('dohc');
+  const ohv = oilFacts('ohv');
+  for (const [token, value] of [
+    ['oil.mains', dohc.kinds.main],
+    ['oil.rods', dohc.kinds.rod],
+    ['oil.camsDohc', dohc.kinds.cam],
+    ['oil.camsOhv', ohv.kinds.cam],
+    ['oil.liftersOhv', ohv.kinds.lifter],
+    ['oil.shaftsOhv', ohv.kinds.shaft],
+    ['oil.feedsDohc', dohc.total],
+    ['oil.feedsOhv', ohv.total],
+  ]) claim(token, Number(value.toFixed(6)));
+  console.log(`${GRADE} oil: ${read.join('; ')}; every feed walks back to its pump through the origins the network publishes (longest chain ${Math.max(...dohc.walks.concat(ohv.walks).map((w) => w.chain.length))} members); at v1.0.0 no pump, pickup, gallery or feed drilling existed anywhere`);
+});
+
+test(`${GRADE}: the one thing the review praised is still there - the cutaway, its press-fit liners and the rod small end visible inside the piston`, () => {
+  const shots = readFileSync(new URL('./screenshots.mjs', import.meta.url), 'utf8');
+  const p = praiseFacts();
+  // The gate the review's praise depends on has to keep measuring it, not mention it.
+  assert.match(shots, /smallEndInsidePiston:/, 'test/screenshots.mjs no longer captures smallEndInsidePiston, so the rod-in-piston cutaway the review praised is no longer measured');
+  assert.match(shots, /if \(!c\.smallEndInsidePiston\)/, 'test/screenshots.mjs captures smallEndInsidePiston but no longer refuses a piston whose rod small end sits outside it');
+  assert.match(shots, /CUTAWAY/, 'test/screenshots.mjs no longer takes a CUTAWAY view, so the half of the build the review liked best has no evidence left');
+  // The liner the cutaway shows is press-fit iron, and the water stands off it on a cast land.
+  assert.ok(Math.abs(p.linerOd - (p.boreShell + p.linerWall)) < 1e-9, `the liner is ${p.linerOd} cm OD while the machined bore wall is ${p.boreShell} cm and the published press-fit interference is ${p.linerWall} cm`);
+  assert.ok(p.linerWall > 0, `the published press-fit interference is ${p.linerWall} cm, so nothing holds this liner in its bore`);
+  assert.ok(Math.abs(p.waterIn - (p.linerOd + p.land)) < 1e-9, `the water's inner face sits at ${p.waterIn} cm while the liner is ${p.linerOd} cm OD and the published cast land between them is ${p.land} cm`);
+  for (const [token, value] of [
+    ['praise.linerOdCm', p.linerOd],
+    ['praise.linerWallCm', p.linerWall],
+    ['praise.waterLandCm', p.land],
+  ]) claim(token, Number(value.toFixed(6)));
+  console.log(`${GRADE} cutaway kept: a ${p.boreShell} cm machined bore wall carries a ${p.linerWall} cm press-fit interference up to a ${p.linerOd} cm liner OD, with a ${p.land} cm cast land between that liner and the water at ${p.waterIn} cm; test/screenshots.mjs still captures and still refuses smallEndInsidePiston`);
 });
