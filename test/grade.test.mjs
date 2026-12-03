@@ -47,9 +47,15 @@ const rubric = () => {
   return rubricText;
 };
 
+// Every token some law asked the rubric to justify. Law 7 reads this set back, so a number
+// the rubric prints without any law measuring it fails the file.
+const gatedTokens = new Set();
+
 // One claim of the rubric, checked against this generator's measurement of the same name.
 const claim = (token, measured) => {
-  const m = rubric().match(new RegExp(`\`${token} = (-?\\d+(?:\\.\\d+)?)\``));
+  gatedTokens.add(token);
+  const named = token.replace(/[.]/g, '\\.');
+  const m = rubric().match(new RegExp(`\`${named} = (-?\\d+(?:\\.\\d+)?)\``));
   assert.ok(m, `specs/grade.md carries no \`${token} = ...\` claim, so the rubric does not state the number this law measures (${measured})`);
   const wrote = Number(m[1]);
   assert.ok(
@@ -323,4 +329,77 @@ test(`${GRADE}: the one thing the review praised is still there - the cutaway, i
     ['praise.waterLandCm', p.land],
   ]) claim(token, Number(value.toFixed(6)));
   console.log(`${GRADE} cutaway kept: a ${p.boreShell} cm machined bore wall carries a ${p.linerWall} cm press-fit interference up to a ${p.linerOd} cm liner OD, with a ${p.land} cm cast land between that liner and the water at ${p.waterIn} cm; test/screenshots.mjs still captures and still refuses smallEndInsidePiston`);
+});
+
+test(`${GRADE}: rubric integrity - every number the rubric prints is measured by a law above, every row it leans on exists and says what GATES.md says, and every complaint of the review is answered by name`, () => {
+  const text = rubric();
+  const gates = readFileSync(new URL('../GATES.md', import.meta.url), 'utf8');
+
+  // 1. The number census. Each law above registered the tokens it measured; a rubric number
+  //    outside that set is an ungated claim, and a token printed twice is two claims.
+  const wrote = [...text.matchAll(/`([a-z]+(?:\.[A-Za-z0-9]+)+) = (-?\d+(?:\.\d+)?)`/g)];
+  const seen = new Map();
+  for (const [, token, value] of wrote) {
+    assert.ok(!seen.has(token), `specs/grade.md prints \`${token}\` twice (${seen.get(token)} and ${value}), so one of them is stale`);
+    seen.set(token, value);
+  }
+  assert.ok(seen.size >= 40, `specs/grade.md prints ${seen.size} measured claims; the rubric owes one line per complaint it answers (five complaints, the praise it keeps, and the grade it claims)`);
+  const ungated = [...seen.keys()].filter((t) => !gatedTokens.has(t));
+  assert.equal(ungated.length, 0, `specs/grade.md prints ${ungated.map((t) => `\`${t}\``).join(', ')} with no law above measuring ${ungated.length > 1 ? 'them' : 'it'}`);
+  assert.equal(gatedTokens.size, seen.size, `the laws measure ${gatedTokens.size} claims while the rubric prints ${seen.size} - one of the two is out of step with the other`);
+
+  // 2. The rows the rubric leans on have to exist, and the rubric has to say which of them are
+  //    still open. A rubric that quietly cites an open row as proof is worse than no rubric.
+  const rows = new Map([...gates.matchAll(/^- \[([x ])\] ([A-Z][0-9]+-G[0-9a-z]+):/gm)].map((m) => [m[2], m[1] === 'x']));
+  assert.ok(rows.has('A1-G10'), `GATES.md has no A1-G10 row for the ${seen.size} claims specs/grade.md prints`);
+  const cited = new Map();
+  for (const m of text.matchAll(/`([A-Z][0-9]+-G[0-9a-z]+)`/g)) {
+    const id = m[1];
+    if (id === 'A1-G10') continue; // this file's owner row, checked separately above
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 130).replace(/\s+/g, ' ');
+    const status = after.match(/^\s*\((closed|open)\b/);
+    if (status) cited.set(id, status[1] === 'closed');
+    else if (!cited.has(id)) cited.set(id, null);
+  }
+  assert.ok(cited.size >= 7, `specs/grade.md cites ${cited.size} gate rows; each of the five complaints names an owning row and the grade names the set`);
+  for (const [id, stated] of cited) {
+    assert.ok(rows.has(id), `specs/grade.md cites row ${id}, which GATES.md does not carry`);
+    assert.notEqual(stated, null, `specs/grade.md cites row ${id} without saying whether it is closed or open, so a reader cannot tell what the rubric leans on`);
+    assert.equal(stated, rows.get(id), `specs/grade.md says ${id} is ${stated ? 'closed' : 'open'} while GATES.md has it ${rows.get(id) ? 'closed' : 'open'}`);
+  }
+
+  // 3. Each complaint of the review is answered under its own heading, in the reviewer's words,
+  //    and the thing he praised is quoted rather than paraphrased.
+  const sections = text.split(/^## /m).slice(1);
+  assert.ok(sections.length >= 7, `specs/grade.md has ${sections.length} sections; the rubric owes one per complaint, one for the praise and one for the grade`);
+  const phrases = [
+    'not what an engine block looks like',
+    'gears naturally do not work like this',
+    'lobes are also unrealistic',
+    'sink into the lobes',
+    'camshaft bearings are also unrealistic',
+    'oil supply to the bearing shells',
+    'cutaway is the one I like best',
+    'connecting rod also has to be supported',
+  ];
+  for (const phrase of phrases) {
+    assert.ok(text.includes(phrase), `specs/grade.md never quotes "${phrase}" out of the review, so one of its complaints is not answered under its own words`);
+  }
+  for (const s of sections.slice(0, 6)) {
+    const heading = s.split('\n')[0];
+    assert.match(heading, /^## [0-9]\./, `specs/grade.md section "${heading}" is not numbered as a complaint of the review`);
+    const ids = [...s.matchAll(/`([A-Z][0-9]+-G[0-9a-z]+)`/g)].map((m) => m[1]).filter((id) => id !== 'A1-G10');
+    assert.ok(ids.length >= 1, `specs/grade.md section "${heading}" names no gate row, so nothing owns its proof`);
+    assert.match(s, /Measured at this head:/, `specs/grade.md section "${heading}" answers without stating what this head measures`);
+  }
+
+  // 4. The grade and its limits. The target is a number, and what the rubric refuses to claim
+  //    is stated beside it (AGENTS.md honesty: the caveat sits next to the claim).
+  const grade = sections.find((s) => s.startsWith('Grade'));
+  assert.ok(grade, 'specs/grade.md has no Grade section, so the rubric measures everything and grades nothing');
+  assert.match(grade, /`2\+`/, 'specs/grade.md does not state the `2+` grade target of issue #8');
+  assert.match(grade, /`3-`/, 'specs/grade.md does not name the `3-` grade the review gave at v1.0.0');
+  const limits = [...grade.matchAll(/^- /gm)];
+  assert.ok(limits.length >= 4, `specs/grade.md's Grade section lists ${limits.length} things it does not claim; the open screenshot rows, issue #108, issue #79 and the pending hydraulics each owe one line`);
+  console.log(`${GRADE} rubric: ${seen.size} measured claims, all ${seen.size} gated by a law above; ${cited.size} cited rows agree with GATES.md; ${sections.length} sections; ${limits.length} stated limits; target 2+ against 3- at v1.0.0`);
 });

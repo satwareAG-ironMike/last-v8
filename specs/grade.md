@@ -46,7 +46,7 @@ every jacket, riser, link and gallery is a member the teardown menu can name.
 Answer: no sprocket pair meshes across the V. Each drive is a roller chain that wraps both
 sprockets, cut from one published pitch, on 18 crank teeth to 36 cam teeth (1:2), with the chain
 long enough for the distance it spans and an idler taking up the slack. DOHC runs four chains,
-one per sprocket band; OHV runs one chain to its single central cam. Owning row: `A1-G2`.
+one per sprocket band; OHV runs one chain to its single central cam. Owning row: `A1-G2` (closed: the chain, its 18/36 tooth profile and its wrap).
 
 At `v1.0.0` the addendum measured four cam sprockets stacked in 0.3 cm bands with no connecting
 drive, a crank-to-cam centre distance of 35.984 cm against a pitch-radius sum of 10.350 cm - the
@@ -69,8 +69,8 @@ each get their own band.
 
 Answer: every lobe is ground as a profile - a base circle the follower sits on between events, a
 shallow opening and closing ramp, flanks, and a nose - and lift is read from the plane the
-follower actually rides on, not from the radius along the follower ray. Owning rows: `A1-G3`
-(the machined profile against the drawn lobe iron), `A1-G1` (no follower face penetrates a lobe
+follower actually rides on, not from the radius along the follower ray. Owning rows: `A1-G3` (closed: the machined profile against the drawn lobe iron),
+(the machined profile against the drawn lobe iron), `A1-G1` (closed: no follower face penetrates a lobe
 over a full 720 deg, in DOHC and OHV; that row also states what it does *not* claim - the
 contact-patch walk, issue #108).
 
@@ -104,7 +104,7 @@ Answer: in the DOHC heads each cam bearing is a two-piece, line-bored stack - a 
 head and a bolt-on cap - carrying a shell with running clearance, each half drilled for oil on its
 own side of the split plane, and the bearing columns are held by their own housings instead of by a
 girder bridge over the cam line. In the OHV block the cam runs in a tunnel bored through five
-windows, and the bearings are full-round inserts pressed in from the front. Owning row: `A1-G7`.
+windows, and the bearings are full-round inserts pressed in from the front. Owning row: `A1-G7` (closed: the housing halves, the shells and the tunnel).
 
 At `v1.0.0` each cam line stood in a cast full 360-degree boss with a 2.10 cm bore while the lobes
 it carried measured 2.80 cm across the nose: the cam could not have been assembled into it, and no
@@ -124,3 +124,69 @@ halves of the split each feed their own side. The build has 28 such columns (7 b
 line, 2 cam lines per bank, 2 banks). The OHV tunnel is bored to 3.033333 cm over a 2.733333 cm
 journal in 5 windows, wide enough for the cam's 2.733333 cm swept outline to be slid in from the
 front, with 1.1 cm of axial air keeping every lobe group off its neighbour bearing.
+
+## 5. "oil supply to the bearing shells would probably not be possible this way either"
+
+Answer: one published network per build - a pump, a pan pickup, a supply leg, main galleries, a
+drilled feed to each of the 5 main bearings, a feed through the crank to each of the 8 rod bearings,
+a feed to every cam bearing, and in OHV a lifter gallery naming all 16 lifter feedings plus the 20
+rocker-shournal lands. Every feed is a drilling with a path, and every feed walks back to the pump
+through the origins the network itself publishes. Owning row: `A1-G4` (closed: connectivity, and each
+route proven against the drawn iron through `test/support/oil-iron.mjs`).
+
+At `v1.0.0` none of this existed: no pump, no pickup, no gallery, no feed drilling anywhere in the
+build.
+
+Measured at this head: `oil.mains = 5`, `oil.rods = 8`, `oil.camsDohc = 28`, `oil.camsOhv = 5`,
+`oil.liftersOhv = 16`, `oil.shaftsOhv = 20`, `oil.feedsDohc = 41`, `oil.feedsOhv = 54`.
+
+The feed census equals `SPEC.oil.counts` for both builds, and the DOHC cam feeds equal the 28
+bearing columns row A1-G7 casts - one feed per column. The OHV variant's 5 cam feeds match the 5
+tunnel windows its block bores. A feed that cannot walk back to the pump is a dry bearing: this
+build measures 0 of 41 in DOHC and 0 of 54 in OHV. Example chain from the recorded run:
+`oil-feed-lifter-cyl8-intake <- oil-gallery-main-out <- oil-supply-main <- oil-pump`.
+
+## 6. What the review praised, and what this build had to keep
+
+> "I have to say that the Qwen 3.8 Flash Next cutaway is the one I like best. You can see quite a
+> lot of what happens in the engine, especially that the connecting rod also has to be supported in
+> the cylinder."
+
+Kept: the cutaway, the press-fit liners it shows and the rod small end inside the piston.
+`test/screenshots.mjs` captures `smallEndInsidePiston` per cylinder and refuses a piston whose
+rod small end sits outside it, so this is measured rather than mentioned. The liner it shows is
+press-fit iron: a 5.3 cm machined bore wall carries a 0.15 cm published interference up to a
+5.45 cm liner OD, and the water stands off that liner on a 0.4 cm cast land at 5.85 cm. Owning
+rows: `A1-G6` (closed: procedural and inspectable) and `A1-G5` (open: the screenshot evidence of
+the passages, with `smallEndInsidePiston` still true).
+
+Measured at this head: `praise.linerOdCm = 5.45`, `praise.linerWallCm = 0.15`,
+`praise.waterLandCm = 0.4`.
+
+## Grade
+
+Self-assessed against the rubric above: `2+` (`3-` at `v1.0.0`). Every complaint of the review
+points at a closed gate row with a runnable oracle and recorded runs - `A1-G2` (closed: cam drive),
+`A1-G3` (closed: lobe profile and contact law), `A1-G4` (closed: oil network), `A1-G7` (closed:
+bearings), `A1-G6` (closed: casting, jackets, passages, inspectable census) - plus `A1-G1` (closed:
+no follower-face penetration over a full 720 deg in both variants).
+
+What this rubric does not claim, stated where the target grade sits:
+
+- The screenshot evidence half of complaints 1, 5 and 6 is rows `P1-G6` (open) and `A1-G5` (open),
+  both unrecorded at the head the tag names.
+- Row `A1-G1` refuses to claim the contact-patch *walk* across a lobe - issue #108 files the
+  contact-patch walk defect it found in its own sampling.
+- The drive angle a pad riding its own press arc actually turns at is open in issue #79; row
+  `P1-G7` (closed: OHV kinematics and valve events from the lobe profile) gates the linear promise and the contact budget, not a pad-side exact inversion.
+- The oil network publishes no pump drive, no temperature and no flow: `SPEC.oil.pending` and
+  `SPEC.coolant.pending` name the pump, thermostat, radiator and drain as pending hardware. Row
+  `A1-G4` closed the drilled paths, not the hydraulics.
+- Nothing here is a machined part: this is a drawn, dimensioned model whose numbers come from one
+  published spec, and the review's "you could not manufacture it this way" half is answered as
+  manufacturable *geometry* (split caps, line bores, inserts, ground profile stages), not as a
+  manufacturing plan.
+
+Row `A1-G9` (open: Michael re-asking @Bassmaster187) was withdrawn as an option by the owner's
+instruction of 2026-12-03 and stays as declared-pending manual evidence. This rubric is the
+answer in its place.
