@@ -336,37 +336,152 @@ test('the audit refuses two rows sharing one gate id', () => {
   assert.match(r.out, /P1-G6/, `the duplicate id is not named:\n${r.out.slice(0, 700)}`);
 });
 
-// The damage here cannot assume the live row is uncited. It used to be true: P1-G5 was the
+// The damage here cannot name the row it damages (issue #104). It used to: P1-G5 was the
 // ledger's example of an open row with nothing behind it, and the control only had to flip
 // the box. Row P1-G5 has since been filled with the recorded runs that close its plug half,
 // so flipping the box alone produced a row that DOES name runs, the audit correctly stayed
 // silent, and this control turned red against a healthy ledger (tmp/v8-c11-suite4.out,
-// tests 139 pass 138 fail 1). The damage is therefore the claim itself: close the box and
+// tests 139 pass 138 fail 1). The damage therefore became the claim itself: close the box and
 // delete every run citation in the row, which is exactly the defect the rule names - a
-// checkmark resting on prose - and it no longer depends on which rows happen to be filled.
+// checkmark resting on prose. But the damage still named P1-G5 and still asserted that the
+// live row is open, so a row whose clauses are all measured could not be checked off: flipping
+// only that box in the live file read exit 1, tests 40 pass 39 fail 1, `row P1-G5 is not an
+// open row to close in the copy` (tmp/v8-8z-box.out output-sha256=3d9da4395d9a11802590b65e5b904339d7912f784a0d45245c486181da4dffa5).
+// A control that can only fire while one named row stays incomplete is not measuring the rule
+// it names, and it pins that row open. The subject is therefore measured off the ledger text.
 // Same citation grammar as scripts/ledger-audit.mjs and scripts/ledger-name-evidence.py:
 // the labelled spellings and the bare `sha256=` (issue #13). This reader strips citations to
 // damage a row, so it must see exactly what the audit sees or the damage is not the defect.
 const CITED = /(?:tmp|shots)\/[\w./-]+?\.(?:out|png|sh|html|js|mjs)\b|(?:output-sha256|output|driver|sha256)=[0-9a-f]{64}/g;
+/** The grammar scripts/ledger-audit.mjs:295 actually tests for a closed row: any 64-hex. */
+const HEX64 = /[0-9a-f]{64}/g;
 
-test('the audit refuses a closed row that names no recorded run output', () => {
-  const r = damagedAudit((text) => editRow(text, 'P1-G5', (lines, at, end) => {
-    assert.match(lines[at], /^- \[ \] /, `row P1-G5 is not an open row to close in the copy`);
-    // `.match` and not `.test` with a /g pattern: a global regex keeps lastIndex, and a
-    // stateful test would report "still cited" on a line that names nothing.
-    for (let i = at + 1; i < end; i++) lines[i] = lines[i].replace(CITED, '');
-    const left = lines.slice(at + 1, end).filter((l) => l.match(CITED));
-    assert.equal(left.length, 0, `the damaged copy still names a run output in P1-G5 ` +
-      `(${left[0] && left[0].slice(0, 120)}), so closing the box there is not the defect ` +
-      `this control claims to test`);
-    lines[at] = lines[at].replace(/^- \[ \] /, '- [x] ');
-  }));
-  assert.equal(r.status, 1, `P1-G5 reads closed with every run citation stripped and the audit ` +
-    `still exited ${r.status}:\n${r.out.slice(0, 700)}`);
-  assert.match(r.out, /P1-G5/, `the closed row with no recorded run is not named:\n${r.out.slice(0, 700)}`);
-  assert.match(r.out, /P1-G5: the box reads \[x\] while the row names no recorded run output/,
+/** Every row of a GATES.md text, with the two facts this control needs about it: whether its
+ *  box is open, and how many 64-hex run citations its own block names. */
+const ledgerRows = (text) => {
+  const lines = text.split('\n');
+  const starts = lines.map((l, i) => (ROW_TITLE.test(l) ? i : -1)).filter((i) => i >= 0);
+  return starts.map((at) => {
+    const next = starts.find((i) => i > at);
+    const end = next === undefined ? lines.length : next;
+    return {
+      id: ROW_TITLE.exec(lines[at])[2],
+      open: /^- \[ \] /.test(lines[at]),
+      hex: lines.slice(at + 1, end).reduce((n, l) => n + ((l.match(HEX64) || []).length), 0),
+    };
+  });
+};
+
+/** The row to damage, chosen by measurement: an OPEN row that cites a recorded run, because the
+ *  defect is a checkmark put on a row whose runs were deleted. A ledger whose cited rows are all
+ *  closed falls back to a closed cited row, which the same rule must also refuse. */
+const damageSubject = (text) => {
+  const rows = ledgerRows(text);
+  return {
+    openCited: rows.filter((r) => r.open && r.hex > 0),
+    closedCited: rows.filter((r) => !r.open && r.hex > 0),
+  };
+};
+
+const needSubject = (subject) => assert.ok(
+  subject,
+  `GATES.md names no row with a recorded run citation, so this control has nothing to damage. ` +
+  `A control with no subject is not a green result: the ledger has to keep citing recorded runs ` +
+  `for its checkmarks to mean anything.`
+);
+
+const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Close one row's box and delete every run citation inside its block, nothing else in the copy
+ *  moves. `.match` and not `.test` with a /g pattern: a global regex keeps lastIndex, and a
+ *  stateful test would report "still cited" on a line that names nothing. */
+const closeAndStrip = (text, subject) => editRow(text, subject.id, (lines, at, end) => {
+  assert.equal(/^- \[ \] /.test(lines[at]), subject.open,
+    `row ${subject.id} is ${subject.open ? 'open' : 'closed'} in the live file but the copy this ` +
+    `control damages reads the other way, so the damage is not the one measured`);
+  let stripped = 0;
+  for (let i = at + 1; i < end; i++) {
+    const hits = lines[i].match(CITED);
+    if (hits) stripped += hits.length;
+    lines[i] = lines[i].replace(CITED, '').replace(HEX64, '');
+  }
+  assert.ok(stripped > 0, `row ${subject.id} names no run citation to strip, so it is not the class ` +
+    `of row this rule guards`);
+  const left = lines.slice(at + 1, end).filter((l) => l.match(CITED) || l.match(HEX64));
+  assert.equal(left.length, 0, `the damaged copy still names a run output in ${subject.id} ` +
+    `(${left[0] && left[0].slice(0, 120)}), so closing the box there is not the defect ` +
+    `this control claims to test`);
+  lines[at] = lines[at].replace(/^- \[ \] /, '- [x] ');
+});
+
+const REFUSAL = (id) => `${id}: the box reads [x] while the row names no recorded run output`;
+
+/** Run a mutated copy of the audit against a mutated copy of the ledger: the only way to measure
+ *  that a control's red comes from the rule and not from its own bookkeeping. */
+const mutatedAudit = (mutateTool, text) => {
+  const dir = mkdtempSync(join(tmpdir(), 'last-v8-ledger-mutant-'));
+  const tool = readFileSync('scripts/ledger-audit.mjs', 'utf8');
+  const patched = mutateTool(tool);
+  assert.notEqual(patched, tool, `the tool mutation found nothing to change in ` +
+    `scripts/ledger-audit.mjs, so this control measures nothing`);
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  writeFileSync(join(dir, 'GATES.md'), text);
+  writeFileSync(join(dir, 'scripts/ledger-audit.mjs'), patched);
+  const r = spawnSync(process.execPath, ['scripts/ledger-audit.mjs'], { cwd: dir, encoding: 'utf8' });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+};
+
+test('the audit refuses a closed row that names no recorded run output, on a row measured out of the ledger', () => {
+  const { openCited, closedCited } = damageSubject(gates);
+  const subject = openCited[0] ?? closedCited[0];
+  needSubject(subject);
+  const r = damagedAudit((text) => closeAndStrip(text, subject));
+  assert.equal(r.status, 1, `row ${subject.id} reads closed with every run citation stripped and the ` +
+    `audit still exited ${r.status}:\n${r.out.slice(0, 700)}`);
+  assert.match(r.out, new RegExp(`\\b${rx(subject.id)}\\b`),
+    `the closed row with no recorded run is not named:\n${r.out.slice(0, 700)}`);
+  assert.ok(r.out.includes(REFUSAL(subject.id)),
     `the audit exited 1 but not for the rule this control damages (it must refuse a checkmark ` +
     `resting on prose, not trip on some other defect):\n${r.out.slice(0, 700)}`);
+  console.log(`ledger control: damaged ${subject.id}, measured out of ${openCited.length} open and ` +
+    `${closedCited.length} closed rows that cite a recorded run, and the audit named it`);
+});
+
+test('the refusal is not keyed to a name: every row citing a recorded run trips it, open or already closed', () => {
+  const { openCited, closedCited } = damageSubject(gates);
+  const targets = [...openCited, ...closedCited.slice(0, 1)];
+  assert.ok(targets.length >= 2, `this control measures that no id is exempt, which needs more than ` +
+    `one row to damage: ${gates.split('\n').length} lines of GATES.md yielded ${openCited.length} ` +
+    `open and ${closedCited.length} closed rows citing a 64-hex run`);
+  const named = [];
+  for (const s of targets) {
+    const r = damagedAudit((text) => closeAndStrip(text, s));
+    assert.equal(r.status, 1, `row ${s.id} (${s.open ? 'open' : 'closed'}, ${s.hex} citations) was ` +
+      `stripped and closed and the audit exited ${r.status}:\n${r.out.slice(0, 700)}`);
+    assert.ok(r.out.includes(REFUSAL(s.id)),
+      `the audit exited 1 on ${s.id} without naming the rule this control damages:\n${r.out.slice(0, 700)}`);
+    named.push(s.id);
+  }
+  assert.ok(named.length >= 2 && new Set(named).size >= 2, `the refusal fired on ${named.join(', ')}, ` +
+    `which is not two distinct rows`);
+  console.log(`ledger control: ${named.length} rows damaged (${named.join(', ')}), every refusal named ` +
+    `the row it damaged; no id is exempt and no row is required to stay open`);
+});
+
+test('the control reddens because the audit refuses: switch that refusal off and the same damaged row passes', () => {
+  const { openCited, closedCited } = damageSubject(gates);
+  const subject = openCited[0] ?? closedCited[0];
+  needSubject(subject);
+  const damaged = closeAndStrip(gates, subject);
+  const strict = damagedAudit(() => damaged);
+  assert.equal(strict.status, 1, `the unmutated tool did not refuse the damaged copy of ${subject.id}, ` +
+    `so the pair below measures nothing:\n${strict.out.slice(0, 700)}`);
+  const off = mutatedAudit((tool) => tool.replace('if (r.done && hex64.length === 0) {', 'if (false && r.done && hex64.length === 0) {'), damaged);
+  assert.equal(off.status, 0, `the tool with its closed-row refusal switched off still exited ${off.status} ` +
+    `on the same damaged ledger, so the control's red comes from something other than that rule:\n${off.out.slice(0, 700)}`);
+  assert.ok(!off.out.includes(REFUSAL(subject.id)), `the mutated tool still refused ${subject.id}`);
+  console.log(`ledger control: same damaged ${subject.id}, unmutated tool exit 1, tool with the ` +
+    `closed-row refusal switched off exit 0 - the refusal is what the control measures`);
 });
 
 test('the clean ledger passes every one of those four checks, so the failure path is not self-inflicted', () => {
