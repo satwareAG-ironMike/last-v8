@@ -1977,3 +1977,22 @@ test('A1-G6: the exploded OHV teardown fans out along each family axis, stays of
   });
   console.log(`A1-G6 ohv exploded teardown: ${rows.moved} members moved, families ${rows.perFamily.join('; ')}, tightest axis gap ${rows.tightest.toFixed(2)} cm at ${rows.where}, floor ${rows.lowest.toFixed(2)} at ${rows.lowestName}, ${rows.mounts} mount boxes, mount clearance ${rows.worst.toFixed(2)} cm at ${rows.pair}, menu ${rows.menu} inspectables while apart`);
 });
+
+// ---- P1-G5's README half, at the OHV build (issue #11, row P1-G5) --------------------
+// The row's title asks for "the OHV count stated in the README". test/ledger.test.mjs
+// forbids a doc from carrying a live census it cannot measure (issue #14 measured exactly
+// that drift), so the count may only live in README.md beside a gate that re-derives it.
+// This law is that gate: it reads the number out of README.md and compares it against
+// inspectables() on the tree the OHV renderer really builds.
+const README_OHV_COUNT = /OHV build publishes (\d+) inspectable parts/;
+
+test('P1-G5: the OHV inspectable count the README states is the count the OHV scene publishes', () => {
+  const readme = readFileSync('README.md', 'utf8');
+  const stated = README_OHV_COUNT.exec(readme);
+  assert.ok(stated, `README.md states no OHV inspectable count in the form this law can re-derive ("OHV build publishes <N> inspectable parts"): row P1-G5's title asks for the count in the README, and test/ledger.test.mjs forbids restating a live census a doc cannot measure, so the number is only allowed where a gate can compare it.`);
+  const { mats, cast, stand, scene, camera, rig } = ohvShell();
+  const ohvView = createViewControls({ engine: cast, materials: mats, rig, camera, scene, stand });
+  const published = ohvView.inspectables().length;
+  assert.equal(Number(stated[1]), published, `README.md states ${stated[1]} inspectable parts for the OHV build while the OHV scene publishes ${published}: the count has to be the menu the tree really hands back (${membersOf('ohv').size} drawn members, of which src/ui/viewControls.js drops the ones partLabel() cannot name).`);
+  console.log(`P1-G5 README ohv inspectables: stated ${stated[1]} = measured ${published} of ${membersOf('ohv').size} drawn members`);
+});
