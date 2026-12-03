@@ -17,7 +17,7 @@ import {
   lobeProfileRadius, lobeIndexAngle, lobeAzimuth, followerAzimuth, camAzimuth,
   lobeContactLift, lobeHalfCamDeg,
   valveLift, valveAxisPoint, valveSeatPoint, valveAxisDir, camAxisPoint,
-  eventMid, crankEvent, cycleAngle,
+  eventMid, eventDuration, crankEvent, cycleAngle,
 } from '../src/engine/timing.js';
 
 const H = SPEC.head;
@@ -2493,4 +2493,180 @@ test(`${KIN}: each drawn lever carries its press iron along the arc of its own p
   assert.ok(worstSplitPad < CORNER && worstSplitTip < CORNER, `the press contact budget is not the arc-minus-linear term it is named for: at ${splitAt} the measured budget and the closed form of the published press geometry disagreed by ${Math.max(worstSplitPad, worstSplitTip).toExponential(3)} cm`);
   assert.ok(worstSameTurn < CORNER, `a drawn lever's press contact budget is not a function of its turn alone: ${sameTurnAt} carried budgets ${worstSameTurn.toExponential(3)} cm apart - a shortfall that changes at a fixed angle is not the arc of a press radius`);
   console.log(`${KIN} press arcs: ${rows.length} levers over ${KIN_CYCLE.length} crank poses, ${loadedPad} follower-loaded and ${loadedTip} valve-loaded; drawn press travel vs the closed form of a turn at the published press offsets ${worstForm.toExponential(3)} cm; contact budget pad ${worstPad.toFixed(6)} cm (${padAt}) and tip ${worstTip.toFixed(6)} cm (${tipAt}) against the ${allowance.toFixed(4)} cm cast-wall allowance; budget as arc-minus-linear term pad ${worstSplitPad.toExponential(3)} cm tip ${worstSplitTip.toExponential(3)} cm; budget at the dwell poses ${worstIdle.toFixed(6)} cm (${idleAt}); same-turn budget disagreement ${worstSameTurn.toExponential(3)} cm over ${rows.length} levers; widest turn ${(widestTurn / DEG).toFixed(4)} deg at ${widestTurnAt} crank deg; issue #79 owns what drive angle a pad riding its own arc would need`);
+});
+
+test(`${KIN}: every valve of this train opens once and closes once per 720 at the crank angles its lobe profile is ground at, on its own cylinder's cycle, and the drawn valve iron leaves its seat at those same angles`, async () => {
+  const E = await import('../src/engine/ohv.js');
+  const L = await ohvLayout();
+  const R = L.ohvRockerLayout();
+  const built = await ohvBuilt();
+  const wrap = (a) => ((a % 720) + 720) % 720;
+  const STEP = 2;
+  // One valve event read in the global crank frame. The lobe profile in
+  // src/engine/ohv.js is ground from SPEC.valves' four published crank angles, so
+  // an open window read here must land on those angles, not beside them.
+  const read = (cyl, valve, lift) => {
+    const at = (th) => lift(cyl, valve, wrap(th));
+    const starts = [], ends = [];
+    for (let i = 0; i < 360; i++) {
+      const c = i * STEP, prev = i === 0 ? -STEP : c - STEP;
+      if (at(c) > 0 && at(prev) === 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (at(m) > 0) hi = m; else lo = m; }
+        starts.push(wrap(hi));
+      }
+      if (at(c) === 0 && at(prev) > 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (at(m) > 0) lo = m; else hi = m; }
+        ends.push(wrap(lo));
+      }
+    }
+    // one maximum inside the window: refine it by trisection off the 2 deg scan
+    let coarse = 0, best = -1;
+    for (let i = 0; i < 360; i++) { const l = at(i * STEP); if (l > best) { best = l; coarse = i * STEP; } }
+    let lo = coarse - STEP, hi = coarse + STEP;
+    for (let k = 0; k < 80; k++) {
+      const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+      if (at(m1) < at(m2)) lo = m1; else hi = m2;
+    }
+    const peakAt = wrap((lo + hi) / 2), peak = at(peakAt);
+    const open = starts.length ? starts[0] : NaN;
+    const duration = starts.length && ends.length ? wrap(ends[0] - starts[0]) : NaN;
+    return { ...starts, ends, open, duration, peakAt, peak, count: starts.length };
+  };
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    for (const rk of R.sides[valve].rockers) {
+      // src/engine/ohv.js takes a cylinder, not its number: ohvLift() reads the
+      // cylinder's own bank to find its lobe's follower azimuth.
+      const C = SPEC.cylinders.find((c) => c.num === rk.cyl);
+      rows.push({ cyl: C, num: rk.cyl, valve, pub: read(C, valve, E.ohvValveLift), fol: read(C, valve, E.ohvLift), rk });
+    }
+  }
+  // (a) one window per valve per 720, at the four ground angles SPEC.valves publishes
+  let badCount = '', worstEdge = 0, edgeAt = '', worstDur = 0, durAt = '';
+  for (const r of rows) {
+    if (r.pub.count !== 1) badCount = `${badCount} cyl${r.num}-${r.valve} ${r.pub.count}`;
+    const wantOpen = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeOpen : V.exhaustOpen);
+    const wantClose = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeClose : V.exhaustClose);
+    const dOpen = Math.abs(wrap(r.pub.open - wantOpen + 360) - 360);
+    const dEnd = Math.abs(wrap(r.pub.ends[0] - wantClose + 360) - 360);
+    if (Math.max(dOpen, dEnd) > worstEdge) { worstEdge = Math.max(dOpen, dEnd); edgeAt = `cyl${r.num}-${r.valve} opens at ${r.pub.open.toFixed(4)} and closes at ${r.pub.ends[0].toFixed(4)} against ${wantOpen.toFixed(4)}/${wantClose.toFixed(4)}`; }
+    const wantDur = eventDuration(r.valve);
+    if (Math.abs(r.pub.duration - wantDur) > worstDur) { worstDur = Math.abs(r.pub.duration - wantDur); durAt = `cyl${r.num}-${r.valve} ${r.pub.duration.toFixed(4)} deg against the published ${wantDur}`; }
+  }
+  assert.ok(!badCount, `an OHV valve does not open exactly once per 720 crank degrees:${badCount} - a lobe that events twice or never is not the profile SPEC.valves grounds (issue #8 item 3)`);
+  assert.ok(worstEdge < 1e-3, `an OHV valve event does not land on the ground angles it is published at: ${edgeAt} differs by ${worstEdge.toFixed(6)} crank deg from SPEC.valves intakeOpen/intakeClose/exhaustOpen/exhaustClose`);
+  assert.ok(worstDur < 1e-3, `an OHV lobe's duration is not the published one: ${durAt} differs by ${worstDur.toFixed(6)} crank deg - timing.js eventDuration() and the grind src/engine/ohv.js machines are then not the same number`);
+  // (b) the event's height and where it peaks: the nose passes the follower at the
+  // published mid-event angle, the valve reaches exactly SPEC.valves.maxLift, and the
+  // cam's own grind is that lift over the published rocker lever.
+  let worstPeak = 0, peakAt = '', worstMid = 0, midAt = '', worstGrind = 0, grindAt = '';
+  const exhaustPeaks = [], intakePeaks = [];
+  for (const r of rows) {
+    const wantMid = crankEvent(r.cyl, eventMid(r.valve));
+    const dMid = Math.abs(wrap(r.pub.peakAt - wantMid + 360) - 360);
+    if (dMid > worstMid) { worstMid = dMid; midAt = `cyl${r.num}-${r.valve} peaks at ${r.pub.peakAt.toFixed(4)} against ${wantMid.toFixed(4)} crank deg`; }
+    if (Math.abs(r.pub.peak - V.maxLift) > worstPeak) { worstPeak = Math.abs(r.pub.peak - V.maxLift); peakAt = `cyl${r.num}-${r.valve} ${r.pub.peak.toFixed(6)} cm at ${r.pub.peakAt.toFixed(2)} crank deg`; }
+    if (Math.abs(r.fol.peak * SPEC.variants.ohv.rockerRatio - r.pub.peak) > worstGrind) { worstGrind = Math.abs(r.fol.peak * SPEC.variants.ohv.rockerRatio - r.pub.peak); grindAt = `cyl${r.num}-${r.valve}`; }
+    (r.valve === 'exhaust' ? exhaustPeaks : intakePeaks).push({ num: r.num, at: r.pub.peakAt });
+  }
+  assert.ok(worstPeak < 1e-4, `an OHV valve event does not reach the published lift: ${peakAt} against SPEC.valves.maxLift ${V.maxLift} cm - the grind derived as maxLift/rockerRatio is then not what this cam carries`);
+  assert.ok(worstMid < 1e-3, `an OHV lobe's nose does not pass its follower at the published mid-event angle: ${midAt} differs by ${worstMid.toFixed(6)} crank deg (issue #8 item 3)`);
+  assert.ok(worstGrind < 1e-4, `the follower peak of ${grindAt} times the published rocker lever is not this valve's peak lift - the lobe and the lever no longer describe one train`);
+  // (c) the 16 events sit on their own cylinders' cycles: 8 exhaust peaks and 8 intake
+  // peaks, each row 90 crank degrees apart, the two rows 231 crank degrees apart.
+  const rowSpread = (list, name) => {
+    const a = list.map((e) => e.at).sort((x, y) => x - y);
+    let worst = 0, at = '';
+    for (let i = 0; i < a.length; i++) {
+      const gap = wrap(a[(i + 1) % a.length] - a[i]);
+      if (Math.abs(gap - 90) > worst) { worst = Math.abs(gap - 90); at = `cyl${list.find((e) => e.at === a[i]).num} to ${list.find((e) => e.at === a[(i + 1) % a.length]).num} at ${gap.toFixed(4)} deg`; }
+    }
+    assert.ok(a.length === 8, `the ${name} events of this train number ${a.length} instead of 8 - one per cylinder`);
+    assert.ok(worst < 1e-3, `the ${name} events of this train are not 90 crank degrees apart the way the cylinders stand: ${at}`);
+    return a[0];
+  };
+  rowSpread(exhaustPeaks, 'exhaust');
+  rowSpread(intakePeaks, 'intake');
+  // Per cylinder the two events of its own cycle stand at the published separation:
+  // the mid-event angles of SPEC.valves' four ground angles, 231 crank degrees.
+  const wantSep = Math.abs(wrap(eventMid('intake') - eventMid('exhaust') + 360) - 360);
+  const byCyl = new Map();
+  for (const r of rows) { const e = byCyl.get(r.num) ?? {}; e[r.valve] = r.pub.peakAt; byCyl.set(r.num, e); }
+  let worstSep = 0, sepAt = '';
+  for (const [num, e] of byCyl) {
+    const d = Math.abs(wrap(e.intake - e.exhaust + 360) - 360);
+    if (Math.abs(d - wantSep) > worstSep) {
+      worstSep = Math.abs(d - wantSep);
+      sepAt = `cyl${num}: its exhaust peaks at ${e.exhaust.toFixed(4)} and its intake at ${e.intake.toFixed(4)} crank deg`;
+    }
+  }
+  assert.ok(worstSep < 1e-3, `a cylinder's two valve events are not the ${wantSep.toFixed(4)} crank degrees apart its published ground angles give: ${sepAt} is off by ${worstSep.toFixed(6)} crank deg - the lobes of one cylinder are indexed off its own cycle (issue #8 item 3)`);
+  // (d) the drawn iron: the valve solid this lever presses leaves its published rest
+  // pose at the same angles the profile opens and closes at. Measured on the drawn tip
+  // landmark - the vertex nearest this lever's own published tip press point - not on
+  // the group origin the pose is written to.
+  let drawnWorst = 0, drawnAt = '', drawnNone = '';
+  for (const r of rows) {
+    const valveG = built.group.getObjectByName(`valve-cyl${r.num}-${r.valve}`);
+    if (!valveG) { drawnNone = `${drawnNone} valve-cyl${r.num}-${r.valve}`; continue; }
+    // the retainer is the iron this lever's tip presses, so it is the solid whose
+    // leaving and returning is the drawn event
+    const solid = valveG.children.find((c) => c.geometry && c.userData?.part === 'valve retainer');
+    assert.ok(solid, `${valveG.name} carries no valve retainer solid to read the event off (children: ${valveG.children.map((c) => c.userData?.part ?? c.name).join(', ')})`);
+    const C = r.cyl;
+    const dir = new THREE.Vector3().fromArray(valveAxisDir(C, r.valve));
+    const up = new THREE.Vector3().fromArray(bankUp(r.rk.bank));
+    const ou = new THREE.Vector3().fromArray(bankOut(r.rk.bank));
+    const e = r.rk.route.arm.at(-1);
+    const tipW = new THREE.Vector3(e.x, 0, 0).addScaledVector(up, e.along).addScaledVector(ou, e.out);
+    built.update(r.pub.peakAt);
+    built.group.updateMatrixWorld(true, true);
+    const vp = solid.geometry.attributes.position;
+    let idx = 0, best = Infinity;
+    for (let i = 0; i < vp.count; i++) {
+      const d = new THREE.Vector3().fromBufferAttribute(vp, i).applyMatrix4(solid.matrixWorld).distanceTo(tipW);
+      if (d < best) { best = d; idx = i; }
+    }
+    const bake = () => new THREE.Vector3().fromBufferAttribute(vp, idx);
+    // rest = the drawn pose at a pose this valve is closed at; its published lift is
+    // exactly 0 there, and the pose law is a pure function of crank angle.
+    const restTh = wrap(crankEvent(r.cyl, r.valve === 'intake' ? 180 : 540));
+    built.update(restTh);
+    built.group.updateMatrixWorld(true, true);
+    const restVert = bake().applyMatrix4(solid.matrixWorld).clone();
+    const openAt = (th) => {
+      built.update(wrap(th));
+      built.group.updateMatrixWorld(true, true);
+      return -bake().applyMatrix4(solid.matrixWorld).sub(restVert).dot(dir);
+    };
+    const starts = [], ends = [];
+    for (let i = 0; i < 360; i++) {
+      const c = i * STEP, prev = i === 0 ? -STEP : c - STEP;
+      const cur = Math.max(0, openAt(c)), was = Math.max(0, openAt(prev));
+      if (cur > 0 && was === 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (openAt(m) > 0) hi = m; else lo = m; }
+        starts.push(wrap(hi));
+      }
+      if (cur === 0 && was > 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (openAt(m) > 0) lo = m; else hi = m; }
+        ends.push(wrap(lo));
+      }
+    }
+    if (starts.length !== 1 || ends.length !== 1) { drawnNone = `${drawnNone} ${valveG.name} (${starts.length} drawn openings)`; continue; }
+    const wantOpen = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeOpen : V.exhaustOpen);
+    const wantClose = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeClose : V.exhaustClose);
+    const dO = Math.abs(wrap(starts[0] - wantOpen + 360) - 360);
+    const dC = Math.abs(wrap(ends[0] - wantClose + 360) - 360);
+    if (Math.max(dO, dC) > drawnWorst) {
+      drawnWorst = Math.max(dO, dC);
+      drawnAt = `${valveG.name} (landmark ${best.toFixed(4)} cm off its lever's tip press point) opens at ${starts[0].toFixed(4)} and closes at ${ends[0].toFixed(4)} against ${wantOpen.toFixed(4)}/${wantClose.toFixed(4)} crank deg`;
+    }
+  }
+  assert.ok(!drawnNone, `a drawn OHV valve cannot be measured against its own event:${drawnNone} - the train would then press iron this gate cannot see`);
+  assert.ok(drawnWorst < 1e-3, `the drawn valve iron leaves and returns to its rest pose off the published event: ${drawnAt} differs by ${drawnWorst.toFixed(6)} crank deg - the lever presses the iron at a timing its own lobe profile does not publish`);
+  console.log(`${KIN} valve events: 16 valves, one window each per 720, worst edge off the published ground angles ${worstEdge.toFixed(6)} crank deg, worst duration off eventDuration ${worstDur.toFixed(6)} crank deg; peaks ${worstPeak.toFixed(6)} cm off SPEC.valves.maxLift ${V.maxLift}, nose worst ${worstMid.toFixed(6)} crank deg off eventMid, grind disagreement ${worstGrind.toExponential(3)} cm; 16 events in two 90 deg rows, per-cylinder intake/exhaust peak separation worst ${worstSep.toFixed(6)} crank deg off ${wantSep.toFixed(4)}; drawn iron worst ${drawnWorst.toFixed(6)} crank deg off its published open/close`);
 });
