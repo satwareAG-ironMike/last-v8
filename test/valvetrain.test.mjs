@@ -2036,17 +2036,20 @@ const KIN = 'P1-G7 OHV-KIN';
 // enough that each law below walks a whole 720 degree cycle instead of a few poses.
 const KIN_CYCLE = Array.from({ length: 361 }, (_, i) => i * 2);
 
-/** The published line of one drawn rod: its bore axis, with the two readings a point
- *  needs in that frame - cm along the bore, and cm off the axis. */
-function rodAxis(r) {
-  const d = new THREE.Vector3().fromArray(bankUp(r.bank));
-  const origin = new THREE.Vector3(r.x, 0, 0).addScaledVector(new THREE.Vector3().fromArray(bankOut(r.bank)), r.out);
+/** The published axis of one lifter bore / pushrod line, with the two readings a solid
+ *  needs in that frame - cm along the bore, and cm off the axis. The rod lines and the
+ *  lifter bores share this frame, which is what makes their joint a plane. */
+function boreAxis(bank, x, out) {
+  const d = new THREE.Vector3().fromArray(bankUp(bank));
+  const origin = new THREE.Vector3(x, 0, 0).addScaledVector(new THREE.Vector3().fromArray(bankOut(bank)), out);
   return {
     d,
     along: (p) => p.clone().sub(origin).dot(d),
     offAxis: (p) => { const v = p.clone().sub(origin); return v.addScaledVector(d, -v.dot(d)).length(); },
   };
 }
+
+const rodAxis = (r) => boreAxis(r.bank, r.x, r.out);
 
 /** The end planes and the widest reach of one drawn solid, measured off its vertices as
  *  offsets off its own posed centre. src/render/valvetrain.js poses a pushrod and a
@@ -2110,4 +2113,72 @@ test(`${KIN}: the 16 drawn pushrods stand on their own lifter bore axes at the p
   assert.ok(worstSpan < CORNER, `a drawn pushrod is not the length its published line names: worst span error ${worstSpan.toExponential(3)} cm - a rod that stretches is not a rigid link of this train`);
   assert.ok(worstTravel < CORNER, `the animation does not pose the pushrods on the published lift law: ${worstAt} is off by ${worstTravel.toExponential(3)} cm`);
   console.log(`${KIN} pushrods: ${rows.length} drawn rods on ${rows.length} published lifter bore axes, rod radius ${P.rodRadius.toFixed(4)} cm; worst vertex off the published radius ${worstRadius.toExponential(3)} cm, worst length error ${worstSpan.toExponential(3)} cm, worst end-plane-vs-published-lift error ${worstTravel.toExponential(3)} cm over ${KIN_CYCLE.length} crank poses of one 720 degree cycle`);
+});
+
+test(`${KIN}: every drawn pushrod stands on the top face of the lifter it rides - the published joint, the drawn joint, and the joint through the whole cycle`, async () => {
+  const L = await ohvLayout();
+  const P = L.ohvPushrods();
+  const F = L.ohvLifters();
+  const built = await ohvBuilt();
+  let worstPublished = 0;
+  const rows = P.rods.map((r) => {
+    const lifter = F.lifters.find((f) => f.cyl === r.cyl && f.valve === r.valve);
+    assert.ok(lifter, `the published rod line for cyl ${r.cyl} ${r.valve} has no lifter bore to stand on`);
+    const rodMesh = built.group.getObjectByName(`pushrod-cyl${r.cyl}-${r.valve}`);
+    const lifterMesh = built.group.getObjectByName(`lifter-cyl${r.cyl}-${r.valve}`);
+    assert.ok(rodMesh && lifterMesh,
+      `the joint needs both solids for cyl ${r.cyl} ${r.valve}: rod ${rodMesh ? 'drawn' : 'missing'}, lifter ${lifterMesh ? 'drawn' : 'missing'}`);
+    // One axis: src/engine/layout.js puts this rod's line and this lifter's bore on the
+    // same published bore, so their joint is a plane and not a guess.
+    assert.ok(Math.abs(r.out - lifter.axisOut) < CORNER && Math.abs(r.x - lifter.x) < CORNER,
+      `cyl ${r.cyl} ${r.valve}: its rod line stands at x ${r.x.toFixed(4)} out ${r.out.toFixed(4)} while its lifter bore is at x ${lifter.x.toFixed(4)} out ${lifter.axisOut.toFixed(4)} - a rod off its follower's bore presses the bore wall instead of the follower`);
+    // The published joint: the rod's lower end plane is the top face of the follower it
+    // rides. lifter.topMin is that face in the bore's own along coordinate, measured from
+    // the cam axis at this cylinder's station (lifter.axisAlong).
+    const published = lifter.axisAlong + lifter.topMin;
+    const jointGap = Math.abs(r.from - published);
+    if (jointGap > worstPublished) worstPublished = jointGap;
+    assert.ok(jointGap < CORNER,
+      `cyl ${r.cyl} ${r.valve}: the published rod line starts ${r.from.toFixed(6)} along the bore, the top face of the lifter it rides is at ${published.toFixed(6)} - ${jointGap.toFixed(6)} cm between them means this rod either floats above its follower or sinks into it`);
+    return { r, lifter, rodMesh, lifterMesh, frame: rodAxis(r) };
+  });
+  // The drawn joint, pose by pose. Each solid is scanned once at the build pose and from
+  // then on only its centre is read, because src/render/valvetrain.js poses a rod and a
+  // lifter by a pure translation along this very axis.
+  built.update(0);
+  built.group.updateMatrixWorld(true, true);
+  for (const it of rows) {
+    it.restRod = solidEnds(it.rodMesh, it.frame);
+    it.restLifter = solidEnds(it.lifterMesh, it.frame);
+  }
+  // One joint read: each end plane is its solid's rest offset off its own centre plus
+  // where that centre stands at this pose, so both terms stay measured off the solids.
+  const jointGap = (it) => {
+    const rodCentre = it.frame.along(new THREE.Vector3().setFromMatrixPosition(it.rodMesh.matrixWorld));
+    const lifterCentre = it.frame.along(new THREE.Vector3().setFromMatrixPosition(it.lifterMesh.matrixWorld));
+    return (rodCentre + it.restRod.lo) - (lifterCentre + it.restLifter.hi);
+  };
+  let worstDrawn = 0, worstDrift = 0, worstAt = '';
+  for (const it of rows) {
+    built.update(0);
+    built.group.updateMatrixWorld(true, true);
+    const restGap = jointGap(it);
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const gap = jointGap(it);
+      if (Math.abs(gap) > Math.abs(worstDrawn)) {
+        worstDrawn = gap;
+        worstAt = `${it.rodMesh.name} on ${it.lifterMesh.name} at ${theta} crank deg`;
+      }
+      if (Math.abs(gap - restGap) > worstDrift) worstDrift = Math.abs(gap - restGap);
+    }
+  }
+  assert.ok(worstPublished < CORNER,
+    `a published pushrod line does not start on the top face of its own lifter: the widest gap between a rod's from plane and its lifter's published top face is ${worstPublished.toFixed(6)} cm`);
+  assert.ok(Math.abs(worstDrawn) < CORNER,
+    `a drawn pushrod does not stand on its lifter: ${worstAt} reads ${worstDrawn.toFixed(6)} cm of joint - the rod either floats off its follower or is sunk into it`);
+  assert.ok(worstDrift < CORNER,
+    `the pushrod-lifter joint opens or closes as the cycle turns: it moved ${worstDrift.toExponential(3)} cm off the gap the build pose has - a follower that leaves its rod is a follower that does not get lifted, and one that passes its rod is iron through iron`);
+  console.log(`${KIN} pushrod-lifter joints: ${rows.length} joints, published joint gap ${worstPublished.toExponential(3)} cm, widest drawn joint gap ${worstDrawn.toFixed(6)} cm (${worstAt}), widest opening over ${KIN_CYCLE.length} crank poses ${worstDrift.toExponential(3)} cm; every joint sitting in a ${F.boreRadius.toFixed(4)} cm bore carrying a ${F.lifters[0].radius.toFixed(4)} cm follower`);
 });
