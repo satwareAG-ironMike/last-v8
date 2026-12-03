@@ -2016,34 +2016,50 @@ test('P1-G5: the OHV inspectable count the README states is the count the OHV sc
 // give the tree, and both halves of the claim are measured: the family must be drawn, and
 // every drawn member of it must reach the menu with a label that is not its own name.
 const A1G6_NOUNS = [
-  ['water jacket', /jacket/],
-  ['coolant passage', /^coolant-/],
-  ['cam drive', /^(cam-chain|cam-V-drive)/],
-  ['main bearing shell', /^main-shell-/],
-  ['cam bearing shell', /^cam-bushing-/],
-  ['oil pump', /^oil-pump$/],
-  ['pan pickup', /^oil-pan-pickup$/],
-  ['gallery', /gallery/],
-  ['spark plug', /^plug-cyl\d+$/],
-  ['press-fit liner', /^liner-cyl/],
+  ['water jacket', /jacket/, ['dohc', 'ohv']],
+  ['coolant passage', /^coolant-/, ['dohc', 'ohv']],
+  ['cam drive', /^(cam-chain|cam-V-drive)/, ['dohc', 'ohv']],
+  ['main bearing shell', /^main-shell-/, ['dohc', 'ohv']],
+  ['main bearing bushing', /^main-bush-/, ['dohc', 'ohv']],
+  ['main bearing carrier', /^main-saddle-|^main-neck-/, ['dohc', 'ohv']],
+  // Declared for the OHV build only, because that is what the tree measures: the five
+  // pressed-in tunnel shells are members there (cam-bushing-1..5), while the DOHC head's cam
+  // bearing shells are machined into the head iron and drawn merged into its meshes, so no
+  // member name matches. Row A1-G7 owns that shape (its split line-bored caps), and the law
+  // below fails if either side of that declaration stops being true.
+  ['cam tunnel shell', /^cam-bushing-/, ['ohv']],
+  ['oil pump', /^oil-pump$/, ['dohc', 'ohv']],
+  ['pan pickup', /^oil-pan-pickup$/, ['dohc', 'ohv']],
+  ['gallery', /gallery/, ['dohc', 'ohv']],
+  ['spark plug', /^plug-cyl\d+$/, ['dohc', 'ohv']],
+  ['press-fit liner', /^liner-cyl/, ['dohc', 'ohv']],
 ];
 
-test('A1-G6: every noun this row names is drawn and on the menu, member for member, in both builds', () => {
+test('A1-G6: every noun this row names is drawn and on the menu, member for member, in the builds that draw it', () => {
   const census = [];
-  for (const variant of ['dohc', 'ohv']) {
-    const names = [...membersOf(variant).keys()];
-    for (const [noun, re] of A1G6_NOUNS) {
-      const drawn = names.filter((n) => re.test(n));
-      assert.ok(drawn.length > 0, `the ${variant} tree draws no member of "${noun}", one of the nouns ` +
-        `row A1-G6's title calls procedural and inspectable (${names.length} members walked, no name ` +
-        `matching ${re}): the noun is not drawn, so it cannot be inspectable either`);
-      const unreachable = drawn.filter((n) => partLabel(n) === n);
+  for (const [noun, re, builds] of A1G6_NOUNS) {
+    const drawn = {};
+    for (const variant of ['dohc', 'ohv']) drawn[variant] = [...membersOf(variant).keys()].filter((n) => re.test(n));
+    let declaredTotal = 0;
+    for (const variant of builds) {
+      assert.ok(drawn[variant].length > 0, `the census law declares "${noun}" is drawn in the ${variant} ` +
+        `build, which drew ${drawn[variant].length} members matching ${re} out of ` +
+        `${membersOf(variant).size}: a family that stopped being drawn cannot be inspectable either`);
+      const unreachable = drawn[variant].filter((n) => partLabel(n) === n);
       assert.equal(unreachable.length, 0, `row A1-G6 names "${noun}" as inspectable. The ${variant} build ` +
-        `draws ${drawn.length} of them and PART INSPECTION answers ${drawn.length - unreachable.length}: ` +
+        `draws ${drawn[variant].length} of them and PART INSPECTION answers ${drawn[variant].length - unreachable.length}: ` +
         `${unreachable.slice(0, 8).join(', ')}${unreachable.length > 8 ? ', ...' : ''} carry no branch in ` +
         `partLabel() (src/engine/view.js), and src/ui/viewControls.js keeps a member off the menu when its ` +
         `label is its own name - a drawn part nobody can pick. Issue #103.`);
-      census.push(`${noun} ${variant} ${drawn.length}/${drawn.length}`);
+      declaredTotal += drawn[variant].length;
+      census.push(`${noun} ${variant} ${drawn[variant].length}/${drawn[variant].length}`);
+    }
+    for (const variant of ['dohc', 'ohv']) {
+      if (builds.includes(variant)) continue;
+      assert.equal(drawn[variant].length, 0, `"${noun}" is declared for ${builds.join('/')} only, and the ` +
+        `${variant} build draws ${drawn[variant].length} members matching ${re} ` +
+        `(${drawn[variant].slice(0, 6).join(', ')}): the census has to be read as it measures, so this family ` +
+        `now needs its own declaration and its own labels`);
     }
   }
   console.log(`A1-G6 inspectable census (drawn/menu): ${census.join(', ')}`);
