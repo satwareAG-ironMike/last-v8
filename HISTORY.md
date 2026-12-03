@@ -34,6 +34,7 @@ Two audit tools are committed so the ledger's claims stay recomputable:
 | an fps claim needs real hardware | headless Chromium here renders through SwiftShader at 1.0-1.6 fps (measured, `tmp/hud-fps-probe.out`), so the fps lane runs headed on the GPU box and every automated gate stays hardware-independent |
 | 192k context window | forced 38 context compactions across the session (measured, not estimated) |
 | inference server ran `--vision off` | vision gating was unavailable; every visual gate was earned through DOM/CDP measurements and pinned screenshots instead |
+| a front-insert cam tunnel has nowhere to put an axial stop | issue #23's locator question is answered by measurement rather than by a new part: the bored tunnel is one straight cylinder at the line bore 3.0333 and the rings are pressed in from the fore, so a shoulder proud of that bore blocks the ring seated further aft (`tmp/8y-locator.mjs`, `tmp/v8-8y-locator.out`). The variant claims the captive press fit plus the retainer face and the machined aft tunnel face, published as `SPEC.variants.ohv.tunnel.locator` and gated by three laws, and no holding force is claimed because this repo carries no load model |
 
 ## Acceptance follow-up
 
