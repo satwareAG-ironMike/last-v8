@@ -600,6 +600,162 @@ test(`${OHV_BRG}: the drawn OHV block carries five front-insert bearing rings at
   console.log(`${OHV_BRG} drawn: ${solids.length} solids, ${named.size} named parts; 5 rings at ${JSON.stringify(G.windows.map(([a, b]) => [+a.toFixed(2), +b.toFixed(2)]))} reading OD ${Math.max(...bushings.map((m) => readRing(m).maxR)).toFixed(4)} (the line bore ${G.boreR.toFixed(4)}) over ID ${Math.min(...bushings.map((m) => readRing(m).minR)).toFixed(4)} (shell inside ${G.shellIdR.toFixed(4)} on journal ${G.journalR.toFixed(4)}); retainer x ${pbb.min.x.toFixed(2)}..${pbb.max.x.toFixed(2)} r ${pr.minR.toFixed(4)}..${pr.maxR.toFixed(4)} on 2 bolts at r ${G.boltOutRel.toFixed(4)} / ${JSON.stringify(G.boltAzDeg.map((a) => +a.toFixed(2)))} deg, ${G.boltEngageCm} cm deep into the fore face`);
 });
 
+// A1-G7 / issue #23 (slice 8Y): what holds the five front-insert rings where they sit.
+// Issue #23 asked which mechanism this variant may claim, because the ledger can only gate
+// what it can draw and measure. The readings below answer it on the drawn solids: the tunnel
+// is ONE bored cylinder, every ring seats its whole outside face on that cylinder over the
+// arc the casting retains, and no stop can be built inside the bore at all - the ring seated
+// further aft is pressed in past the place such a stop would have to stand, and a shell whose
+// own outside face stands proud of the line bore cannot travel through a bore no wider than
+// the one it ends in. So the axial contract of this tunnel is the captive press fit into the
+// line bore plus the face the retainer bolts to, and the laws below gate that state rather
+// than name a locator this casting cannot make. The buildability arithmetic is recorded in
+// full by tmp/8y-locator.mjs; these laws are the parts of it that stay gated.
+const OHV_LOC = 'A1-G7/issue #23 slice 8Y: the OHV cam rings are captive on the bored line bore';
+const RAY_SECTORS = 72; // one ray every 5 deg, the sampling 8B's tmp/ohvbrg.mjs used
+const SEAT_SECTORS = 360; // one ray per degree, so an open sector is a degree of the seat
+
+/**
+ * Read the bored face by ray, not by vertex: ohvSection traces one profile and extrudes it
+ * along x, so the tunnel's cylindrical face carries vertices only at the extrusion ends.
+ * Returns every hit inside the cast wall band at one (x, psi), in tree psi (0 = +y, 90 = +z).
+ */
+const boreRays = (THREE, block, H, C) => {
+  const ray = new THREE.Raycaster();
+  return (x, psi) => {
+    ray.set(new THREE.Vector3(x, 0, -C), new THREE.Vector3(0, Math.cos(psi * DEG), Math.sin(psi * DEG)));
+    return ray.intersectObject(block, true)
+      .map((h) => ({
+        r: rCam(h.point.y, h.point.z, C),
+        name: h.object.name,
+        cast: h.object.material?.name === 'castIronBlock',
+      }))
+      .filter((h) => h.r < H.tunnelWallR + 0.5);
+  };
+};
+
+test(`${OHV_LOC}: the bore they are captive in stays one straight cylinder at the published line bore, and every ring seats its outside face on it over the whole retained arc`, async () => {
+  const { THREE, block } = await drawnBlock('ohv');
+  const L = await ohvLayout();
+  const H = L.ohvHousing();
+  const G = L.ohvBearings();
+  const LOC = G.locator;
+  assert.ok(LOC, `${OHV_LOC}: ohvBearings() publishes no locator block, so nothing in this tree states what holds the five rings where their windows sit. Issue #23 asks the question; a gate can only measure an answer.`);
+  const C = H.belowCrankCm;
+  const hits = boreRays(THREE, block, H, C);
+  const chord = H.tunnelBoreR * (1 - Math.cos(H.arcStepRad / 2)); // what a face bored at the published chord step reads short
+  const { bandHalf } = await import('../src/render/machining.js');
+  const arc = H.arcs.boreFloor.map((a) => (a * 180) / Math.PI); // the arc of the bore the casting retains
+  const inArc = (psi) => psi + 1e-9 >= arc[0] && psi - 1e-9 <= arc[1];
+
+  // 1. no iron stands proud of the line bore, at any window, in any gap, at any azimuth
+  const gapXs = G.windows.map(([a]) => a - 0.55); // where an axial stop would have to stand
+  let deepest = Infinity, deepAt = '', proud = 0, rays = 0;
+  for (const [a, b] of G.windows) {
+    const mid = (a + b) / 2;
+    for (const x of [mid - bandHalf(a, b) - 0.15, mid + bandHalf(a, b) + 0.15]) {
+      for (let k = 0; k < RAY_SECTORS; k++) {
+        const psi = (k * 360) / RAY_SECTORS;
+        const iron = hits(x, psi).find((h) => h.cast);
+        if (!iron) continue;
+        rays += 1;
+        if (iron.r < deepest) { deepest = iron.r; deepAt = `x ${x.toFixed(2)} at psi ${psi.toFixed(0)}`; }
+        if (iron.r < H.tunnelBoreR - chord - 1e-4) { proud += 1; }
+      }
+    }
+  }
+  for (const x of gapXs) {
+    for (let k = 0; k < RAY_SECTORS; k++) {
+      const psi = (k * 360) / RAY_SECTORS;
+      const iron = hits(x, psi).find((h) => h.cast);
+      if (!iron) continue;
+      rays += 1;
+      if (iron.r < deepest) { deepest = iron.r; deepAt = `x ${x.toFixed(2)} in the gap at psi ${psi.toFixed(0)}`; }
+      if (iron.r < H.tunnelBoreR - chord - 1e-4) proud += 1;
+    }
+  }
+  assert.equal(proud, 0, `${rays} rays read ${proud} standing on iron closer to the cam axis than the line bore ${H.tunnelBoreR.toFixed(4)} (deepest ${deepest.toFixed(4)} at ${deepAt}, chord allowance ${chord.toFixed(6)}): an axial stop in this tunnel is exactly such a shoulder, and this row refuses it`);
+
+  // 2. every ring seats its outside face on that face, and its open sectors stand only in the
+  //    relief the casting machines for the crank-side room - never in the arc it retains
+  const rows = [];
+  for (let i = 0; i < 5; i++) {
+    const m = block.getObjectByName(`cam-bushing-${i + 1}`);
+    assert.ok(m, `${OHV_LOC}: no drawn ring cam-bushing-${i + 1}`);
+    const pos = m.geometry.attributes.position;
+    let od = 0;
+    for (let j = 0; j < pos.count; j++) od = Math.max(od, rCam(pos.getY(j), pos.getZ(j), C));
+    const [a, b] = G.windows[i];
+    const mid = (a + b) / 2, off = bandHalf(a, b) + 0.15;
+    const open = new Set();
+    let worst = 0, id = Infinity;
+    for (let j = 0; j < pos.count; j++) id = Math.min(id, rCam(pos.getY(j), pos.getZ(j), C));
+    for (const x of [mid - off, mid + off]) {
+      for (let k = 0; k < SEAT_SECTORS; k++) {
+        const psi = (k * 360) / SEAT_SECTORS;
+        const iron = hits(x, psi).find((h) => h.cast);
+        if (iron && Math.abs(iron.r - od) <= chord + 1e-4) { worst = Math.max(worst, Math.abs(iron.r - od)); continue; }
+        open.add(psi);
+      }
+    }
+    const openInArc = [...open].filter(inArc);
+    const seatedDeg = SEAT_SECTORS - open.size;
+    const inBand = [...open].filter((p) => p >= G.oilBand[0] && p <= G.oilBand[1]).length;
+    assert.equal(inBand, 0, `ring ${i + 1} is not seated on the bore at ${inBand} azimuths of the published loaded oil band ${JSON.stringify(G.oilBand.map((v) => +v.toFixed(2)))} (its own cradle mid ${G.cradleMidDeg.toFixed(2)}): the load this ring carries would then stand on air`);
+    assert.equal(openInArc.length, 0, `ring ${i + 1} reads ${openInArc.length} open azimuths inside the retained bored arc ${JSON.stringify(arc.map((v) => +v.toFixed(2)))} deg: the ring is captive on the arc this casting says it keeps, and ${open.size} open azimuths (the relief the crank-side room is machined at) is what this tunnel's press fit is made of`);
+    assert.ok(Math.abs(od - G.boreR) <= chord + GEOM_EPS, `ring ${i + 1} outside face reads ${od.toFixed(4)} against the line bore ${G.boreR.toFixed(4)}: the shell is seated on that face or it is not captive in it`);
+    assert.ok(Math.abs((od - id) - LOC.captureBandCm) <= chord + GEOM_EPS, `ring ${i + 1} presents the annulus ${id.toFixed(4)}..${od.toFixed(4)} = ${(od - id).toFixed(4)} cm against the published capture band ${LOC.captureBandCm.toFixed(4)} cm: that band is the shell-to-bore contact an axial reaction crosses, which is what this tunnel's press fit is`);
+    assert.ok(seatedDeg >= LOC.seatDeg, `ring ${i + 1} seats on the bore over ${seatedDeg} deg, less than the published seat floor ${LOC.seatDeg} deg`);
+    rows.push(`ring ${i + 1} seats ${seatedDeg}/${SEAT_SECTORS} deg, worst ${worst.toFixed(6)} cm, open ${open.size ? `${Math.min(...open).toFixed(0)}..${Math.max(...open).toFixed(0)} deg` : 'nowhere'}`);
+  }
+  console.log(`${OHV_LOC} captive: ${rays} rays, deepest iron ${deepest.toFixed(4)} at ${deepAt} against the line bore ${G.boreR.toFixed(4)}; ${rows.join('; ')}; retained arc ${JSON.stringify(arc.map((v) => +v.toFixed(2)))} deg`);
+});
+
+test(`${OHV_LOC}: the shells go in aft station first, nothing stands inside the line bore along a shell's press-in path, and no shell is turned proud of that bore`, async () => {
+  const { THREE, block } = await drawnBlock('ohv');
+  const L = await ohvLayout();
+  const H = L.ohvHousing();
+  const G = L.ohvBearings();
+  const LOC = G.locator;
+  assert.ok(LOC, `${OHV_LOC}: ohvBearings() publishes no locator block, so the order the shells are machined and pressed in is not stated anywhere in this tree (issue #23 asks the question)`);
+  assert.equal(LOC.pressInOrder, 'aft-first', `${OHV_LOC}: SPEC.variants.ohv.tunnel.locator.pressInOrder reads "${LOC.pressInOrder}", not "aft-first": the shell at the aft station is pressed in first, and every stop in the bore would stop a shell that has yet to travel`);
+  const C = H.belowCrankCm;
+  const hits = boreRays(THREE, block, H, C);
+  const chord = H.tunnelBoreR * (1 - Math.cos(H.arcStepRad / 2));
+  const rows = [];
+  for (let i = 0; i < 5; i++) {
+    const [a, b] = G.windows[i];
+    const own = `cam-bushing-${i + 1}`;
+    const later = G.windows.map(([u], k) => (u > b + 1e-9 ? `cam-bushing-${k + 1}` : null)).filter(Boolean);
+    let checked = 0;
+    const intruders = new Set();
+    for (let x = G.foreFaceX - 0.2; x > a; x -= 1.5) {
+      for (let k = 0; k < RAY_SECTORS; k += 4) {
+        const psi = (k * 360) / RAY_SECTORS;
+        checked += 1;
+        for (const h of hits(x, psi)) {
+          if (h.r > H.tunnelBoreR - chord - 1e-4) continue; // standing on or outside the line bore
+          if (h.name === own || later.includes(h.name)) continue;
+          intruders.add(`${h.name} at r ${h.r.toFixed(4)} near x ${x.toFixed(2)}`);
+        }
+      }
+    }
+    assert.equal(intruders.size, 0, `ring ${i + 1} cannot be pressed in from the fore opening: ${[...intruders].join(', ')} stands inside the ${H.tunnelBoreR.toFixed(4)} line bore along its path. Only the shells seated further fore may stand there, because they are installed after this one (issue #23 option A/B/D each need a stop exactly here)`);
+    rows.push(`ring ${i + 1} @ ${a.toFixed(2)}..${b.toFixed(2)}: ${checked} rays clear`);
+  }
+  // and no shell is turned proud of the bore it has to travel through
+  const proudShells = [];
+  for (let i = 1; i <= 5; i++) {
+    const m = block.getObjectByName(`cam-bushing-${i}`);
+    const pos = m.geometry.attributes.position;
+    let od = 0;
+    for (let j = 0; j < pos.count; j++) od = Math.max(od, rCam(pos.getY(j), pos.getZ(j), C));
+    if (od > H.tunnelBoreR + chord + GEOM_EPS) proudShells.push(`cam-bushing-${i} at ${od.toFixed(4)}`);
+  }
+  assert.equal(proudShells.length, 0, `${proudShells.join(', ')} stand proud of the ${H.tunnelBoreR.toFixed(4)} line bore: a shell with a rib, flange or collar on its outside face cannot travel through the tunnel it is pressed into, which is the measurement that closes issue #23 options A and B`);
+  console.log(`${OHV_LOC} path: ${rows.join('; ')}; every shell turned to the line bore ${H.tunnelBoreR.toFixed(4)}, press-in order ${LOC.pressInOrder}`);
+});
+
 // A1-G4 / issue #8 item 5 (slice 8D-2b): the bearing iron carries its own
 // drilled oil way. The measurement below is the form test/heads.test.mjs law
 // 16 already proves the 56 DOHC cam shells with, moved to the block's own
