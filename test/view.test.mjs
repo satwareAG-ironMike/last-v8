@@ -33,6 +33,7 @@ import { plugStack, segRadius, stackRadius } from './support/plug-stack.mjs';
 import { createCranktrain } from '../src/render/cranktrain.js';
 import { createStand } from '../src/render/stand.js';
 import { createValvetrain } from '../src/render/valvetrain.js';
+import { standDatums } from '../src/engine/layout.js';
 import { GLOW_SPECS } from '../src/render/materials.js';
 import { camCapBoltSpecs } from '../src/render/heads.js';
 
@@ -97,7 +98,7 @@ const { engine, materials, units, scene, stand, camera, rig, view } = world;
  * bolts onto that head's crown in place of its cam bosses - has to be seen by the coverage law
  * too, and an OHV member that no rule claims has to show up here rather than only in a browser.
  */
-function membersOf(variantId) {
+function buildVariantEngine(variantId) {
   const mats = proxyMaterials();
   const u = engineUnits(mats, variantId);
   const cast = u.block;
@@ -107,7 +108,11 @@ function membersOf(variantId) {
   if (u.oil) cast.add(u.oil);
   if (u.coolant) cast.add(u.coolant);
   cast.updateMatrixWorld(true);
-  return buildMembers(cast).members;
+  return cast;
+}
+
+function membersOf(variantId) {
+  return buildMembers(buildVariantEngine(variantId)).members;
 }
 
 /** Fingerprint of the whole engine tree: identity, parent, and local transforms. */
@@ -1737,4 +1742,257 @@ test('explode and cutaway: coolant stays in the casting it was bored in, and the
   assert.ok(clippedAfter.length === 0, `coolant members no section plane cuts: ${clippedAfter.slice(0, 8).join(', ')}`);
   void clipped;
   assert.equal(v.setCutaway(false), false);
+});
+
+// ================= A1-G6 / A1-G7 slice 8Z: the teardown and the menu on the OHV build ====
+// Issue #16, rows A1-G6 and P1-G5 (with row A1-G7, issue #23, for what the tunnel is).
+//
+// Row A1-G6 claims "EXPLODED / ASSEMBLE / CUTAWAY work for both variants" and an
+// inspectable count measured from the scene. Row A1-G7 (slice 8Y, PR #102) published
+// this variant's front-insert cam tunnel as service hardware: one bored cylinder at
+// the line bore 3.0333, five pressed-in shells, a cam slid through them and a cap
+// that unbolts. Measured off the drawn OHV tree, none of that was teardown hardware
+// and most of it was not inspectable at all: tmp/8z-teardown.mjs ->
+// tmp/v8-8z-teardown.out output-sha256=97f76c00c9b42277259128e4d5c5e2a7f79a217c289c993890beb7847ea6a9f4
+// reads ohv 377 members, 100 claimed by an explode rule, 277 unclaimed, and the
+// unclaimed names include cam-V-central, cam-bushing-1..5, cam-retainer,
+// cam-retainer-bolt-+ / cam-retainer-bolt--, the four rocker shafts with the oil ways
+// bored inside them, 16 lifters, 16 pushrods and 16 rockers. tmp/8z-names.mjs prints
+// the member census behind that line. A tunnel a teardown cannot open is not a
+// front-insert tunnel, and a part the PART INSPECTION menu never offers is not an
+// inspectable part.
+//
+// Two laws, in the order the row states them: the CLAIM (every service part of that
+// tunnel and of the valvetrain carries exactly one rule on a published family, in the
+// order the parts are physically installed, and no rule claims the casting's own
+// iron) and the STATE (with those rules the OHV chain still fans out along each
+// family's axis with the published clearance, stays off this build's floor plate and
+// clear of the mount hardware it is clamped by, is offered by PART INSPECTION while
+// apart, and ASSEMBLE hands the tree back byte for byte).
+const OHV_TUNNEL = {
+  shells: [1, 2, 3, 4, 5].map((i) => `cam-bushing-${i}`),
+  cam: ['cam-V-central'],
+  cap: ['cam-retainer'],
+  capBolts: ['cam-retainer-bolt-+', 'cam-retainer-bolt--'],
+};
+const OHV_VALVETRAIN = {
+  lifters: SPEC.cylinders.flatMap((c) => [`lifter-cyl${c.num}-intake`, `lifter-cyl${c.num}-exhaust`]),
+  pushrods: SPEC.cylinders.flatMap((c) => [`pushrod-cyl${c.num}-intake`, `pushrod-cyl${c.num}-exhaust`]),
+  rockers: SPEC.cylinders.flatMap((c) => [`rocker-cyl${c.num}-intake`, `rocker-cyl${c.num}-exhaust`]),
+  shafts: ['L', 'R'].flatMap((b) => ['intake', 'exhaust'].flatMap((v) => [`shaft-${b}-${v}`, `shaft-${b}-${v}-oil`])),
+};
+// Cast or machined-integral iron of this casting: no service interface in this model,
+// so a rule on any of it describes an engine that cannot be built (the rule the
+// drillings and the pan rails already follow). Patterns rather than a typed list, so
+// the law also proves each pattern lands on members this build really draws.
+const OHV_CAST_IRON = [
+  /^crankcase$/, /^pan-rails$/, /^liner-cyl\d+$/, /^column-[LR]-/, /^web-[LR]-/,
+  /^gallery-[LR]-\d+(-guide)?$/, /^main-saddle-/, /^main-neck-/,
+];
+const treePrint = (root) => {
+  const rows = [];
+  root.traverse((o) => rows.push(`${o.name}|${o.parent?.name ?? ''}|${o.position.toArray().map((n) => n.toFixed(9)).join(',')}|${o.quaternion.toArray().map((n) => n.toFixed(9)).join(',')}|${o.scale.toArray().join(',')}`));
+  return rows.sort().join('\n');
+};
+const parallelTo = (a, b) => Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 0.999;
+/** The OHV build as the shell hangs it: its own casting, its own stand, its own rig. */
+function ohvShell() {
+  const mats = proxyMaterials();
+  const cast = buildVariantEngine('ohv');
+  const { group: ohvStand } = createStand(mats, 'ohv');
+  ohvStand.updateMatrixWorld(true);
+  const ohvScene = new THREE.Scene();
+  ohvScene.add(cast);
+  ohvScene.add(ohvStand);
+  const ohvCam = new THREE.PerspectiveCamera(V.fov, ASPECT, 0.5, 3000);
+  const ohvRig = createCameraRig(ohvCam);
+  ohvRig.update(0);
+  return { mats, cast, stand: ohvStand, scene: ohvScene, camera: ohvCam, rig: ohvRig };
+}
+/** The switch, restored: src/engine/view.js explodeLift lifts off the variant floor it reads. */
+const asVariant = (id, body) => {
+  SPEC.build.variant = id;
+  try {
+    return body();
+  } finally {
+    SPEC.build.variant = SPEC_DEFAULT_VARIANT;
+  }
+};
+const SPEC_DEFAULT_VARIANT = SPEC.build.variant;
+
+test('A1-G6 / A1-G7: the OHV teardown claims every service part of its front-insert tunnel and its valvetrain, and none of its cast iron', () => {
+  const published = explodeSpecs().explodeFamilies;
+  const table = explodeRules();
+  const claim = (name) => {
+    const hits = table.filter((r) => r.re.test(name));
+    assert.equal(hits.length, 1, `${name}: ${hits.length} explode rules claim it. ${name} is a service part of the front-insert cam tunnel (row A1-G7, issue #23) or of the OHV valvetrain (rows A1-G6 / P1-G5, issue #46): EXPLODED VIEW has to move it out of the interface it was installed in, and a part no rule claims stays exactly where the casting holds it.`);
+    const r = hits[0];
+    const fam = typeof r.family === 'function' ? r.family(name) : r.family;
+    assert.ok(published.includes(fam), `${name}: rule family "${fam}" is not one of the published teardown families ${published.join(', ')}`);
+    return { ...r, family: fam };
+  };
+  const got = new Map();
+  for (const [group, names] of Object.entries({ ...OHV_TUNNEL, ...OHV_VALVETRAIN })) {
+    assert.ok(names.length >= 1, `${group}: this law names no parts, so it gates nothing`);
+    for (const n of names) got.set(n, claim(n));
+  }
+  const stage = (name) => got.get(name).stage;
+  const family = (name) => got.get(name).family;
+
+  const drawn = [...buildMembers(buildVariantEngine('ohv')).members.keys()];
+  const iron = [];
+  for (const re of OHV_CAST_IRON) {
+    const hit = drawn.filter((n) => re.test(n));
+    assert.ok(hit.length >= 1, `the cast-iron pattern ${re} matches no member the OHV build draws, so this clause gates nothing`);
+    iron.push(...hit);
+  }
+  for (const name of iron) {
+    const r = explodeRuleFor(name);
+    if (r) {
+      assert.fail(`${name} is claimed by explode rule family "${r.family}" stage ${r.stage}: this is cast or machined-integral iron of the block and of the tunnel bored in it, and pulling casting iron out of the casting it was machined in describes an engine that cannot be built (the same rule the drillings and the pan rails follow in src/engine/view.js).`);
+    }
+  }
+
+  // The tunnel opens along its own bored axis, in install order reversed.
+  const shellFamily = family('cam-bushing-1');
+  assert.equal(family('cam-retainer'), shellFamily, `cam-retainer rides family "${family('cam-retainer')}" while its shells ride "${shellFamily}": the cap closes the bored cylinder the shells stand in, so cap and shells come apart along the same axis.`);
+  assert.equal(family('cam-retainer-bolt-+'), shellFamily, `cam-retainer-bolt-+ rides "${family('cam-retainer-bolt-+')}" while the cap it threads into rides "${shellFamily}": a cap bolt leaves with the cap it holds, exactly like the main cap bolts leave with their caps.`);
+  assert.ok(stage('cam-bushing-1') < stage('cam-retainer'), `the cap (stage ${stage('cam-retainer')}) does not come off after the shells (stage ${stage('cam-bushing-1')}): the bore is closed by the cap, so no shell can leave before it is unbolted.`);
+  assert.ok(stage('cam-retainer') < stage('cam-retainer-bolt-+'), `the cap (stage ${stage('cam-retainer')}) does not come off before its own bolts (stage ${stage('cam-retainer-bolt-+')}): a cap bolt is the last thing installed and the first thing out.`);
+  const camRule = got.get('cam-V-central');
+  assert.ok(parallelTo(explodeDirection(camRule.family), explodeDirection(shellFamily)), `cam-V-central leaves along ${JSON.stringify(explodeDirection(camRule.family))} while its tunnel opens along ${JSON.stringify(explodeDirection(shellFamily))}: the cam slides through the bored cylinder its shells stand in, so it has to leave along that cylinder's axis.`);
+  assert.ok(camRule.family !== shellFamily || camRule.stage > stage('cam-bushing-1'), `cam-V-central (stage ${camRule.stage}) is not pulled after the shells (stage ${stage('cam-bushing-1')}) it slides through: the shells go in first, so they are the last thing out of the tunnel.`);
+
+  // One stack on one bank axis: lifter, the pushrod standing on it, the rocker riding
+  // the shaft over it, and the oil way bored inside that shaft.
+  for (const [a, b] of [['lifter-cyl1-intake', 'pushrod-cyl1-intake'], ['pushrod-cyl1-intake', 'rocker-cyl1-intake'], ['rocker-cyl1-intake', 'shaft-L-intake']]) {
+    assert.equal(family(b), family(a), `${b} rides family "${family(b)}" while ${a} rides "${family(a)}": a lifter in its bore, the pushrod standing on it, the rocker riding the shaft over it and the shaft itself are one stack on one bank axis.`);
+  }
+  for (const [a, b] of [['lifter-cyl1-intake', 'pushrod-cyl1-intake'], ['pushrod-cyl1-intake', 'rocker-cyl1-intake']]) {
+    assert.ok(stage(a) < stage(b), `${a} (stage ${stage(a)}) is installed before ${b} (stage ${stage(b)}) and has to stand inboard of it in the teardown, not outboard: ${b} has to come off before ${a} can leave its bore.`);
+  }
+  assert.ok(stage('shaft-L-intake') >= stage('rocker-cyl1-intake'), `shaft-L-intake (stage ${stage('shaft-L-intake')}) is pulled before the rocker riding it (stage ${stage('rocker-cyl1-intake')}): a rocker slides off the end of its shaft, so the shaft cannot leave before the rockers are off it.`);
+  for (const b of ['L', 'R']) {
+    for (const v of ['intake', 'exhaust']) {
+      const shaft = `shaft-${b}-${v}`;
+      const way = `${shaft}-oil`;
+      assert.equal(family(way), family(shaft), `${way} rides "${family(way)}" while the shaft it is bored in rides "${family(shaft)}": the oil way is a volume inside the turned shaft, so it travels with that shaft.`);
+      assert.equal(stage(way), stage(shaft), `${way} travels at stage ${stage(way)} while its shaft travels at stage ${stage(shaft)}: the way would stand apart from the shaft it is bored in.`);
+    }
+  }
+  console.log(`A1-G6 ohv teardown claims: shells family ${shellFamily} stage ${stage('cam-bushing-1')}, cam ${camRule.family} stage ${camRule.stage}, cap stage ${stage('cam-retainer')}, cap bolts stage ${stage('cam-retainer-bolt-+')}, iron patterns ${OHV_CAST_IRON.length} covering ${iron.length} drawn members, valvetrain family ${family('lifter-cyl1-intake')} stages lifter ${stage('lifter-cyl1-intake')} / pushrod ${stage('pushrod-cyl1-intake')} / rocker ${stage('rocker-cyl1-intake')} / shaft ${stage('shaft-L-intake')}`);
+});
+
+test('A1-G6: the exploded OHV teardown fans out along each family axis, stays off this build floor and clear of its mounts, is inspectable while apart, and ASSEMBLE returns the tree', () => {
+  const S = explodeSpecs();
+  const claimed = Object.values({ ...OHV_TUNNEL, ...OHV_VALVETRAIN }).flat();
+  const { mats, cast, stand, scene, camera, rig } = ohvShell();
+  const PRISTINE = treePrint(cast);
+  const rows = asVariant('ohv', () => {
+    const ohvView = createViewControls({ engine: cast, materials: mats, rig, camera, scene, stand });
+    // the mount set is the hardware gripping the ASSEMBLED engine, measured before
+    // anything moves: measuring it after the chain has separated the castings reads
+    // 2 boxes against the 23 this build really stands in.
+    const mounts = mountHardware(stand, cast);
+    ohvView.explode();
+    for (let i = 0; i < 900 && ohvView.state().fraction < 1; i++) ohvView.update(1 / 60);
+    assert.ok(ohvView.state().fraction > 0.999, `EXPLODED VIEW on the OHV build settles at fraction ${ohvView.state().fraction.toFixed(4)}, not fully open`);
+    const unmoved = claimed.filter((n) => !ohvView.offsets.has(n));
+    assert.deepEqual(unmoved, [], `${unmoved.length} claimed OHV service parts are not in view.offsets (${unmoved.slice(0, 6).join(', ')}): a rule that does not move its member leaves the part inside the interface it has to come out of.`);
+
+    // one chain per family, measured on the members as they really stand apart
+    const byFamily = new Map();
+    for (const [name, off] of ohvView.offsets) {
+      if (!byFamily.has(off.family)) byFamily.set(off.family, []);
+      byFamily.get(off.family).push({ name, ...off, ext: measureExtent(ohvView.members.get(name), explodeDirection(off.family)) });
+    }
+    let tightest = Infinity;
+    let where = null;
+    const perFamily = [];
+    for (const [fam, list] of byFamily) {
+      const stages = [...new Set(list.map((m) => m.stage))].sort((a, b) => a - b);
+      let prev = -Infinity;
+      for (const st of stages) {
+        const dist = list.filter((m) => m.stage === st).map((m) => ohvView.offsets.get(m.name).dist);
+        assert.equal(new Set(dist).size, 1, `ohv family ${fam} stage ${st} does not travel as one level: ${JSON.stringify(dist)}`);
+        assert.ok(dist[0] >= prev - 1e-9, `ohv ${fam} stage ${st} travels ${dist[0].toFixed(2)} cm after a level at ${prev.toFixed(2)}: the chain folds back.`);
+        assert.ok(dist[0] >= st * S.gap - 1e-9, `ohv ${fam} stage ${st} moved ${dist[0].toFixed(2)} cm, short of its ladder ${st * S.gap}.`);
+        prev = dist[0];
+      }
+      const levels = stages.map((st) => {
+        const at = list.filter((m) => m.stage === st);
+        return { st, near: Math.min(...at.map((m) => m.ext.near)), far: Math.max(...at.map((m) => m.ext.far)) };
+      });
+      for (let i = 1; i < levels.length; i++) {
+        const gap = levels[i].near - levels[i - 1].far;
+        assert.ok(gap >= S.clearance - 1e-6, `ohv ${fam} stage ${levels[i - 1].st}->${levels[i].st} leaves ${gap.toFixed(4)} cm of axis, under the published clearance ${S.clearance}: two levels a hand could not reach between.`);
+        if (gap < tightest) { tightest = gap; where = `${fam} ${levels[i - 1].st}->${levels[i].st}`; }
+      }
+      perFamily.push(`${fam} ${stages.length} levels/${list.length} parts`);
+    }
+    assert.ok(tightest >= S.clearance - 1e-6, `tightest OHV exploded axis gap ${tightest.toFixed(4)} cm at ${where}`);
+
+    // off the floor plate of the build it shows, and clear of the hardware it is clamped by
+    const ohvFloor = standDatums('ohv').floorZ + S.floorMargin;
+    const ohvBox = (name) => {
+      const obj = ohvView.members.get(name);
+      obj.updateWorldMatrix(true, true);
+      return new THREE.Box3().setFromObject(obj);
+    };
+    let lowest = Infinity;
+    let lowestName = null;
+    for (const name of ohvView.members.keys()) {
+      const z = ohvBox(name).min.z;
+      if (z < lowest) { lowest = z; lowestName = name; }
+    }
+    assert.ok(lowest >= ohvFloor - 1e-6, `the exploded OHV teardown reaches z ${lowest.toFixed(4)} at ${lowestName}, through the floor guard ${ohvFloor.toFixed(4)} (this build's cell plate ${standDatums('ohv').floorZ.toFixed(4)} plus the published ${S.floorMargin} cm hoist margin).`);
+    assert.ok(mounts.length >= 1, `no stand box touches this build, so there is no clamped hardware to keep clear of: ${mounts.length}`);
+    let worst = Infinity;
+    let pair = null;
+    for (const name of ohvView.members.keys()) {
+      const b = ohvBox(name);
+      for (const m of mounts) {
+        const mb = new THREE.Box3(new THREE.Vector3(...m.min), new THREE.Vector3(...m.max));
+        const sep = Math.max(mb.min.x - b.max.x, b.min.x - mb.max.x, mb.min.y - b.max.y, b.min.y - mb.max.y, mb.min.z - b.max.z, b.min.z - mb.max.z);
+        if (sep < worst) { worst = sep; pair = `${name} vs ${m.name}`; }
+      }
+    }
+    assert.ok(worst >= SPEC.stand.minAir - 1e-9, `an exploded OHV member comes to rest in the stand mount it is clamped by: ${pair} at ${worst.toFixed(4)} cm, under the published ${SPEC.stand.minAir} cm.`);
+
+    // inspectable while apart, with a label that is not just the internal name
+    const menu = ohvView.inspectables();
+    const missing = claimed.filter((n) => !menu.some((p) => p.name === n));
+    assert.deepEqual(missing, [], `PART INSPECTION on the exploded OHV build does not offer ${missing.slice(0, 8).join(', ')} of ${claimed.length}: rows A1-G6 / P1-G5 measure inspectability off the menu, and src/ui/viewControls.js drops a member partLabel() cannot name.`);
+    const nameless = claimed.filter((n) => menu.find((p) => p.name === n).label === n);
+    assert.deepEqual(nameless, [], `OHV tunnel and valvetrain members whose label is their own internal name: ${nameless.slice(0, 8).join(', ')}`);
+    const noPlug = SPEC.cylinders.map((c) => `plug-cyl${c.num}`).filter((n) => !menu.some((p) => p.name === n));
+    assert.deepEqual(noPlug, [], `PART INSPECTION on the OHV build does not offer ${noPlug.join(', ')}: row P1-G5's eight plugs have to be inspectable in this build too, not only in the default one.`);
+    const out = { moved: ohvView.offsets.size, perFamily, tightest, where, worst, pair, lowest, lowestName, menu: menu.length, mounts: mounts.length };
+
+    ohvView.assemble();
+    for (let i = 0; i < 900 && ohvView.state().fraction > 1e-6; i++) ohvView.update(1 / 60);
+    const back = treePrint(cast);
+    assert.equal(back, PRISTINE, `ASSEMBLE on the OHV build does not hand back the tree it was given: ${back.split('\n').length} nodes against the pristine ${PRISTINE.split('\n').length}.`);
+    return out;
+  });
+  console.log(`A1-G6 ohv exploded teardown: ${rows.moved} members moved, families ${rows.perFamily.join('; ')}, tightest axis gap ${rows.tightest.toFixed(2)} cm at ${rows.where}, floor ${rows.lowest.toFixed(2)} at ${rows.lowestName}, ${rows.mounts} mount boxes, mount clearance ${rows.worst.toFixed(2)} cm at ${rows.pair}, menu ${rows.menu} inspectables while apart`);
+});
+
+// ---- P1-G5's README half, at the OHV build (issue #11, row P1-G5) --------------------
+// The row's title asks for "the OHV count stated in the README". test/ledger.test.mjs
+// forbids a doc from carrying a live census it cannot measure (issue #14 measured exactly
+// that drift), so the count may only live in README.md beside a gate that re-derives it.
+// This law is that gate: it reads the number out of README.md and compares it against
+// inspectables() on the tree the OHV renderer really builds.
+const README_OHV_COUNT = /OHV build publishes (\d+) inspectable parts/;
+
+test('P1-G5: the OHV inspectable count the README states is the count the OHV scene publishes', () => {
+  const readme = readFileSync('README.md', 'utf8');
+  const stated = README_OHV_COUNT.exec(readme);
+  assert.ok(stated, `README.md states no OHV inspectable count in the form this law can re-derive ("OHV build publishes <N> inspectable parts"): row P1-G5's title asks for the count in the README, and test/ledger.test.mjs forbids restating a live census a doc cannot measure, so the number is only allowed where a gate can compare it.`);
+  const { mats, cast, stand, scene, camera, rig } = ohvShell();
+  const ohvView = createViewControls({ engine: cast, materials: mats, rig, camera, scene, stand });
+  const published = ohvView.inspectables().length;
+  assert.equal(Number(stated[1]), published, `README.md states ${stated[1]} inspectable parts for the OHV build while the OHV scene publishes ${published}: the count has to be the menu the tree really hands back (${membersOf('ohv').size} drawn members, of which src/ui/viewControls.js drops the ones partLabel() cannot name).`);
+  console.log(`P1-G5 README ohv inspectables: stated ${stated[1]} = measured ${published} of ${membersOf('ohv').size} drawn members`);
 });

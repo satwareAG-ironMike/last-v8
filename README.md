@@ -87,7 +87,7 @@ HUD top left:
 | `Slow motion` | 1x, 1/4, 1/10, 1/50 - a time factor on the animation, never on the kinematics |
 | `CUTAWAY` | one plane through the crank axis; the camera always stands on the side that gets removed |
 | `EXPLODED` / `ASSEMBLE` | a chain teardown along each family's own build axis, and its exact inverse |
-| `Part inspection` | menu built from the inspectable members the scene itself publishes: the count is what `node test/controls.smoke.mjs` prints live from `view.inspectables()`, and `test/ledger.test.mjs` forbids restating it here |
+| `Part inspection` | menu built from the inspectable members the scene itself publishes: the count is what `node test/controls.smoke.mjs` prints live from `view.inspectables()`, and `test/ledger.test.mjs` forbids restating it here. One number is the exception because a gate re-derives it: the OHV build publishes 352 inspectable parts, and `test/view.test.mjs` compares that sentence with `inspectables()` measured on the tree the OHV renderers build, so it cannot drift |
 | `RESET CAMERA` | back to the published home pose (`SPEC.view`) |
 
 Viewport:
