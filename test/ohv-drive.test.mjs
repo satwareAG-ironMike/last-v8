@@ -3,13 +3,17 @@
 // and one bored 36-tooth sprocket on the cam, in one published 0.3 cm band, at
 // the published 1.20428 cm pitch, on the published 10.8 cm centre distance.
 //
-// Written RED first: every law below measures a drive this tree does not draw
-// yet. The contract numbers were probed before the laws were written
+// Written RED first: the laws below landed against a drive this tree did not
+// draw yet. The contract numbers were probed before the laws were written
 // (tmp/v8-8c2a-chain.out, tmp/ohvchain.mjs) and the laws gate them.
 //
 // What this file does NOT gate, and says so: the follower train (16 lifters,
-// 16 pushrods, 16 rockers, 2 covers - SPEC.variants.ohv.drawn is still false,
-// slice 8C-3) and the OHV head/cover hardware.
+// 16 pushrods, 16 rockers, 2 rocker covers) and the OHV head/cover hardware.
+// All of that is drawn now - SPEC.variants.ohv.drawn is true and
+// SPEC.variants.ohv.pendingHardware is empty - and row A1-G1's laws measure the
+// drawn followers and this file's drawn chain against each other (issue #8 item
+// 5, slice 8AC). "Not gated here" is about which file measures what, not about
+// what exists.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';

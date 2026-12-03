@@ -8,11 +8,12 @@
 // bank azimuths SPEC.banks publishes - the renderer and the laws read these
 // values and may not type a cam radius, station, width or angle of their own.
 //
-// The follower train: the 16 lifters that ride this cam stand in the bores this
-// variant's casting machines (slice 8C-3a/3b) and the 16 valves and 16 springs
-// they act on through the lever are posed here (slice 8J). The 16 pushrods, the
-// 16 rockers and the 2 rocker covers are the measured remainder, named in
-// SPEC.variants.ohv.pendingHardware (slice 8K). This file publishes the cam, the
+// The follower train, drawn in full: the 16 lifters that ride this cam stand in
+// the bores this variant's casting machines (slice 8C-3a/3b), the 16 pushrods,
+// 16 rockers, 8 rocker shafts and 2 rocker covers landed in slices 8L-a / 8M /
+// 8N, and the 16 valves and 16 springs the lever acts on are posed here
+// (slice 8J). SPEC.variants.ohv.pendingHardware is empty because that list is
+// measured against the build, not remembered. This file publishes the cam, the
 // axis a lifter of each bank stands on and the lift law the valve row is posed
 // with - the renderer and the laws read these values and may not type their own.
 // ---------------------------------------------------------------------------
