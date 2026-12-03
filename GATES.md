@@ -394,6 +394,67 @@ evidence.
   EXPECT: fail 0
   EVIDENCE: pending; gate-sig=c8e5cea09a5f68a0
 
+  THE ORACLE NOW EXISTS AND WHAT IT MEASURES (recorded at origin/v12 9deb839 + this PR): the
+  row's own `CHECK` names `test/oil.test.mjs`, and that file did not exist at the Phase-2
+  baseline - `git ls-tree --name-only 9deb839 test/ | grep -c oil` prints 0, and running the
+  CHECK against the baseline tree gives `Could not find 'test/oil.test.mjs'`, exit 1
+  (tmp/v12-3a-red-oracle.out output-sha256=df67c10a4cced07fb1991ec1161d8419ab5c87ed3e4b7d723b45ec47ba92cf8e).
+  The laws are written first and kept as `todo` clauses carrying their measurement, the way
+  issue #119's plug laws are: node 24 reports a failing `todo` as `# TODO` with `fail 0` and
+  exit 0 (measured), so the gate is in the suite and prints its audit while the suite stays
+  runnable, and each one becomes an active gate when the system is built on this tree instead
+  of being re-derived from `v8`. The row's CHECK at this head: `node --test test/oil.test.mjs
+  test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs` -> exit 0, tests 35 pass 28 fail 0 todo 7
+  (tmp/v12-3a-a2g2b.out output-sha256=8f303f8d024aa0dbc9923c47081059a0cb371aaef3f2d501641770bf133cd90d). Whole suite: `npm test` ->
+  exit 0, tests 131 pass 122 fail 0 todo 9 (tmp/v12-3a-suiteb.out output-sha256=f24230e91fc97a03ab62794570badc98251e18c5bb9e1a05ac88bdb15bf15508).
+  What the seven new todos measure, printed by the laws themselves (tmp/v12-3a-oil.out
+  output-sha256=993a610778b5d784111e3a2edd2ef9079fb458ff0e49b4cb8fa7b720253dd9d6, tmp/v12-3a-valve4.out
+  output-sha256=5a74451e660ae08a383970a167c92d7dcfcbf75376c6903b0764e8781ce4ca54, tmp/v12-3a-block.out
+  output-sha256=64015ae07955ff6975522f823b752f4055be3d685db46ad2e89662313a6939f6):
+
+  * Coolant: `SPEC.coolant` is `undefined` here, so no jacket has a land, skin, web, floor
+    plane or crown plane to be cast to, and nothing carries water through the heads - the
+    first law of the v8 row A1-G4, stated on this tree rather than copied from it.
+  * Cam drive: the crank sprocket's 18 teeth on 3.45 and the cam sprocket's 36 on 6.9 do share
+    one 1.20428 cm pitch, but a V12 cam axis stands 35.984 cm from the crank axis, so a straight
+    run between the two circles is 35.818 cm (pitch circles touching would need 10.35 cm) and the
+    drawn tree carries 0 chain parts beside its 4 cam sprockets. The V8's gear-pair shape cannot
+    exist here; the V12 has to be spanned.
+  * Follower contact: sampling the drawn lobes within the 1.9 cm bucket cup at 17 crank angles
+    over the cycle, the widest disagreement between the plane the published follower law places
+    the bucket top on and the face the drawn lobe actually presents is 0.6190 cm at cyl 4 exhaust
+    at theta 719 (drawn face 2.3527 cm against a published 1.7337 cm) - i.e. the published lift
+    under-reads the geometry and the bucket stands inside its own lobe. This is why issue #8 asks
+    for lift from the follower's contact law rather than a curve beside a no-penetration gate.
+  * Bearings: the drawn train carries 36 bearing parts, 0 caps and 0 oil-hole parts for 4 shafts
+    x 9 published stations; journal 1.75 under a 2.05 bearing is a 0.3000 cm difference, which at
+    that thickness is solid iron and not a running film. The nose half of the same clause measures
+    clean today - nose 2.80 against a 2.05 cm bored station with 0 bearing/station overlaps, because
+    every V12 station sits between lobe pairs - so it is stated as the geometry law it is and its
+    bite is proven by a control instead of by a failure of the casting.
+  * Oil: the drawn V12 carries 1072 parts across block, cranktrain, valvetrain, heads and
+    manifolds, of which 3 match an oil-hole name (`pan-rails`, `oil-pan`, `pan-plug`) against 67
+    bearing endpoints (4 x 9 cam stations, 7 main caps, 24 rod bearings), and `src/engine/oil.js`
+    is not importable at all.
+
+  FIVE CONTROLS, each applied, recorded and reverted (tmp/v12-3a-nc-coolant.out
+  output-sha256=c745e1ca70d7ef151223f5d97a5862e1d47dfd0ee262608e334db723da75bf32, tmp/v12-3a-nc-bearing.out
+  output-sha256=d89c53a0411deff0fbd3f4349fb74d01599d164411debae2e5772a430fe8ab76, tmp/v12-3a-nc-cup.out
+  output-sha256=a3a555f1660f8b914b274e29a5a27b813fca36fdfcdd1b06853735fe67872494, tmp/v12-3a-nc-nose2.out
+  output-sha256=673cfabcaf5636e5d704dc4e742f3f5a73268cfdfd4d3f17de0b3f4a6d72b562, tmp/v12-3a-nc-oil.out
+  output-sha256=37a43603d17600df84727a7eb38138d5d1b0f205626be18e6893bb0ff64be5c7). Publishing a
+  `SPEC.coolant` row makes the jacket law's AssertionError disappear, so the law is not vacuous. A
+  3.05 cm bearing changes the bearing audit's published radii. A 0.4 cm bucket cup turns the contact
+  audit into `Infinity`, because no point of any lobe is left inside the footprint - which is what
+  proves the footprint filter is load-bearing and not decoration. Moving one bearing station under
+  cyl 1's lobes fires the nose clause with `bearing 27.5 and lobe station 27.5 overlap by 2.40 cm`.
+  A deliberately incomplete oil model (4 rod feeds against 24 rod-bearing endpoints) fires `one
+  rod-bearing feed per cylinder side`. One control form was wrong and is kept as a fact rather than
+  quietly redone: naming the station `SPEC.block.stations[0]` inside the `SPEC.cam` row throws
+  `ReferenceError: Cannot access 'SPEC' before initialization` at src/engine/spec.js:404
+  (tmp/v12-3a-nc-nose.out output-sha256=333c0650da7fd7f68dc48dd66ee6295c8b344f2ce221cad9eb35e67b2f8bb1a4), because a
+  literal in an object row cannot read the object being built; the recorded re-run names 27.5.
+
 - [ ] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
