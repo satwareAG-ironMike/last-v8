@@ -1010,3 +1010,30 @@ test('the settle budget a pin gets is derived from the recorded frame landing ti
   assert.equal(/produced no animation frames/.test(refusal), false,
     `the pin refusal still asserts zero frames: "${refusal.slice(0, 140)}" - the clause must state what it counted`);
 });
+
+test('the OHV floor clearance is recorded as the verdict its published floor reaches, not as the face the live tree happened to present', () => {
+  // Two back-to-back runs of row A1-G5's own CHECK through the committed recorder at b48f100:
+  // tmp/v8-8af-shots1.out printed `ohv stand: lowest drawn engine face -18.0068 cm against this
+  // build's floor -19.3333 cm`, tmp/v8-8af-shots2.out printed `-17.9957 cm` for the same tree, and
+  // the two records hashed 17641f2d against 684dba62 - one line of the 65 apart. The census walks
+  // every drawn vertex of v.engine (test/screenshots.mjs:1406-1413) at whatever pose the animation
+  // had reached when it ran, so 0.0111 cm of piston-and-rod travel sat inside the line a GATES.md
+  // row hashes. That is issue #43's class exactly, the one the pixel trio and the live-rpm shot
+  // line were fixed under: the measurement belongs behind --detail, and the record carries the
+  // verdict the published floor reaches.
+  const src = readFileSync('test/screenshots.mjs', 'utf8');
+  const printed = [...src.matchAll(/^ *console\.log\(`ohv stand[^\n]*/gm)].map((m) => m[0]);
+  assert.ok(printed.length >= 1, 'the gate no longer prints its OHV floor clearance, so a record of this CHECK carries no stand claim at all');
+  for (const line of printed)
+    assert.ok(!line.includes('ohv.lowestEngineZ'),
+      `the always-printed OHV stand line carries the face the live tree presented, so no re-run reproduces the record citing it:\n${line}`);
+  assert.match(printed[0], /floor plate at /, `the OHV stand line names no published floor, so it states a claim no law re-derives:\n${printed[0]}`);
+  assert.match(printed[0], /- clear\)/, `the OHV stand line prints no verdict, so a reader of the record cannot tell what the floor comparison reached:\n${printed[0]}`);
+  assert.ok([...src.matchAll(/^ *if \(process\.argv\.includes\('--detail'\)\)[^\n]*ohv\.lowestEngineZ[^\n]*/gm)].length >= 1,
+    'the measured OHV face is nowhere behind --detail, so the number this law moved out of the record is lost rather than relocated');
+  assert.match(src, /bad\.push\(`ohv: the engine reaches \$\{ohv\.lowestEngineZ\} cm[^\n]*floor plate/,
+    'the OHV stand refusal no longer names the measured face beside the floor it failed, which is the message a fix has to work from');
+  assert.ok(VOLATILE.includes('lowestEngineZ'),
+    'VOLATILE does not name lowestEngineZ, which two runs of this gate measured moving run to run');
+});
+
