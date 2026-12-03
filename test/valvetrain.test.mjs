@@ -2015,3 +2015,99 @@ test(`${OHV_LAW}: this row's own CHECK measures the OHV drive too - it runs test
   console.log(`A1-G2 closure: ${file} -> exit 0, ${tests} laws declared, ${pass} pass, ${fail} fail, ${printed} measurement lines`);
   console.log(`A1-G2 closure, the drive numbers as that oracle prints them: ${contract}`);
 });
+
+// ---------------------------------------------------------------------------
+// P1-G7's pushrod and rocker kinematics clauses, read in the file this row's own
+// CHECK runs (issue #8). Slices 8L, 8M-e and 8N drew and gated the 16 pushrods,
+// the 16 levers and the four shafts in their own oracles - test/ohv-pushrod.test.mjs,
+// test/ohv-head.test.mjs, test/ohv-covers.test.mjs - while this row's oracle,
+// `node --test test/valvetrain.test.mjs`, carried no law over a drawn pushrod or a
+// drawn rocker lever at all. The laws below are the train read end to end in this
+// file: a follower's travel into its rod, the rod into its lever, the lever's angle,
+// the two press points, and the events the lobe profile gives its valve. Every
+// measurement comes off the posed meshes this build ships, against the published
+// lifts in src/engine/ohv.js and the published lines in src/engine/layout.js.
+// ---------------------------------------------------------------------------
+
+const KIN = 'P1-G7 OHV-KIN';
+// Two crank degrees: src/engine/ohv.js samples each lobe profile at
+// SPEC.variants.ohv.profileSamples 180 cam steps = 2.0000 cam degrees = 4.0000 crank
+// degrees, so no lift peak and no zero crossing survives a wider step; and cheap
+// enough that each law below walks a whole 720 degree cycle instead of a few poses.
+const KIN_CYCLE = Array.from({ length: 361 }, (_, i) => i * 2);
+
+/** The published line of one drawn rod: its bore axis, with the two readings a point
+ *  needs in that frame - cm along the bore, and cm off the axis. */
+function rodAxis(r) {
+  const d = new THREE.Vector3().fromArray(bankUp(r.bank));
+  const origin = new THREE.Vector3(r.x, 0, 0).addScaledVector(new THREE.Vector3().fromArray(bankOut(r.bank)), r.out);
+  return {
+    d,
+    along: (p) => p.clone().sub(origin).dot(d),
+    offAxis: (p) => { const v = p.clone().sub(origin); return v.addScaledVector(d, -v.dot(d)).length(); },
+  };
+}
+
+/** The end planes and the widest reach of one drawn solid, measured off its vertices as
+ *  offsets off its own posed centre. src/render/valvetrain.js poses a pushrod and a
+ *  lifter by a pure translation along that axis, so one vertex scan pins both planes to
+ *  the solid and every pose of the cycle can then be read against them. */
+function solidEnds(mesh, frame) {
+  const centre = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld);
+  const at = frame.along(centre);
+  let lo = Infinity, hi = -Infinity, reach = 0;
+  for (const v of worldVerts(mesh)) {
+    const a = frame.along(v);
+    if (a < lo) lo = a;
+    if (a > hi) hi = a;
+    reach = Math.max(reach, frame.offAxis(v));
+  }
+  return { centre, lo: lo - at, hi: hi - at, reach };
+}
+
+test(`${KIN}: the 16 drawn pushrods stand on their own lifter bore axes at the published rod radius, and travel along them by exactly the lift those lifters' lobes publish`, async () => {
+  const L = await ohvLayout();
+  const E = await import('../src/engine/ohv.js');
+  const P = L.ohvPushrods();
+  const built = await ohvBuilt();
+  const rows = P.rods.map((r) => {
+    const mesh = built.group.getObjectByName(`pushrod-cyl${r.cyl}-${r.valve}`);
+    assert.ok(mesh, `the OHV build draws no mesh named pushrod-cyl${r.cyl}-${r.valve} for the published rod line at x ${r.x.toFixed(4)} out ${r.out.toFixed(4)}`);
+    return { r, mesh, cyl: SPEC.cylinders.find((c) => c.num === r.cyl), valve: r.valve, frame: rodAxis(r) };
+  });
+  let worstRadius = 0, worstSpan = 0, worstTravel = 0, worstAt = '';
+  for (const it of rows) {
+    // (a) the solid itself, read off its vertices at four poses spread over the cycle
+    for (const theta of [0, 90, 360, 719]) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const ends = solidEnds(it.mesh, it.frame);
+      if (Math.abs(ends.reach - P.rodRadius) > worstRadius) worstRadius = Math.abs(ends.reach - P.rodRadius);
+      if (Math.abs(ends.hi - ends.lo - it.r.length) > worstSpan) worstSpan = Math.abs(ends.hi - ends.lo - it.r.length);
+      assert.ok(ends.reach <= P.rodRadius + CORNER,
+        `${it.mesh.name} at ${theta} crank deg carries iron ${ends.reach.toFixed(6)} cm off the published bore axis it stands in, against the published rod radius ${P.rodRadius.toFixed(4)} cm - a drawn rod that is not coaxial with its lifter bore cannot push that lifter`);
+    }
+    // (b) the pose law, read off the same solid's ends at every pose of the cycle: the
+    // published from/to are zero-lift planes, and a pushrod moves along its own axis by
+    // exactly the lift its lobe gives the lifter it stands on
+    built.update(0);
+    built.group.updateMatrixWorld(true, true);
+    const rest = solidEnds(it.mesh, it.frame);
+    for (const theta of KIN_CYCLE) {
+      const lift = E.ohvLift(it.cyl, it.valve, theta);
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const centre = it.frame.along(new THREE.Vector3().setFromMatrixPosition(it.mesh.matrixWorld));
+      const errLo = Math.abs(centre + rest.lo - (it.r.from + lift));
+      const errHi = Math.abs(centre + rest.hi - (it.r.to + lift));
+      if (Math.max(errLo, errHi) > worstTravel) {
+        worstTravel = Math.max(errLo, errHi);
+        worstAt = `${it.mesh.name} at ${theta} crank deg at ${lift.toFixed(6)} cm of published lift: drawn lower end ${(centre + rest.lo).toFixed(6)} against the published from ${it.r.from.toFixed(6)} lifted by that lift, drawn upper end ${(centre + rest.hi).toFixed(6)} against the published to ${it.r.to.toFixed(6)}`;
+      }
+    }
+  }
+  assert.ok(worstRadius < CORNER, `a drawn pushrod leaves the published rod radius: the widest vertex off its bore axis differs from ${P.rodRadius.toFixed(4)} cm by ${worstRadius.toExponential(3)} cm`);
+  assert.ok(worstSpan < CORNER, `a drawn pushrod is not the length its published line names: worst span error ${worstSpan.toExponential(3)} cm - a rod that stretches is not a rigid link of this train`);
+  assert.ok(worstTravel < CORNER, `the animation does not pose the pushrods on the published lift law: ${worstAt} is off by ${worstTravel.toExponential(3)} cm`);
+  console.log(`${KIN} pushrods: ${rows.length} drawn rods on ${rows.length} published lifter bore axes, rod radius ${P.rodRadius.toFixed(4)} cm; worst vertex off the published radius ${worstRadius.toExponential(3)} cm, worst length error ${worstSpan.toExponential(3)} cm, worst end-plane-vs-published-lift error ${worstTravel.toExponential(3)} cm over ${KIN_CYCLE.length} crank poses of one 720 degree cycle`);
+});
