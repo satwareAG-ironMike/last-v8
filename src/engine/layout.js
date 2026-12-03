@@ -311,10 +311,15 @@ export function ohvBearings() {
   // five stations: the two machined tunnel faces plus the three gaps between the
   // published cylinder stations. Every window is the published bearing width
   // wide and each one abuts a cast face, so the bushings are located: the fore
-  // one by the retainer, the aft one by the aft end wall, the three mid ones by
-  // the cam's own locating collars (the through-bore is the same cylinder the
-  // bushings ride in, so only a cam-side collar can capture them - 8C draws that
-  // cam and its journals, and this is the interface it owes).
+  // one by the retainer, the aft one by the aft end wall, and the three mid ones
+  // by the press fit into the line bore at their own windows. This repo carries no
+  // load model, so the press fit is gated as a measured state (the capture band,
+  // the seat coverage) and never claimed as a holding force.
+  // issue #23 (slice 8Y) replaced the earlier note here, which claimed the mid
+  // rings were located by cam-side collars: 8C-1 measured a collar cannot stand
+  // on this cam (tmp/nc-8c-collar.out), and tmp/8y-locator.mjs measures that no
+  // stop can be machined inside this bore either. The located state is the press
+  // fit into the line bore plus the two drawn faces, published as `locator` below.
   const foreFaceX = B.stations[0] + B.pitch / 2 + B.slabFront;
   const aftFaceX = B.stations[3] - B.pitch / 2 - B.slabRear;
   const mids = B.stations.slice(1).map((s, i) => (s + B.stations[i]) / 2);
@@ -393,6 +398,19 @@ export function ohvBearings() {
     plateCornerR, throwAirCm,
     boltHoleR: P.boltHoleR, boltAcrossR: P.boltAcrossR, boltCircumR,
     crownAirCm, noseAirCm, swungIn,
+    // issue #23 (slice 8Y): the axial contract, derived from the published stack.
+    // captureBandCm is the shell's own wall - the annulus between the line bore it
+    // is pressed into and the journal bore it leaves, which is the shell-to-bore
+    // contact an axial reaction crosses. coverageCm is the published bearing width
+    // each ring owes its journal. pressInOrder / endPlayCm / seatDeg are the states
+    // tmp/8y-locator.mjs measured and SPEC published.
+    locator: {
+      pressInOrder: T.locator.pressInOrder,
+      endPlayCm: T.locator.endPlayCm,
+      seatDeg: T.locator.seatDeg,
+      captureBandCm: P.shellWall,
+      coverageCm: 2 * BH,
+    },
   };
 }
 

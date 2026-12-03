@@ -559,3 +559,59 @@ test(`${LAW}: the re-ground cam still times the published valve lift - follower 
   }
   console.log(`${LAW} restored lift: ${rows.slice(0, 4).join('; ')} ... ${rows.length} lobes, every one restoring ${V.maxLift} cm at the valve`);
 });
+
+// Issue #23 (slice 8Y): the axial half of this cam's bearing contract. The two laws in
+// test/block.test.mjs measure what the casting does - one bored cylinder, every shell seated
+// on it, no stop buildable inside it. This law measures what the drawn stack then looks like:
+// the cam's end play stands against two drawn faces, and every journal is covered by its own
+// ring over the full published width, so a shell that drifted out of its window is a failure
+// this file can see instead of a claim the ledger has to take on trust.
+test(`${LAW}: the cam's end play stands against drawn faces and every journal is covered by its own ring over the full published width`, async () => {
+  const E = await eng();
+  const { cam } = ohvTrain();
+  const block = ohvCasting();
+  const LOC = B.locator;
+  assert.ok(LOC, `${LAW}: ohvBearings() publishes no locator block, so nothing in this tree states what takes this cam's end play or what holds its five rings in their windows (issue #23 asks the question)`);
+  assert.ok(Number.isFinite(LOC.endPlayCm) && LOC.endPlayCm >= 0,
+    `${LAW}: the published end play ${JSON.stringify(LOC.endPlayCm)} is not a non-negative number a measurement can be checked against`);
+  const extent = (o) => {
+    o.updateWorldMatrix(true, false);
+    const pos = o.geometry.attributes.position;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      lo = Math.min(lo, p.x); hi = Math.max(hi, p.x);
+    }
+    return { lo, hi };
+  };
+  const journals = [1, 2, 3, 4, 5].map((i) => {
+    const o = cam.getObjectByName(`cam-V-journal-${i}`);
+    assert.ok(o, `${LAW}: the drawn cam carries no cam-V-journal-${i}`);
+    return { name: o.name, ...extent(o) };
+  });
+  const rings = [1, 2, 3, 4, 5].map((i) => {
+    const o = block.getObjectByName(`cam-bushing-${i}`);
+    assert.ok(o, `${LAW}: the drawn block carries no cam-bushing-${i}`);
+    return { name: o.name, ...extent(o) };
+  });
+  const plate = block.getObjectByName('cam-retainer');
+  assert.ok(plate, `${LAW}: the front-insert tunnel has no retainer face to stop the cam against`);
+  const plateX = extent(plate);
+
+  const forePlay = plateX.lo - journals[0].hi;
+  assert.ok(Math.abs(forePlay - LOC.endPlayCm) <= CORNER,
+    `the fore journal's face stands at x ${journals[0].hi.toFixed(4)} and the retainer face at ${plateX.lo.toFixed(4)}: ${forePlay.toFixed(4)} cm of end play against the published ${LOC.endPlayCm.toFixed(4)}. This is the one abutment a front-insert tunnel can build - issue #23's options A, B and D each need a stop further inside the bore, and test/block.test.mjs measures that no shell can be pressed past one.`);
+  const aftPlay = rings[4].lo - B.aftFaceX;
+  assert.ok(Math.abs(aftPlay - LOC.endPlayCm) <= CORNER,
+    `the aft ring's own face stands at x ${rings[4].lo.toFixed(4)} against the machined aft tunnel face ${B.aftFaceX.toFixed(4)}: ${aftPlay.toFixed(4)} cm against the published ${LOC.endPlayCm.toFixed(4)}; the tunnel's aft face is the datum the last window is machined to`);
+
+  const rows = [];
+  for (let i = 0; i < 5; i++) {
+    const over = Math.min(rings[i].hi, journals[i].hi) - Math.max(rings[i].lo, journals[i].lo);
+    const width = LOC.coverageCm;
+    assert.ok(Math.abs(over - width) <= CORNER,
+      `${rings[i].name} covers ${journals[i].name} over ${over.toFixed(4)} cm, not the published bearing width ${width.toFixed(4)}: the ring is captive on the bore, so the only thing that fixes where it rides is its own window covering its journal - a ring that shifted out of it uncovers the journal and this law sees it`);
+    rows.push(`${rings[i].name}/${journals[i].name} ${over.toFixed(3)}`);
+  }
+  console.log(`${LAW} axial contract: fore play ${forePlay.toFixed(4)} against the retainer face, aft face flush at ${B.aftFaceX.toFixed(2)} (${aftPlay.toFixed(4)}), coverage ${rows.join('; ')} of the published ${LOC.coverageCm.toFixed(2)} cm; mechanism: press fit into the ${B.boreR.toFixed(4)} line bore, pressed in ${LOC.pressInOrder}`);
+});
