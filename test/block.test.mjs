@@ -646,7 +646,10 @@ test(`${OHV_LOC}: the bore they are captive in stays one straight cylinder at th
   const chord = H.tunnelBoreR * (1 - Math.cos(H.arcStepRad / 2)); // what a face bored at the published chord step reads short
   const { bandHalf } = await import('../src/render/machining.js');
   const arc = H.arcs.boreFloor.map((a) => (a * 180) / Math.PI); // the arc of the bore the casting retains
-  const inArc = (psi) => psi + 1e-9 >= arc[0] && psi - 1e-9 <= arc[1];
+  // the retained arc wraps past 360, so a psi inside it stands at or past its start or before its wrap
+  const inArc = (psi) => (arc[1] <= 360
+    ? psi + 1e-9 >= arc[0] && psi - 1e-9 <= arc[1]
+    : psi + 1e-9 >= arc[0] || psi - 1e-9 <= arc[1] - 360);
 
   // 1. no iron stands proud of the line bore, at any window, in any gap, at any azimuth
   const gapXs = G.windows.map(([a]) => a - 0.55); // where an axial stop would have to stand

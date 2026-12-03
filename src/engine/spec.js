@@ -756,6 +756,23 @@ export const SPEC = {
         // fit it (16 x 2.6 cm is 41.6 of the 44 cm span with no room for a bearing)
         // and the lobe width law derives the narrower one from this.
         lobeAxialAirCm: 1.1,
+        // issue #23 (slice 8Y): the axial contract of the five front-insert rings. The
+        // measurement on #23 and in tmp/8y-locator.mjs refuses every stop inside this bore:
+        // the shells are pressed in from the fore, so a shoulder, rib or clip standing proud
+        // of the line bore blocks the shell seated further aft, a shell turned proud of that
+        // bore cannot travel through the tunnel, and a collar on the cam is refused by the
+        // retainer opening (8C-1). What is left, and what these floors gate, is the captive
+        // press fit into the line bore plus the two drawn faces the tunnel closes against.
+        // No force is claimed anywhere here: this repo carries no load model, so the press
+        // fit is stated as a measured state, never as a capacity.
+        locator: {
+          pressInOrder: 'aft-first', // the aft station's shell goes in first, then fore-ward:
+          // the order that keeps every shell's path clear of the shells that end further fore
+          endPlayCm: 0, // the fore journal face stands on the retainer face and the aft ring
+          // face on the machined aft tunnel face; test/ohv-cam.test.mjs measures both gaps
+          seatDeg: 249, // least azimuth any ring seats its OD on the bored line bore, read at
+          // the mid stations, where the crank-side relief machines the drum's bore away
+        },
       },
     },
   },
