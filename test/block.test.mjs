@@ -126,6 +126,15 @@ test('union sanity: every block solid family is anchored on the drum shell', () 
   assert.ok(idHalfDepth(B.boreWallHalf) < arcHalfDepth(B.boreWallHalf), 'web tangent is below column tangent');
 });
 
+// ---- derived from issue #8 row A1-G4 (closed water jackets, coolant through the heads)
+test('A1-G4 derived for V12: SPEC publishes the walls a water jacket is cast in, so a jacket has a land, a skin, a web, a floor plane and a crown plane', { todo: true }, () => {
+  const C = SPEC.coolant;
+  assert.ok(C, `SPEC.coolant is ${JSON.stringify(C)} on this tree: a closed water jacket has no land, skin, web, jacket floor or crown plane to be cast to, and no coolant passage to carry through the heads. Issue #8's v8 row A1-G4 closes on exactly this row plus the block and head casting built to it (measured here: grep -niE "jacket|coolant|water" src/ hits nothing in src/engine or src/render but a gauge label)`);
+  for (const k of ['landInCm', 'waterOutCm', 'waterInCm', 'floorClrCm', 'floorWallCm', 'deckBandCm', 'jacketFloorA', 'jacketCrownA'])
+    assert.ok(typeof C[k] === 'number' && C[k] > 0, `SPEC.coolant.${k} is ${JSON.stringify(C[k])}: a casting wall a jacket is closed by has to be a positive number`);
+  assert.ok(C.waterOutCm - C.waterInCm > 0.5, `the jacket would be ${C.waterOutCm - C.waterInCm} cm wide between land and skin: no water`);
+});
+
 test('renderer instantiation: block builds as one group inside the design envelope', async () => {
   const { createBlock } = await import('../src/render/block.js');
   const THREE = await import('three');
