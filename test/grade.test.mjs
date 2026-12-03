@@ -23,7 +23,10 @@ import { readFileSync } from 'node:fs';
 
 import { SPEC } from '../src/engine/spec.js';
 import { chainPitch } from '../src/engine/drive.js';
-import { coolingFacts, driveFacts, VARIANTS } from './support/grade-facts.mjs';
+import { bearingFacts, coolingFacts, driveFacts, lobeFacts, VARIANTS } from './support/grade-facts.mjs';
+import { camLiftCm, eventDuration, lobeContactLift } from '../src/engine/timing.js';
+
+const VALVES = ['intake', 'exhaust'];
 
 const GRADE = 'A1-G10 GRADE';
 const RUBRIC_URL = new URL('../specs/grade.md', import.meta.url);
@@ -144,4 +147,116 @@ test(`${GRADE}: complaint 2 - the cam drive is one roller-chain profile that spa
     ['drive.worstLoopErrorCm', Number(facts.worst.error.toFixed(6))],
   ]) claim(token, Number(value.toFixed(6)));
   console.log(`${GRADE} cam drive: ${facts.runs.map((r) => `${r.id}: D ${r.D.toFixed(4)} cm, ${r.teeth.crank}/${r.teeth.cam} teeth, wrap ${r.wrap.crank}+${r.wrap.cam}, ${r.linkCount} links, loop ${r.loop.toFixed(4)} cm`).join('; ')}; one shared profile at ${facts.pitch.toFixed(4)} cm pitch, band pitch ${facts.bandPitch.toFixed(4)} against a ${facts.width.toFixed(4)} cm chain width; at v1.0.0 the addendum measured a 35.984 cm centre distance against a 10.350 cm pitch-radius sum and no chain at all`);
+});
+
+test(`${GRADE}: complaint 3 - every lobe is machined with a base circle, ramps, flanks and a nose, and the lift its follower rides on comes from the contact law instead of the radius along the follower ray`, () => {
+  const facts = VALVES.map((v) => lobeFacts(v));
+  const drawn = readFileSync(new URL('./valvetrain.test.mjs', import.meta.url), 'utf8');
+  const read = [];
+  for (const l of facts) {
+    assert.equal(l.duration, eventDuration(l.valve), `${l.valve}: its grind facts name ${l.duration} crank deg of event while the timing module publishes ${eventDuration(l.valve)}`);
+    assert.ok(l.nose > l.base, `${l.valve}: its nose stands at ${l.nose} cm against a ${l.base} cm base circle, so this is not a lobe`);
+    assert.equal(l.base, SPEC.head.camBaseRadius, `${l.valve}: its base circle is ${l.base} cm, not the published ${SPEC.head.camBaseRadius} cm`);
+    assert.equal(l.lift, SPEC.valves.maxLift, `${l.valve}: the lift at its nose is ${l.lift} cm, not the published ${SPEC.valves.maxLift} cm`);
+    assert.ok(l.baseArc >= 180, `${l.valve}: its base circle covers ${l.baseArc} of the 360 cam deg, so the follower has no base circle to sit on between events`);
+    assert.ok(Math.abs(2 * l.half - l.duration / 2) < 1e-9, `${l.valve}: the lift runs over ${2 * l.half} cam deg while its event lasts ${l.duration} crank deg = ${l.duration / 2} cam deg - the grind and the event disagree`);
+    // A grinder's profile: full lift at the nose, steepest through the flank, back onto the
+    // base circle with a shallow ramp and zero slope - not a step.
+    assert.ok(l.rampSlope * 4 < l.midSlope, `${l.valve}: 1 cm before its base circle the lift still falls ${l.rampSlope.toFixed(4)} cm per cam deg against ${l.midSlope.toFixed(4)} cm through its flank, so the profile closes like a knife edge rather than a ramp`);
+    assert.ok(l.edgeLift < 1e-3, `${l.valve}: it still carries ${l.edgeLift.toFixed(6)} cm of lift 0.01 cam deg before its base circle, so the outline does not close onto the base circle`);
+    assert.equal(l.edgeRadius, l.base, `${l.valve}: past its half-duration its outline measures ${l.edgeRadius} cm instead of the ${l.base} cm base circle`);
+    let prev = l.lift;
+    let rise = 0;
+    for (let psi = 0.25; psi <= l.half; psi += 0.25) {
+      const x = lobeContactLift(l.valve, psi);
+      rise = Math.max(rise, x - prev);
+      prev = x;
+    }
+    assert.equal(rise, 0, `${l.valve}: its lift rises again by ${rise.toFixed(6)} cm somewhere between nose and base circle, so the profile is not a single machined flank`);
+    // An undercut is a flat face cutting into the lobe: h + h'' <= 0.
+    assert.ok(l.curvature > 0, `${l.valve}: its tightest outline curvature is ${l.curvature} cm, so a flat follower intersects this lobe instead of riding it`);
+    assert.ok(Math.abs(l.curvature - SPEC.valves.lobeNoseRadius) < 1e-9, `${l.valve}: its tightest curvature measures ${l.curvature} cm against the published machined nose radius ${SPEC.valves.lobeNoseRadius} cm`);
+    assert.ok(l.walk < SPEC.head.bucketRadius, `${l.valve}: its contact point walks ${l.walk.toFixed(4)} cm off the follower ray while the published bucket face is ${SPEC.head.bucketRadius} cm across, so the follower would ride off the lobe`);
+    // The two laws are different numbers: reading lift off the outline instead of the
+    // contact plane mis-states it, which is what made lifters sink into the lobes.
+    assert.ok(l.radialErr > 0.05, `${l.valve}: the contact lift and the outline rise agree everywhere (worst ${l.radialErr.toFixed(6)} cm at psi ${l.radialAt.toFixed(1)} cam deg), so this build is back to reading lift off the radius`);
+    read.push(`${l.valve}: base ${l.base} cm, nose ${l.nose} cm, ${l.duration} crank deg, base circle ${l.baseArc} cam deg, walk ${l.walk.toFixed(4)} cm, tightest curvature ${l.curvature.toFixed(4)} cm, contact-vs-outline ${l.radialErr.toFixed(4)} cm at psi ${l.radialAt.toFixed(1)}`);
+  }
+  // The knife-edge oracle is replaced, not left beside a no-penetration gate: what the cam is
+  // actually cut to is measured against the drawn lobe iron through the machined outline.
+  assert.match(drawn, /lobeProfileRadius/, 'test/valvetrain.test.mjs no longer names the machined outline (lobeProfileRadius), so nothing gates the profile the cam is cut to against the drawn lobe');
+  assert.match(drawn, /geometry\.attributes\.position/, 'test/valvetrain.test.mjs no longer reads the drawn lobe vertices, so the profile claim has no drawn-iron half left');
+  // The OHV cam is ground to the lift its lever multiplies up, and stays machinable there.
+  const grind = camLiftCm('ohv');
+  assert.ok(Math.abs(grind - SPEC.valves.maxLift / SPEC.variants.ohv.rockerRatio) < 1e-12, `the OHV cam is ground to ${grind} cm while its lever of ${SPEC.variants.ohv.rockerRatio} needs ${SPEC.valves.maxLift} cm at the valve`);
+  for (const v of VALVES) {
+    const l = lobeFacts(v, grind);
+    assert.ok(l.curvature > 0, `${v} at the OHV grind: tightest curvature ${l.curvature} cm, so the OHV lifter would intersect this lobe`);
+    assert.ok(l.lift < SPEC.valves.maxLift, `${v} at the OHV grind: the cam carries ${l.lift} cm of lift against a ${SPEC.valves.maxLift} cm valve lift with a ${SPEC.variants.ohv.rockerRatio} lever in between`);
+  }
+  for (const [token, value] of [
+    ['lobe.baseCm', facts[0].base],
+    ['lobe.noseCm', facts[0].nose],
+    ['lobe.liftCm', facts[0].lift],
+    ['lobe.intakeHalfCamDeg', facts[0].half],
+    ['lobe.exhaustHalfCamDeg', facts[1].half],
+    ['lobe.intakeDurationCrankDeg', facts[0].duration],
+    ['lobe.exhaustDurationCrankDeg', facts[1].duration],
+    ['lobe.baseArcCamDeg', facts[0].baseArc],
+    ['lobe.minCurvatureCm', Math.min(facts[0].curvature, facts[1].curvature)],
+    ['lobe.maxWalkCm', Math.max(facts[0].walk, facts[1].walk)],
+    ['lobe.bucketRadiusCm', SPEC.head.bucketRadius],
+    ['lobe.radialLawErrorCm', Math.max(facts[0].radialErr, facts[1].radialErr)],
+    ['lobe.ohvGrindCm', grind],
+  ]) claim(token, Number(value.toFixed(6)));
+  console.log(`${GRADE} lobes: ${read.join('; ')}; the OHV cam is ground to ${grind.toFixed(6)} cm for its ${SPEC.variants.ohv.rockerRatio} lever; at v1.0.0 lift came off the radius along the follower ray, which the addendum saw as lifters sinking into the lobes`);
+});
+
+test(`${GRADE}: complaint 4 - the cam bearings are a split, line-bored stack with running clearance and drilled oil ways, and no closed ring has to pass the nose the cam carries`, () => {
+  const facts = bearingFacts();
+  const s = facts.stack;
+  const B = SPEC.cam.bearing;
+  // The review's defect: a full 360-degree boss whose 2.10 cm bore is smaller than its
+  // 2.80 cm lobe nose. The bore still sits under the nose, so the ring cannot be a ring.
+  assert.ok(s.boreR < s.noseR, `the DOHC line bore measures ${s.boreR} cm against a ${s.noseR} cm nose: a bored bearing on a closed boss would no longer be an assembly problem but a fiction`);
+  assert.ok(s.tabR > s.noseR, `the split's bolt tabs stand at ${s.tabR} cm while the cam carries a ${s.noseR} cm nose, so the halves could not be bolted together around it`);
+  assert.ok(s.tabHalf < SPEC.cam.bearingHalf, `the tab spans ${s.tabHalf} cm against a ${SPEC.cam.bearingHalf} cm bearing half, so it is not inset in the split plane and the two halves are not a cap and a cradle`);
+  // A shell with running clearance, not a cast bore the cam turns in.
+  assert.ok(s.oilFilm > 0 && s.shellWall > 0, `the stack publishes ${s.oilFilm} cm of oil film and ${s.shellWall} cm of shell wall`);
+  assert.ok(s.shellIdR > s.journalR && s.boreR > s.shellIdR, `the stack is out of order: journal ${s.journalR}, shell inside ${s.shellIdR}, line bore ${s.boreR}`);
+  assert.equal(s.boreR, SPEC.cam.bearingR, `the tunnel is bored to ${s.boreR} cm while SPEC.cam.bearingR publishes ${SPEC.cam.bearingR} cm of bearing radius`);
+  // Each half carries its own oil way on its own side of the split plane.
+  for (const half of ['cradle', 'cap']) {
+    const [a, b] = B.oilAz[half];
+    assert.ok(B.oilHoleR > 0, `the ${half} publishes an oil band at ${a}/${b} deg while its oil hole radius is ${B.oilHoleR} cm`);
+    const onItsSide = half === 'cradle' ? (az) => az > 90 && az < 270 : (az) => az <= 90 || az >= 270;
+    for (const az of [a, b]) {
+      assert.ok(onItsSide(az), `the ${half}'s oil azimuth ${az} deg stands on the other half's side of the split plane, so the two halves share one oil way`);
+    }
+  }
+  assert.equal(facts.columns, SPEC.cam.bearings.length * 4, `${facts.columns} DOHC bearing columns against the ${SPEC.cam.bearings.length} bearings this build publishes per cam line on 2 cam lines and 2 banks`);
+  // The OHV variant puts its cam in the block: a bored tunnel, full-round inserts pressed in
+  // from the front, each window keeping the published air off its neighbour lobe group.
+  const o = facts.ohv;
+  const tunnel = facts.tunnel;
+  assert.equal(o.windows.length, SPEC.oil.counts.ohv.cams, `the OHV block bores ${o.windows.length} bearing windows while the oil map publishes ${SPEC.oil.counts.ohv.cams} OHV cam bearings`);
+  assert.ok(tunnel.tunnelBoreR >= o.boreR, `the OHV cam tunnel is bored to ${tunnel.tunnelBoreR} cm while its bearing inserts measure ${o.boreR} cm outside, so nothing can press an insert into it`);
+  assert.ok(o.boreR > o.shellIdR && o.shellIdR > o.journalR, `the OHV stack is out of order: journal ${o.journalR}, shell inside ${o.shellIdR}, tunnel bore ${o.boreR}`);
+  assert.ok(o.oilFilm > 0 && o.oilHoleR > 0, `the OHV insert publishes ${o.oilFilm} cm of oil film and an oil hole of ${o.oilHoleR} cm`);
+  assert.ok(o.minAxialAir >= SPEC.variants.ohv.tunnel.lobeAxialAirCm, `the OHV lobe groups keep ${o.minAxialAir} cm of axial air off a bearing against the published ${SPEC.variants.ohv.tunnel.lobeAxialAirCm} cm`);
+  assert.ok(o.noseR < tunnel.tunnelBoreR, `the OHV cam's swept outline reaches ${o.noseR} cm against a ${tunnel.tunnelBoreR} cm bore, so this cam cannot be slid into its tunnel from the front`);
+  for (const [token, value] of [
+    ['bearing.oilFilmCm', s.oilFilm],
+    ['bearing.shellWallCm', s.shellWall],
+    ['bearing.lineBoreCm', s.boreR],
+    ['bearing.castOutCm', s.castOdR],
+    ['bearing.tabRingCm', s.tabR],
+    ['bearing.dohcNoseCm', s.noseR],
+    ['bearing.oilHoleCm', s.oilHoleR],
+    ['bearing.dohcColumns', facts.columns],
+    ['bearing.ohvTunnelBoreCm', tunnel.tunnelBoreR],
+    ['bearing.ohvJournalCm', o.journalR],
+    ['bearing.ohvWindows', o.windows.length],
+  ]) claim(token, Number(value.toFixed(6)));
+  console.log(`${GRADE} bearings: DOHC line bore ${s.boreR.toFixed(4)} cm under a ${s.noseR.toFixed(4)} cm nose, split bolt ring ${s.tabR.toFixed(4)} cm clear of it, ${s.oilFilm} cm film under a ${s.shellWall} cm shell, oil ways at ${JSON.stringify(B.oilAz)}, ${facts.columns} columns; OHV tunnel bored to ${tunnel.tunnelBoreR.toFixed(4)} cm over a ${o.journalR.toFixed(4)} cm journal in ${o.windows.length} windows; at v1.0.0 a 2.10 cm full-ring boss stood under a 2.80 cm nose`);
 });
