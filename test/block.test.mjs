@@ -732,7 +732,9 @@ test(`${OHV_LOC}: the shells go in aft station first, nothing stands inside the 
     const later = G.windows.map(([u], k) => (u > b + 1e-9 ? `cam-bushing-${k + 1}` : null)).filter(Boolean);
     let checked = 0;
     const intruders = new Set();
-    for (let x = G.foreFaceX - 0.2; x > a; x -= 1.5) {
+    // sampled every 0.5 cm: a locator shoulder is narrow, and a coarser step would let one
+    // stand between two samples
+    for (let x = G.foreFaceX - 0.2; x > a; x -= 0.5) {
       for (let k = 0; k < RAY_SECTORS; k += 4) {
         const psi = (k * 360) / RAY_SECTORS;
         checked += 1;
