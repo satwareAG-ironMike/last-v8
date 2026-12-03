@@ -10,6 +10,7 @@ import { createCranktrain } from './render/cranktrain.js';
 import { createValvetrain } from './render/valvetrain.js';
 import { createHeads } from './render/heads.js';
 import { createManifolds } from './render/manifolds.js';
+import { createDrive } from './render/drive.js';
 import { createStand } from './render/stand.js';
 import { createEngineState } from './engine/animation.js';
 import { createCameraRig } from './ui/cameraRig.js';
@@ -87,6 +88,10 @@ const heads = createHeads(materials);
 engine.add(heads.group);
 const manifolds = createManifolds(materials);
 engine.add(manifolds.group);
+// The cam drive lives in the same graph as the sprockets it engages, so one clock
+// poses both: src/engine/drive.js is the only source of either path.
+const drive = createDrive(materials);
+engine.add(drive.group);
 
 // The camera and its rig. The pose is NOT written here: SPEC.view carries the
 // swept boot framing (engine, manifolds and the whole test stand uncropped in a
@@ -223,6 +228,7 @@ function loop() {
   state.step(dt);
   cranktrain.update(state.theta);
   valvetrain.update(state.theta);
+  drive.update(state.theta); // every link re-seats in the gap its sprocket turns to
   const w = readKeys();
   if (w.fwd || w.strafe || w.rise) rig.walk(w, dt); // held keys walk every frame
   view.update(dt); // eases the exploded view and keeps the section on the hoisted engine
@@ -309,6 +315,7 @@ window.__v12 = {
   engine,
   cranktrain,
   valvetrain,
+  drive,
   heads,
   manifolds,
   stand,

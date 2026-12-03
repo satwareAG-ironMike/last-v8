@@ -91,7 +91,8 @@ export const SPEC = {
     // 18-tooth drive sprocket at the nose; cam sprockets have exactly 2x the
     // teeth AND 2x the pitch radius -> the 2:1 half-speed law is machined, not
     // faked, and both sprockets share one chain pitch (2 pi pitchR / teeth).
-    sprocket: { radius: 3.15, teeth: 18, pitchR: 3.45, toothH: 0.55, x0: SPROCKET_X0, x1: SPROCKET_X0 + 1.2 },
+    // bore: the turned-down spigot the bored 18-tooth lanes of this stack slide on.
+    sprocket: { radius: 3.15, bore: 2.4, teeth: 18, pitchR: 3.45, toothH: 0.55, x0: SPROCKET_X0, x1: SPROCKET_X0 + 1.2 },
     // Absolute throw azimuth per station, front -> rear.
     // Six throws 60 deg apart in azimuth, one pin per station, both banks' rods
     // on it: with the 60 deg bank angle every power stroke lands 60 crank
@@ -396,6 +397,34 @@ export const SPEC = {
     springWireRadius: 0.22,
   },
 
+  // ---- the cam chain the four DOHC camshafts ride (issue #124, row A1-G5 derived
+  // for V12). The pitch is not here: it is fixed by the two published sprockets
+  // (2 pi * 3.45 / 18 = 2 pi * 6.9 / 36 = 1.20428 cm), which is what v12.test.mjs
+  // already pins. What this row publishes is the profile that has to fit the
+  // published 0.3 cm chain band: two side plates plus the channel a tooth rides in
+  // is 2 * 0.06 + 0.15 = 0.27, and the band leaves exactly 2 * bandClr = 0.03 of air
+  // beside it, so four chains fill the 4 * 0.3 = 1.2 cm stack the sprocket row
+  // publishes with nothing to spare. `toothW` is the tooth thickness that fits the
+  // channel (channel - 2 * plateClr). Scale note, stated because it
+  // is a compromise and not a measurement: a real 12 mm-pitch engineering chain is
+  // about 10 mm wide across its plates, which will not fit four side by side into
+  // the 1.2 cm sprocket stack this engine publishes.
+  chain: {
+    rollerR: 0.3, // chain roller riding in the machined tooth space
+    gapClr: 0.1, // air the machined gap keeps around every roller
+    hubClr: 0.15, // air between the machined gap floor and the web it hangs on
+    band: 0.3, // one band's width in x = the cam band spacing
+    plate: 0.06, // one chain side-plate layer; two run per band
+    channel: 0.15, // inner width of the band: the sprocket tooth rides here
+    toothW: 0.13, // sprocket tooth thickness in x = channel - 2 * plateClr
+    plateClr: 0.01, // air between a tooth flank and its side plate
+    bandClr: 0.015, // least air between a chain and what stands beside it in x
+    guidePad: 0.9, // fixed guide shoe riding the inside of one chain span
+    shoePad: 0.9, // tensioner shoe riding the outside of the other span
+    tensionerR: 2.2, // idler the tensioned span bows around
+    tensionerTravel: 1.2, // the idler arm's take-up: it must exceed the measured closure
+  },
+
   cam: {
     halfSpeedRatio: 2,
     journalAft: -(OUTER_CAM_BEARING + 1.2), // continuous journal: aft bearing ... through all 4 sprocket bands
@@ -413,6 +442,7 @@ export const SPEC = {
     // front face, each 0.3 cm wide, exactly filling the sprocket stack.
     sprocket: {
       teeth: 36,
+      bore: 1.75, // = SPEC.head.camJournalRadius: the continuous cam journal runs through it
       pitchR: 6.9,
       toothH: 0.55,
       width: 0.3,
