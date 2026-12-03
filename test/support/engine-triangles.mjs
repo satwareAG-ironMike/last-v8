@@ -10,6 +10,7 @@ import { createCranktrain } from '../../src/render/cranktrain.js';
 import { createValvetrain } from '../../src/render/valvetrain.js';
 import { createHeads } from '../../src/render/heads.js';
 import { createManifolds } from '../../src/render/manifolds.js';
+import { createDrive } from '../../src/render/drive.js';
 
 export const TRI_CELL = 4.0;
 const SEARCH = 2; // +/- 2 cells: any triangle within 8 cm of the probe is examined
@@ -25,6 +26,7 @@ export function engineUnits(materials) {
     valvetrain: createValvetrain(materials).group,
     heads: createHeads(materials).group,
     manifolds: createManifolds(materials).group,
+    drive: createDrive(materials).group,
   };
 }
 
