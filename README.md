@@ -123,9 +123,10 @@ walking under the plate is structurally impossible rather than unlucky.
 | Authority | `src/engine/spec.js` | every published dimension: the six-station row the whole engine derives from, banks at az -30 / +30 (60 deg V), six pins 60 deg apart with twin side-by-side rods, seven main bearings, stroke 8.0 cm, rod 14.5 cm, stand geometry, home view |
 | Authority | `src/engine/timing.js` | firing order re-derived from the throws as 1-6-5-10-9-2-4-3-8-7-12-11, 60 degrees apart, the four-stroke sequence per cylinder, cam lobe profiles and valve lift |
 | Authority | `src/engine/animation.js` | `state.theta` (crank angle), `state.rpm` (`RPM_MIN` 0 / `RPM_MAX` 4000), slow-motion factor |
+| Authority | `src/engine/drive.js` | the cam chain path as pure math: the one pitch both published sprockets share, the tooth polygon the rollers seat on, the whole-tooth wraps and whole-link spans, the engagement that re-seats every link as the sprockets turn |
 | Authority | `src/engine/view.js` | the view law as pure math: cutaway plane from the published home pose, explode directions from real assembly axes, part-bank reading - no DOM, no per-part magic number |
 | Plumbing | `src/ui/viewControls.js` | applies that law to the live scene graph: the member table (149 members the teardown table separates, 187 inspectable), the mount hardware, and the published `state()` - including `frameRange`, what an inspection asked the rig to stand at |
-| Renderer | `src/render/*.js` | block, heads, cranktrain, valvetrain, manifolds (6-into-1 headers, plenum, rail), stand, materials - all procedural |
+| Renderer | `src/render/*.js` | block, heads, cranktrain, valvetrain, drive (4 roller chains in their bands), manifolds (6-into-1 headers, plenum, rail), stand, materials - all procedural |
 | UI | `src/ui/cameraRig.js`, `src/ui/panel.js`, `src/main.js` | camera goal-damping and the control surface |
 
 The renderer is driven from one number: the crank angle. `cranktrain.update(deg)` and
@@ -160,7 +161,7 @@ label that disagrees with the geometry cannot exist.
 
 | Command | Gate |
 |---|---|
-| `npm test` | the unit gates: V12 architecture, kinematics, timing, heads, manifolds, stand, camera rig, view controls, release identity - 111 tests |
+| `npm test` | the unit gates: V12 architecture, kinematics, timing, ignition, heads, plugs, manifolds, stand, camera rig, view controls, oil, release identity - 131 tests at this head, 123 passing and 8 declared `todo` laws that print what they measure (GATES.md rows P2-G2 / A2-G2) |
 | `npm run smoke` | the page loads in headless Chromium with zero console errors and a rendered WebGL frame (G9) |
 | `node test/controls.smoke.mjs` | G10: every control driven through real CDP mouse/key events (V8 row: G6) |
 | `node test/screenshots.mjs` | G11: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/` (V8 row: G7) |

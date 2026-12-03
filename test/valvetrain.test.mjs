@@ -6,7 +6,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SPEC, camAxisStation, wrap360, signedAngle } from '../src/engine/spec.js';
+import { SPEC, camAxisStation, wrap360, signedAngle, endDiscFaceX } from '../src/engine/spec.js';
+import { bandIndexOf, chainPose, driveContract, rootRadius, wrapRadius } from '../src/engine/drive.js';
+import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
 import {
   lobeProfileRadius, lobeIndexAngle, lobeAzimuth, followerAzimuth,
   valveLift, valveAxisPoint, valveSeatPoint, valveAxisDir, camAxisPoint,
@@ -23,27 +25,118 @@ const valves = ['intake', 'exhaust'];
 
 // ---- derived from issue #8 rows A1-G5 (cam drive), A1-G6 (lobe stages + contact law),
 // ---- A1-G7 (manufacturable bearings). Each one states what THIS tree measures today.
-test('A1-G5 derived for V12: the cam drive is a chain path - one pitch for both published sprockets, one drawn chain per camshaft, every link exactly that pitch', { todo: true }, async () => {
-  const { group } = await buildValvetrain();
-  group.updateMatrixWorld(true);
+test('A1-G5 derived for V12: the cam drive is a drawn chain - one pitch for both published sprockets, one chain per camshaft on its own band, every link exactly that pitch, every roller seated in the gap its sprocket turns to, every chain inside its band and fore of the casting', async () => {
+  const units = engineUnits(proxyMaterials());
+  for (const g of [units.cranktrain, units.valvetrain, units.drive]) g.updateMatrixWorld(true);
   const C = SPEC.crank.sprocket;
   const S = SPEC.cam.sprocket;
+  const CH = SPEC.chain;
   const pitch = (2 * Math.PI * C.pitchR) / C.teeth;
-  assert.ok(Math.abs(pitch - (2 * Math.PI * S.pitchR) / S.teeth) < 1e-9, 'both sprockets must share one chain pitch');
+  assert.ok(Math.abs(pitch - (2 * Math.PI * S.pitchR) / S.teeth) < 1e-9, 'both published sprockets must share one chain pitch');
   const a = camAxisPoint(SPEC.cylinders[0], 'intake');
   const d = Math.hypot(a.y, a.z);
   const run = Math.sqrt(d * d - (S.pitchR - C.pitchR) ** 2); // a chain's straight run between two circles
-  let drawn = 0;
-  group.traverse((o) => { if (o.isMesh && /chain|link|roller|plate/.test(o.name)) drawn++; });
-  const cams = count(group, 'cam-sprocket-');
+  assert.ok(d > C.pitchR + S.pitchR, `the two pitch circles stand ${d.toFixed(3)} cm apart, a straight run between them is ${run.toFixed(3)} cm and touching them needs ${(C.pitchR + S.pitchR).toFixed(2)} cm: this is a chain drive, so the gate measures a chain`);
+
+  const dc = driveContract();
+  assert.equal(dc.chainCount, S.bands.length, `the drive contracts ${dc.chainCount} chains for ${S.bands.length} published cam bands`);
+  const chains = units.drive.children.filter((o) => /^cam-chain-/.test(o.name));
+  assert.equal(chains.length, S.bands.length, `the drive draws ${chains.length} chains for ${S.bands.length} camshafts`);
+  const laneRoot = units.cranktrain.getObjectByName('sprocket');
+  const lanes = laneRoot.children.filter((m) => /^sprocket-lane-/.test(m.name));
+  assert.equal(lanes.length, S.bands.length, `the crank nose carries ${lanes.length} bored 18-tooth lanes for ${S.bands.length} chains`);
+
+  let worstLink = 0, worstPoly = 0, worstClock = 0, seatAir = Infinity, leaveAir = Infinity;
+  let tipShort = 0, bandOut = 0, bandAir = Infinity, foreClear = Infinity, takeUp = 0, infeasible = 0;
+  for (const cylBank of ['L', 'R']) {
+    for (const valve of valves) {
+      const name = `cam-chain-${cylBank}-${valve}`;
+      const chain = units.drive.getObjectByName(name);
+      assert.ok(chain, `${name}: this camshaft has no chain`);
+      const i = bandIndexOf(cylBank, valve);
+      assert.equal(chain.userData.band, S.bands[i], `${name}: chained on band ${chain.userData.band}; the band ${cylBank} ${valve} rides is ${S.bands[i]}`);
+      const rollers = chain.children.filter((m) => m.isMesh && /-roller-/.test(m.name));
+      assert.equal(rollers.length, dc.linkCounts[i], `${name}: ${rollers.length} drawn rollers for a ${dc.linkCounts[i]}-link chain`);
+      assert.ok(Math.abs(rollers.length * pitch - dc.runs[i].loop) < 1e-6, `${name}: loop ${dc.runs[i].loop.toFixed(3)} is not ${rollers.length} links of ${pitch.toFixed(5)}`);
+
+      const axis = camAxisPoint(SPEC.cylinders.find((c) => c.bank === cylBank), valve);
+      const camMetal = machinedVerts(units.valvetrain, new RegExp(`^cam-sprocket-${cylBank}-${valve}$`), axis);
+      const laneMetal = machinedVerts(laneRoot, new RegExp(`^sprocket-lane-${i}$`), { y: 0, z: 0 });
+      const metal = camMetal.concat(laneMetal);
+      // the tooth-space floor is the arc point on the gap axis, so a machined gap shows
+      // up as a floor vertex at rootRadius; the extrusion repeats a profile vertex over
+      // its caps and walls, hence distinct azimuths rather than a raw count
+      const floorsAbout = (metal, root) => new Set(metal
+        .filter((q) => Math.abs(q.r - root) < 1e-6).map((q) => q.az.toFixed(6)));
+      const camFloors = metalSet(camMetal, rootRadius(S.pitchR));
+      const laneFloors = metalSet(laneMetal, rootRadius(C.pitchR));
+      assert.ok(camFloors.az.size === S.teeth && laneFloors.az.size === C.teeth,
+        `${name}: machined gap floors at ${camFloors.az.size} cam / ${laneFloors.az.size} crank azimuths, expected ${S.teeth} / ${C.teeth} - a sprocket with fewer floors than its tooth count has gaps that were not cut`);
+      assert.ok(Math.max(...camMetal.map((q) => q.r)) >= wrapRadius(S.teeth) + CH.rollerR,
+        `${name}: the drawn cam sprocket tip stands under the top of the roller it is supposed to capture`);
+      assert.ok(Math.max(...laneMetal.map((q) => q.r)) >= wrapRadius(C.teeth) + CH.rollerR,
+        `${name}: the drawn nose lane tip stands under the top of the roller it is supposed to capture`);
+
+      for (let k = 0; k < rollers.length; k++) {
+        const p = rollers[k].position, q = rollers[(k + 1) % rollers.length].position;
+        worstLink = Math.max(worstLink, Math.abs(p.distanceTo(q) - pitch));
+        const seated = rollers[k].userData.on !== 'span';
+        const origin = rollers[k].userData.on === 'crank' ? { y: 0, z: 0 } : axis;
+        if (seated) {
+          const r = Math.hypot(p.y - origin.y, p.z - origin.z);
+          worstPoly = Math.max(worstPoly, Math.abs(r - wrapRadius(rollers[k].userData.on === 'crank' ? C.teeth : S.teeth, pitch)));
+          const az = (Math.atan2(p.y - origin.y, p.z - origin.z) * 180) / Math.PI;
+          const floors = (rollers[k].userData.on === 'crank' ? laneFloors : camFloors).verts;
+          worstClock = Math.max(worstClock, Math.min(...floors.map((f) => azOff(az, f.az))));
+        }
+        const near = Math.min(...metal.map((m) => Math.hypot(m.y - p.y, m.z - p.z)));
+        if (seated) seatAir = Math.min(seatAir, near - CH.rollerR);
+        else leaveAir = Math.min(leaveAir, near - CH.rollerR);
+      }
+
+      const bb = new THREE.Box3().setFromObject(chain);
+      if (bb.min.x < S.bands[i] || bb.max.x > S.bands[i] + S.width) bandOut += 1;
+      foreClear = Math.min(foreClear, bb.min.x - endDiscFaceX());
+      chain.userData.bb = [bb.min.x, bb.max.x];
+    }
+  }
+  const xs = [...chains].sort((p, q) => p.userData.bb[0] - q.userData.bb[0])
+    .map((c) => ({ name: c.name, min: c.userData.bb[0], max: c.userData.bb[1] }));
+  for (let k = 0; k + 1 < xs.length; k++) bandAir = Math.min(bandAir, xs[k + 1].min - xs[k].max);
+
+  // a rigid whole-link chain only fits if the published tensioner travel takes up the
+  // closure at every crank angle of a full cycle, not just at the pose it was designed at
+  let samples = 0;
+  for (const frame of dc.runs) {
+    for (let theta = 0; theta <= 720; theta += 5) {
+      samples += 1;
+      const pose = chainPose(frame, theta);
+      if (!pose.engagement.feasible) infeasible += 1;
+      takeUp = Math.max(takeUp, pose.spans.A.takeUp, pose.spans.B.takeUp);
+    }
+  }
+
   console.log(
-    `drive audit: crank sprocket ${C.teeth} teeth on pitch radius ${C.pitchR} and cam sprocket ${S.teeth} on ${S.pitchR} share ` +
-      `one pitch of ${pitch.toFixed(5)} cm; a cam axis stands ${d.toFixed(3)} cm from the crank axis, so a straight run between ` +
-      `the two circles is ${run.toFixed(3)} cm while pitch circles touching would need ${(C.pitchR + S.pitchR).toFixed(2)} cm; ` +
-      `the drawn tree carries ${drawn} chain part(s) beside ${cams} cam sprockets`
+    `drive audit: crank ${C.teeth} teeth on ${C.pitchR} and cam ${S.teeth} on ${S.pitchR} share one pitch of ${pitch.toFixed(5)} cm; ` +
+      `a cam axis stands ${d.toFixed(4)} cm from the crank axis, so the straight run between the two circles is ${run.toFixed(4)} cm while ` +
+      `pitch circles touching would need ${(C.pitchR + S.pitchR).toFixed(2)} cm; drawn ${chains.length} chains of ` +
+      `${chains.map((c) => c.children.filter((m) => m.isMesh && /-roller-/.test(m.name)).length).join('/')} rollers, ` +
+      `wraps ${dc.wrapCounts.join('/')}, worst link-length error ${worstLink.toExponential(2)} cm, worst wrap polygon error ${worstPoly.toExponential(2)} cm, ` +
+      `worst clocking off a machined gap ${worstClock.toExponential(2)} deg, seated roller air ${seatAir.toFixed(4)} cm, climbing-out roller air ${leaveAir.toFixed(4)} cm, ` +
+      `worst span closure ${takeUp.toFixed(4)} cm against ${CH.tensionerTravel} cm travel over ${samples} sampled crank positions and ${infeasible} infeasible engagements, ` +
+      `neighbouring chains ${bandAir.toFixed(4)} cm apart in x against ${CH.bandClr}, nearest chain iron ${foreClear.toFixed(4)} cm fore of the casting plane`
   );
-  assert.ok(d > C.pitchR + S.pitchR, `the two pitch circles stand ${d.toFixed(3)} cm apart, so this is a chain drive and the gate has to measure a chain`);
-  assert.ok(drawn >= cams, `the drive is drawn as ${cams} cam sprockets with ${drawn} chain parts: issue #8's v8 row A1-G5 closes on a real 18/36-tooth chain on the published 3.45 / 6.9 pitch radii and 1.20428 cm pitch with no interpenetrating link, and nothing bridges the ${d.toFixed(3)} cm here yet`);
+
+  assert.equal(infeasible, 0, `${infeasible} crank positions in a 720 deg cycle leave no engagement whose span closures fit the published ${CH.tensionerTravel} cm tensioner travel`);
+  assert.ok(takeUp <= CH.tensionerTravel, `the drive's worst span closure is ${takeUp.toFixed(4)} cm and the published tensioner takes up ${CH.tensionerTravel}`);
+  assert.equal(bandOut, 0, `${bandOut} chains have iron standing outside the band width they are published on`);
+  assert.ok(worstLink < 1e-6, `drawn links are up to ${worstLink.toExponential(2)} cm away from the ${pitch.toFixed(5)} cm pitch they must all be`);
+  assert.ok(worstPoly < 1e-6, `seated rollers stand up to ${worstPoly.toExponential(2)} cm off the polygon their sprocket gaps are cut for`);
+  assert.ok(worstClock < 1e-4, `the machined gaps are clocked up to ${worstClock.toExponential(2)} deg away from the chain that rides them`);
+  assert.ok(seatAir >= CH.gapClr * 0.9, `a seated roller is ${seatAir.toFixed(4)} cm from the drawn metal of its own band, against the ${CH.gapClr} cm its gap was cut with`);
+  assert.ok(leaveAir > 0, `the link climbing out of the wrap crosses the drawn metal by ${(-leaveAir).toFixed(4)} cm`);
+  assert.ok(bandAir >= CH.bandClr - 1e-9, `chains in neighbouring bands stand ${bandAir.toFixed(4)} cm apart in x against the published ${CH.bandClr}`);
+  assert.ok(foreClear > 0, `chain iron stands ${(-foreClear).toFixed(4)} cm inside the fore casting plane`);
 });
 
 test('A1-G6 derived for V12: a drawn lobe holds its drawn follower - the face the mesh actually presents at the follower azimuth equals base circle plus published lift, at every crank angle of the cycle', { todo: true }, async () => {
@@ -129,6 +222,34 @@ test('A1-G7 derived for V12: nothing load-bearing is bored smaller than the lobe
   assert.ok(nose <= brg || clashes.length === 0,
     `the machined nose is ${nose.toFixed(2)} cm while a bearing station is bored ${brg} cm, and ${clashes.length || 'some'} lobe(s) stand within reach of a station: either a nose has to pass through a bore narrower than itself - the defect issue #8's v8 row A1-G7 names, a 2.10 cm bore under a 2.80 cm nose - or the row has to publish which station each lobe is kept clear of`);
 });
+
+/** World (y, z) vertices of the metal machined by `match`, measured about `axis`. */
+function machinedVerts(root, match, axis) {
+  const out = [];
+  root.traverse((o) => {
+    if (!o.isMesh || !match.test(o.name)) return;
+    o.updateMatrixWorld(true);
+    const pos = o.geometry.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      o.localToWorld(v);
+      out.push({
+        y: v.y, z: v.z,
+        r: Math.hypot(v.y - axis.y, v.z - axis.z),
+        az: (Math.atan2(v.y - axis.y, v.z - axis.z) * 180) / Math.PI,
+      });
+    }
+  });
+  return out;
+}
+
+const azOff = (x, y) => Math.abs(((x - y + 540) % 360) - 180);
+
+/** The machined gap floors of one sprocket: vertices on its root circle, as azimuths. */
+function metalSet(metal, root) {
+  const verts = metal.filter((q) => Math.abs(q.r - root) < 1e-6);
+  return { verts, az: new Set(verts.map((q) => q.az.toFixed(6))) };
+}
 
 async function buildValvetrain() {
   const { createValvetrain } = await import('../src/render/valvetrain.js');

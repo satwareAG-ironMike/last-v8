@@ -404,9 +404,11 @@ evidence.
   exit 0 (measured), so the gate is in the suite and prints its audit while the suite stays
   runnable, and each one becomes an active gate when the system is built on this tree instead
   of being re-derived from `v8`. The row's CHECK at this head: `node --test test/oil.test.mjs
-  test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs` -> exit 0, tests 35 pass 28 fail 0 todo 7
-  (tmp/v12-3a-a2g2b.out output-sha256=8f303f8d024aa0dbc9923c47081059a0cb371aaef3f2d501641770bf133cd90d). Whole suite: `npm test` ->
-  exit 0, tests 131 pass 122 fail 0 todo 9 (tmp/v12-3a-suiteb.out output-sha256=f24230e91fc97a03ab62794570badc98251e18c5bb9e1a05ac88bdb15bf15508).
+  test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs` -> exit 0, tests 35 pass 29 fail 0 todo 6
+  (tmp/v12-3b-a2g2c.out output-sha256=7a8790fd41cb45adcb95c53fea0a6e8e10d647d0b805c2384d17a67173eceeaa). Whole suite: `npm test` ->
+  exit 0, tests 131 pass 123 fail 0 todo 8 (tmp/v12-3b-suite6.out output-sha256=4763f619faed83728f7324d3bd18288ba9ae96e485720673397d01261a910cad).
+  Six of the seven new laws are still `todo`; the seventh, the cam drive, is now an active gate
+  because this tree draws a drive (the next bullet states what it measures).
   What the seven new todos measure, printed by the laws themselves (tmp/v12-3a-oil.out
   output-sha256=993a610778b5d784111e3a2edd2ef9079fb458ff0e49b4cb8fa7b720253dd9d6, tmp/v12-3a-valve4.out
   output-sha256=5a74451e660ae08a383970a167c92d7dcfcbf75376c6903b0764e8781ce4ca54, tmp/v12-3a-block.out
@@ -415,11 +417,34 @@ evidence.
   * Coolant: `SPEC.coolant` is `undefined` here, so no jacket has a land, skin, web, floor
     plane or crown plane to be cast to, and nothing carries water through the heads - the
     first law of the v8 row A1-G4, stated on this tree rather than copied from it.
-  * Cam drive: the crank sprocket's 18 teeth on 3.45 and the cam sprocket's 36 on 6.9 do share
-    one 1.20428 cm pitch, but a V12 cam axis stands 35.984 cm from the crank axis, so a straight
-    run between the two circles is 35.818 cm (pitch circles touching would need 10.35 cm) and the
-    drawn tree carries 0 chain parts beside its 4 cam sprockets. The V8's gear-pair shape cannot
-    exist here; the V12 has to be spanned.
+  * Cam drive: the law `A1-G5 derived for V12` is ACTIVE at this head and measures the drawn
+    drive (tmp/v12-3b-vt.out output-sha256=71bf507c2a01bbf55b9ecd98a92a6d93e14f251260ded40dfea9837883304a74).
+    The crank sprocket's 18 teeth on 3.45 and the cam sprocket's 36 on 6.9 share one 1.20428 cm
+    pitch; a V12 cam axis stands 35.9840 cm from the crank axis, so the straight run between the
+    two circles is 35.8182 cm while pitch circles touching would need 10.35 cm - the V8's gear-pair
+    shape cannot exist here, so the V12 is spanned by four roller chains. Measured off the built
+    groups: 4 chains of 88 links each, one per camshaft in its published 0.3 cm band, wraps 8 crank
+    + 20 cam teeth, drawn link length exact to 4.15e-14 cm, every seated roller on the polygon its
+    gaps are cut for to 4.44e-15 cm, machined gap floors clocked to the chain riding them to
+    1.72e-6 deg, 0.1006 cm of surface air on a seated roller against the published 0.1 gapClr and
+    0.0167 cm on the link climbing out of the wrap - the tight place in this drive, stated rather
+    than tidied - neighbouring chains 0.0300 cm apart in x against 0.015 bandClr, nearest chain iron
+    2.3150 cm fore of the fore casting plane, worst span closure 0.5821 cm against 1.2 cm of
+    published tensioner travel over 580 sampled crank positions with 0 infeasible engagements.
+    Four controls, each breaking the artefact and never the number the law compares on
+    (tmp/v12-3b-nc-clock.out output-sha256=239266ed17aaf5ce3eb17255646b13615d1313e3feacc6a3cd007089fb2d65f9,
+    tmp/v12-3b-nc-tip.out output-sha256=78f8de6bdfdbd960c68ea69e49ed2aac9364c7d6ea17f52b88c231c6ec9573f6,
+    tmp/v12-3b-nc-plate.out output-sha256=cf139c429c4f398164e76a1247b9b4a11fe9001798b435dcb78525cb43d0f50c,
+    tmp/v12-3b-nc-travel.out output-sha256=9c37333e3604a5f61149116aedcbc6153d4bc1edaa9363bdec305ca4d9e5b758): machining a cam
+    sprocket at gap phase 0 leaves its teeth 1.56 deg off the chain that has to enter them; turning
+    the tip circle down to pitchR + 0.2 * pitch puts it under the top of the roller it is meant to
+    capture; widening a side plate 0.06 -> 0.2 puts 4 chains' iron outside their bands; shortening
+    the tensioner travel 1.2 -> 0.4 leaves 580 crank positions with no engagement that fits. The
+    drive is `src/engine/drive.js` plus `src/render/drive.js`, adapted from
+    `git show 647db5d:src/engine/drive.js` to the V12 centre distance and rewritten, never merged
+    and never cherry-picked; it carries no OHV branch because this tree has no OHV variant yet, and
+    issue #124's crank-to-cam chain for a 24-lobe OHV cam is still unstarted - which is one reason
+    this row stays open.
   * Follower contact: sampling the drawn lobes within the 1.9 cm bucket cup at 17 crank angles
     over the cycle, the widest disagreement between the plane the published follower law places
     the bucket top on and the face the drawn lobe actually presents is 0.6190 cm at cyl 4 exhaust
