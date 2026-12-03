@@ -24,7 +24,7 @@
 //    which is exactly what a service manual draws, and what makes an exploded
 //    view legible rather than a pile.
 import { SPEC, bankOut, bankUp } from './spec.js';
-import { ohvCoverLayout, ohvRockerLayout } from './layout.js';
+import { ohvBearings, ohvCoverLayout, ohvRockerLayout } from './layout.js';
 import { shellDatums } from './variant.js';
 
 const V = SPEC.view;
@@ -108,6 +108,12 @@ const DIRS = {
   // to the crank axis: it is pulled out of the cam towers fore, not lifted with
   // the head stack. That is a different axis, so it is a different family.
   cams: () => [1, 0, 0],
+  // The OHV variant's front-insert cam tunnel (row A1-G7, issue #23): one bored
+  // cylinder on the crank axis, closed at the fore face by a bolted cap. Its
+  // pressed-in shells, that cap and its cap bolts all come out along the axis of
+  // the cylinder they were machined into, which is neither a bank axis nor the
+  // crank nose, so it is a family of its own.
+  tunnel: () => [1, 0, 0],
 };
 
 const rule = (re, family, stage) => ({ re, family, stage });
@@ -139,6 +145,19 @@ const rule = (re, family, stage) => ({ re, family, stage });
  *   top  : head bolts -> intake plenums (the plenums sit over the valley, above everything)
  *   cams : each camshaft is pulled along its own bearing axis (fore), which is
  *          why it is not in the bank chain: it leaves the head sideways, not up.
+ *   tunnel : (OHV) the pressed-in cam bearing shells -> the retainer that closes
+ *          the bored cylinder -> the two cap bolts that hold it. All three leave
+ *          along the axis of the bore they were machined into. The cam rides
+ *          `cams` instead of riding here: it slides out through the same bored
+ *          cylinder its shells stand in, and it is far too long to clear a level
+ *          under it on a stage ladder.
+ *   bore-L / bore-R : (OHV) up the same bank axis as the bank chain, but as the
+ *          valvetrain's own stack: lifters in their block bores -> the pushrods
+ *          standing on them -> the rockers riding the shafts, each shaft with the
+ *          oil way bored inside it. A separate chain, because these are installed
+ *          under the head: a pushrod cannot leave its guide bore before the rocker
+ *          on top of it is off, and a lifter cannot leave before the pushrod
+ *          standing on it is out.
  *
  * Parts deliberately NOT in the table, i.e. they stay with the reference casting
  * because they have no service interface in this model: crankcase, end-of-block
@@ -213,6 +232,31 @@ export function explodeRules() {
 
     rule(/^head-bolts$/, 'top', 2),
     rule(/^intake-[LR]$/, 'top', 3),
+
+    // ---- the OHV variant's own service hardware (rows A1-G6 / A1-G7, issues #16 /
+    // #23 / #46). The tunnel (issue #23, slice 8Y) is one bored cylinder at the line
+    // bore: the shells are pressed in aft-first, the cam slides through them, and the
+    // retainer closes the bore. Removal is that order reversed - bolts, retainer, cam,
+    // shells - and every one of them leaves along the bore's own axis, so they ride
+    // `tunnel`, and the cam rides `cams` on the same axis (a 53 cm shaft cannot clear
+    // the level under it on a 6 cm stage ladder: tmp/8z-camstage.mjs measures the
+    // shells at far x 26.5000 and the cam at near x -26.5000, so sharing the family
+    // would force 61.50 cm of cam travel to hold the published 2.5 cm clearance,
+    // against the 12 cm its own family asks for). The valvetrain rides its bank's
+    // bore axis as its own chain: a lifter is in its block bore before the pushrod
+    // stands on it, before the rocker rides the shaft, and the shaft cannot leave
+    // before the rockers sliding on it are off, so it shares the rocker's level. The
+    // oil way bored inside a shaft travels with that shaft, exactly like the flange
+    // bolts travel with the headers.
+    rule(/^cam-bushing-\d+$/, 'tunnel', 1),
+    rule(/^cam-retainer$/, 'tunnel', 2),
+    rule(/^cam-retainer-bolt-[+-]$/, 'tunnel', 3),
+    rule(/^cam-V-central$/, 'cams', 2),
+    rule(/^lifter-cyl\d+-(intake|exhaust)$/, (n) => `bore-${partBank(n)}`, 1),
+    rule(/^pushrod-cyl\d+-(intake|exhaust)$/, (n) => `bore-${partBank(n)}`, 2),
+    rule(/^rocker-cyl\d+-(intake|exhaust)$/, (n) => `bore-${partBank(n)}`, 3),
+    rule(/^shaft-[LR]-(intake|exhaust)$/, (n) => `bore-${partBank(n)}`, 3),
+    rule(/^shaft-[LR]-(intake|exhaust)-oil$/, (n) => `bore-${partBank(n)}`, 3),
   ];
 }
 
@@ -384,6 +428,35 @@ export function partLabel(name) {
       return `Rocker shaft oil way - ${bank} bank ${shaft[2]} line: a ${SPEC.oil.feedDrillR.toFixed(4)} cm drilling bored along the shaft from end to end, opening at the ${row.journals.length} journals on the deck-ward side (SPEC.cam.bearing.oilAz.cradle); its supply drilling is owed - SPEC.oil.pending names the lifter gallery feed on #16 and issue #75 owns the route to these bores`;
     }
     return `Rocker shaft - ${bank} bank ${shaft[2]} line: a ${row.r.toFixed(4)} cm turned journal running in a ${row.boreR.toFixed(4)} cm line bore bored through ${row.journals.length} bearing lands at x ${row.x0.toFixed(4)}..${row.x1.toFixed(4)}, ${K.shaftClear.toFixed(4)} cm of running clearance against its bore`;
+  }
+  // Slice 8Z (rows A1-G6 / A1-G7, issues #16 / #23): the drawn hardware of this
+  // variant's front-insert cam tunnel. src/ui/viewControls.js drops a member whose
+  // label is its own name, so a part partLabel() cannot name is not an inspectable
+  // part - and row A1-G7 claims this tunnel as service hardware: five pressed-in
+  // shells, the cap that closes the bored cylinder, the two bolts that hold that
+  // cap, and the cam that slides through all of it. Every figure below comes from
+  // ohvBearings(), which derives them from SPEC.cam.bearing and this variant's own
+  // bored tunnel; none of it is typed here.
+  const tunnelShell = /^cam-bushing-(\d+)$/.exec(name);
+  if (tunnelShell) {
+    const B = ohvBearings();
+    const [a, b] = B.windows[Number(tunnelShell[1]) - 1];
+    return `Cam bearing shell - OHV tunnel ring ${tunnelShell[1]}: a ${B.shellWall.toFixed(4)} cm wall shell pressed into the ${B.boreR.toFixed(4)} cm bored tunnel at x ${a.toFixed(4)}..${b.toFixed(4)}, leaving a ${B.shellIdR.toFixed(4)} cm bore around the ${B.journalR.toFixed(4)} cm journal with ${B.oilFilm.toFixed(4)} cm of film, seated on that line bore over at least ${B.locator.seatDeg} of 360 deg and held axially by the press fit plus the two drawn tunnel faces (issue #23 measures that no stop can be machined inside this bore)`;
+  }
+  const tunnelCap = /^cam-retainer$/.exec(name);
+  if (tunnelCap) {
+    const B = ohvBearings();
+    return `Cam tunnel cap - the ${B.plateThkCm.toFixed(2)} cm drawn plate closing the bored cam tunnel at its machined fore face x ${B.foreFaceX.toFixed(4)}, bored out to ${B.plateInR.toFixed(4)} cm so the whole cam and every lobe nose slide through it, standing ${B.plateBottomZ.toFixed(4)}..${B.plateTopZ.toFixed(4)} across the loaded half of the mouth; unbolted before any shell can leave the tunnel`;
+  }
+  const tunnelBolt = /^cam-retainer-bolt-([+-])$/.exec(name);
+  if (tunnelBolt) {
+    const B = ohvBearings();
+    const sgn = tunnelBolt[1] === '+' ? 1 : -1;
+    return `Cam tunnel cap bolt - the y ${sgn > 0 ? '+' : '-'} bolt of the loaded cradle: its centre stands ${B.boltOutRel.toFixed(4)} cm off the cam axis at y ${(sgn * B.boltLocalY).toFixed(4)} and ${B.boltDropCm.toFixed(4)} cm below that axis, it engages ${B.boltEngageCm.toFixed(2)} cm into the machined fore face and its head bears ${B.boltHeadCm.toFixed(2)} cm proud of the cap`;
+  }
+  if (name === 'cam-V-central') {
+    const B = ohvBearings();
+    return `Camshaft - the single cam this variant turns in the V at half crank speed: ${SPEC.cylinders.length * 2} lobes ${B.lobeWidthCm.toFixed(4)} cm wide and ${B.stations.length} line-bore bearings down one ${B.spanCm.toFixed(4)} cm span, its journals ground to ${B.journalR.toFixed(4)} cm - the cam's own widest nose - so the whole shaft passes the ${B.shellIdR.toFixed(4)} cm shell bores with ${B.oilFilm.toFixed(4)} cm of film`;
   }
   const plug = /^plug-cyl(\d+)$/.exec(name);
   if (plug) {
