@@ -21,6 +21,115 @@ const EPS = 1e-3;
 const camGroupNames = ['cam-L-intake', 'cam-L-exhaust', 'cam-R-intake', 'cam-R-exhaust'];
 const valves = ['intake', 'exhaust'];
 
+// ---- derived from issue #8 rows A1-G5 (cam drive), A1-G6 (lobe stages + contact law),
+// ---- A1-G7 (manufacturable bearings). Each one states what THIS tree measures today.
+test('A1-G5 derived for V12: the cam drive is a chain path - one pitch for both published sprockets, one drawn chain per camshaft, every link exactly that pitch', { todo: true }, async () => {
+  const { group } = await buildValvetrain();
+  group.updateMatrixWorld(true);
+  const C = SPEC.crank.sprocket;
+  const S = SPEC.cam.sprocket;
+  const pitch = (2 * Math.PI * C.pitchR) / C.teeth;
+  assert.ok(Math.abs(pitch - (2 * Math.PI * S.pitchR) / S.teeth) < 1e-9, 'both sprockets must share one chain pitch');
+  const a = camAxisPoint(SPEC.cylinders[0], 'intake');
+  const d = Math.hypot(a.y, a.z);
+  const run = Math.sqrt(d * d - (S.pitchR - C.pitchR) ** 2); // a chain's straight run between two circles
+  let drawn = 0;
+  group.traverse((o) => { if (o.isMesh && /chain|link|roller|plate/.test(o.name)) drawn++; });
+  const cams = count(group, 'cam-sprocket-');
+  console.log(
+    `drive audit: crank sprocket ${C.teeth} teeth on pitch radius ${C.pitchR} and cam sprocket ${S.teeth} on ${S.pitchR} share ` +
+      `one pitch of ${pitch.toFixed(5)} cm; a cam axis stands ${d.toFixed(3)} cm from the crank axis, so a straight run between ` +
+      `the two circles is ${run.toFixed(3)} cm while pitch circles touching would need ${(C.pitchR + S.pitchR).toFixed(2)} cm; ` +
+      `the drawn tree carries ${drawn} chain part(s) beside ${cams} cam sprockets`
+  );
+  assert.ok(d > C.pitchR + S.pitchR, `the two pitch circles stand ${d.toFixed(3)} cm apart, so this is a chain drive and the gate has to measure a chain`);
+  assert.ok(drawn >= cams, `the drive is drawn as ${cams} cam sprockets with ${drawn} chain parts: issue #8's v8 row A1-G5 closes on a real 18/36-tooth chain on the published 3.45 / 6.9 pitch radii and 1.20428 cm pitch with no interpenetrating link, and nothing bridges the ${d.toFixed(3)} cm here yet`);
+});
+
+test('A1-G6 derived for V12: a drawn lobe holds its drawn follower - the face the mesh actually presents at the follower azimuth equals base circle plus published lift, at every crank angle of the cycle', { todo: true }, async () => {
+  const { group, update } = await buildValvetrain();
+  const dir = new THREE.Vector3();
+  const wp = new THREE.Vector3();
+  let worst = { off: 0, at: null, face: 0, want: 0 };
+  for (const theta of [0, 45, 90, 135, 180, 225, 270, 315, 360, 405, 450, 495, 540, 585, 630, 675, 719]) {
+    update(theta);
+    for (const cyl of SPEC.cylinders) {
+      for (const valve of valves) {
+        const lobe = group.getObjectByName(`lobe-cyl${cyl.num}-${valve}`);
+        const bucket = group.getObjectByName(`bucket-cyl${cyl.num}-${valve}`);
+        assert.ok(lobe && bucket, `cyl ${cyl.num} ${valve}: lobe or bucket missing from the drawn train`);
+        const cap = camAxisPoint(cyl, valve);
+        // The follower sits on the -valveAxisDir side of the cam axis - the same
+        // convention the bucket law uses when it places the bucket at cap - d * (radius).
+        d2v(dir, valveAxisDir(cyl, valve));
+        // Support function of the DRAWN mesh in the follower direction: the farthest
+        // point of the machined face toward the follower is what a flat follower rides.
+        // Support function of the DRAWN mesh over the follower's own footprint: the
+        // farthest point of the machined face toward the follower, counting only points
+        // that stand within the bucket cup's radius of the follower axis. A flank corner
+        // outside the cup cannot hold the follower, so it is not the contact point.
+        let face = -Infinity;
+        const pos = lobe.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          wp.fromBufferAttribute(pos, i);
+          lobe.localToWorld(wp);
+          wp.sub(new THREE.Vector3(cap.x, cap.y, cap.z));
+          const along = -wp.dot(dir);
+          const lateral = Math.sqrt(Math.max(0, wp.lengthSq() - along * along));
+          if (lateral > H.bucketRadius) continue;
+          face = Math.max(face, along);
+        }
+        const want = H.camBaseRadius + valveLift(cyl, valve, theta);
+        const off = want - face;
+        if (Math.abs(off) > Math.abs(worst.off)) worst = { off, at: `cyl ${cyl.num} ${valve} at theta ${theta}`, face, want };
+      }
+    }
+  }
+  console.log(
+    `contact audit: ${SPEC.cylinders.length} axes x ${valves.length} valves x 17 crank angles sampled on the drawn meshes within the ${H.bucketRadius} cm bucket cup; worst gap between the published ` +
+      `follower plane (base ${H.camBaseRadius} + lift) and the face the drawn lobe presents is ${worst.off.toFixed(4)} cm ` +
+      `at ${worst.at} (drawn face ${worst.face.toFixed(4)} cm, published ${worst.want.toFixed(4)} cm)`
+  );
+  assert.ok(Math.abs(worst.off) <= 0.05, `the drawn lobe at ${worst.at} presents ${worst.face.toFixed(4)} cm toward its follower while the published follower plane stands ${worst.want.toFixed(4)} cm off the cam axis: a follower either rides the face the profile machines, or it hangs in the air, or it cuts into the nose. Issue #8's v8 row A1-G6 requires lift from the follower's own contact law and the knife-edge oracle replaced rather than left beside a no-penetration gate`);
+});
+
+test('A1-G7 derived for V12: a cam bearing is a shell under a split cap with a published running clearance and an oil hole', { todo: true }, async () => {
+  const { group } = await buildValvetrain();
+  group.updateMatrixWorld(true);
+  const shells = count(group, 'bearing-');
+  const caps = count(group, 'bearing-cap') + count(group, 'cap-');
+  let holes = 0;
+  group.traverse((o) => { if (o.isMesh && /oil|drilling|gallery|hole/.test(o.name)) holes++; });
+  const journal = H.camJournalRadius;
+  const brg = SPEC.cam.bearingR;
+  console.log(
+    `bearing audit: the drawn train carries ${shells} bearing parts, ${caps} cap parts and ${holes} oil-hole parts for 4 shafts ` +
+      `x ${SPEC.cam.bearings.length} published stations; published radii: journal ${journal}, bearing ${brg} (a ${(brg - journal).toFixed(4)} cm ` +
+      `difference, which at this thickness is solid iron, not a film)`
+  );
+  assert.ok(caps >= shells, `${shells} bearing parts stand with ${caps} caps: a line-bored tunnel is a shell under a split cap at every station, and issue #8's v8 row A1-G7 closes on exactly that with running clearance and an oil hole per shell`);
+  assert.ok(holes >= shells, `${holes} oil-hole parts beside ${shells} bearings: a bearing without a supplied hole is not a bearing`);
+  assert.ok(brg - journal < 0.10, `journal ${journal} under a ${brg} cm bearing is ${brg - journal} cm of material: a bearing needs a published running clearance the shaft can float on, not an iron shrink-fit`);
+});
+
+test('A1-G7 derived for V12: nothing load-bearing is bored smaller than the lobe nose it has to let through, and every lobe is kept clear of the station its shaft rides in', { todo: true }, async () => {
+  const { group } = await buildValvetrain();
+  group.updateMatrixWorld(true);
+  const nose = Math.max(...valves.map((v) => lobeProfileRadius(v, 0)));
+  const brg = SPEC.cam.bearingR;
+  const half = H.camLobeWidth / 2;
+  const clashes = [];
+  for (const bx of SPEC.cam.bearings)
+    for (const st of SPEC.block.stations)
+      if (Math.abs(st - bx) < half + SPEC.cam.bearingHalf) clashes.push(`bearing ${bx} and lobe station ${st} overlap by ${(half + SPEC.cam.bearingHalf - Math.abs(st - bx)).toFixed(2)} cm`);
+  console.log(
+    `nose audit: machined lobe nose ${nose.toFixed(2)} cm, bearing station bored ${brg} cm, lobe half width ${half}, bearing half width ` +
+      `${SPEC.cam.bearingHalf}; ${clashes.length} bearing/station overlap(s)${clashes.length ? ': ' + clashes.join('; ') : ''}`
+  );
+  assert.ok(nose <= brg || clashes.length === 0,
+    `the machined nose is ${nose.toFixed(2)} cm while a bearing station is bored ${brg} cm, and ${clashes.length || 'some'} lobe(s) stand within reach of a station: either a nose has to pass through a bore narrower than itself - the defect issue #8's v8 row A1-G7 names, a 2.10 cm bore under a 2.80 cm nose - or the row has to publish which station each lobe is kept clear of`);
+});
+
 async function buildValvetrain() {
   const { createValvetrain } = await import('../src/render/valvetrain.js');
   const mats = {};
@@ -327,3 +436,6 @@ test(`nothing floats: continuous camshafts through ${SPEC.cam.bearings.length} b
     assert.equal(count(cam, 'bearing-'), SPEC.cam.bearings.length, `${name}: bearing journals expected`);
   }
 });
+
+
+function d2v(out, arr) { out.set(arr[0], arr[1], arr[2]); return out.normalize(); }
