@@ -171,6 +171,40 @@ export const SPEC = {
     coverPlate: 0.7, // cam-cover plate thickness; ceiling = top - coverPlate
   },
 
+  // ---- spark plug: one published silhouette on every one of the twelve axes ----
+  // Adapted from the V8's published plug (GATES rows P1-G5 / P1-G13, issue #11), not
+  // copied: an M14-class plug is an M14-class plug, so the seven segments and their
+  // radii carry over, while the SEAT PLANE is re-derived from this engine's own
+  // planes below at PLUG_BOSS_A. Threaded reach 4.9 + shell 1.0 + nose 1.2 +
+  // electrode 0.5 = 7.6 cm stand below the seat face. Hex corner radius 1.05 is
+  // 2 x 1.05 x cos 30 = 1.819 cm across flats: an 18 mm AF plug.
+  plug: {
+    clr: 0.05,         // air the silhouette must keep against the parts it stands beside
+    wallCasting: 0.25, // aluminium a head keeps around the bore it is machined into
+    crownAir: 0.5,     // the plug's lowest point stays this far above the TDC crown plane
+    seatOff: 3.5,      // consequence, not choice: see PLUG_BOSS_A below
+    // The additive tip glow is a sphere of this radius standing on the spark gap (the
+    // stack's lowest point) and faded by firingProgress over the burn window only. The
+    // value is inherited from the V8's measured derivation; on THIS tree it is verified
+    // by the glow law in test/plug.test.mjs, which measures the air the lit glow has
+    // inside V12's own legal windows - cycle 720-advance..720 plus 0..burnDeg over
+    // advance 0..maxTotalDeg = 0..40 - instead of repeating the V8's numbers.
+    glowR: 0.4,        // floor: electrode.rTip 0.15, the glow must cover the live end
+    thread: { r: 0.7, len: 4.9 },   // screwed into the head from the seat face down
+    shell: { r: 0.58, len: 1.0 },   // smooth metal shell below the threads
+    // Insulator nose standing in the combustion chamber between the two valve heads of
+    // its cylinder, widest where it enters the bore mouth and tapering to the tip the
+    // way a ground insulator does. The taper is what lets an M14 nose live between two
+    // valve discs: the V8 measured a straight 0.45 cylinder standing 0.393 cm from a
+    // valve head where the clearance law wants 0.50 (row P1-G13).
+    nose: { r: 0.45, rTip: 0.3, len: 1.2 },
+    // Live end: centre electrode and insulator tip, tapering to the spark gap.
+    electrode: { r: 0.25, rTip: 0.15, len: 0.5 },
+    hex: { r: 1.05, len: 1.6 },     // corner radius 1.05 -> 1.819 across flats
+    boot: { r: 0.7, len: 2.5 },     // insulator boot above the hex
+    terminal: { r: 0.45, len: 1.5 },
+  },
+
   // ---- intake + exhaust topology (pinned by test/manifolds.test.mjs) ----
   // All bank-local: `along` up the bore axis, `out` outboard away from the V.
   // The block body bulges to out 12.24 at mid-height (measured, tmp/block-envelope.mjs);
@@ -477,6 +511,19 @@ export const camAxisStation = H.stemToTip + H.shim + H.bucketHeight + H.camBaseR
 
 export const HEAD_TOP_A =
   H.seatA + Math.cos(H.valveAngle * DEG) * camAxisStation + H.camBaseRadius + H.coverExtra;
+
+/**
+ * Bank-local `along` of the seat face every plug's hex stands on. Derived from this
+ * engine's own planes rather than picked: the live end must hang SPEC.plug.crownAir
+ * above the flat-crown TDC plane (crank.radius + rod.length + piston.compressionHeight
+ * = 22.40) and the four in-head/in-chamber segments measure 7.60, so the seat face sits
+ * at 22.40 + 0.50 + 7.60 = 30.50 - which is head.railTopA 27.00 + SPEC.plug.seatOff 3.50.
+ * test/plug.test.mjs pins both readings of that one fact. v12.0.0's head build casts no
+ * plug boss and machines no plug bore at that plane, exactly the missing casting issue
+ * #11 files for the V8; the aluminium-wall law the V8 gates there is therefore not
+ * ported here, and the gap is filed as its own issue rather than written around.
+ */
+export const PLUG_BOSS_A = H.railTopA + SPEC.plug.seatOff;
 
 /** Cam axis bank coordinates: [along, out]. */
 export function camAxisBank(bank, valve) {
