@@ -2375,3 +2375,122 @@ test(`${KIN}: every drawn lever stands on its two published press points and tur
   assert.ok(!wrongSense, wrongSense);
   console.log(`${KIN} lever turns against the lift: ${rows.length} levers, baked iron within ${worstPress.toFixed(6)} cm of its published press points, worst |turn x armPushrod - ohvLift| ${worstArc.toExponential(3)} cm over ${KIN_CYCLE.length} crank poses; turn senses ${Object.entries(senses).map(([k, v]) => `${k} ${v > 0 ? '+' : '-'}1`).join(', ')}; tip iron travels the valve axis to within ${worstTip.toFixed(6)} cm of the published valve lift at the peak pose (${tipAt})`);
 });
+
+test(`${KIN}: each drawn lever carries its press iron along the arc of its own press radius, and the gap between that arc and the linear drive angle it is driven at stays inside the wall iron the lever is cast at (issue #79)`, async () => {
+  const L = await ohvLayout();
+  const E = await import('../src/engine/ohv.js');
+  const { valveAxisDir } = await import('../src/engine/timing.js');
+  const R = L.ohvRockerLayout();
+  const P = L.ohvPushrods();
+  const built = await ohvBuilt();
+  const K = SPEC.variants.ohv.rocker;
+  // The travel one turn t about the shaft line produces at a press point sitting `a` cm
+  // out of that line and `o` cm along x off the lever's own plane through its hub, read
+  // along the axis that press works against. tmp/8ad-probe19.mjs measured this form
+  // against the drawn iron on all 16 levers: 5.258e-7 cm (pad side) and 6.087e-8 cm
+  // (tip side), and the other sign of the o-term misses the drawn iron by 1.420e-1 cm.
+  const moved = (q, t, dir, pv) => {
+    const s = Math.sin(t), c = Math.cos(t);
+    return (q.a * (c - 1) + q.o * s) * dir.dot(pv.up) + (q.o * (c - 1) - q.a * s) * dir.dot(pv.basisOut);
+  };
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    const side = R.sides[valve];
+    for (const rk of side.rockers) {
+      const mesh = built.group.getObjectByName(`rocker-cyl${rk.cyl}-${valve}`);
+      assert.ok(mesh, `the OHV build draws no lever named rocker-cyl${rk.cyl}-${valve}`);
+      const pv = leverPivot(R, rk, valve);
+      const rod = P.rods.find((r) => r.cyl === rk.cyl && r.valve === valve);
+      const tip = rk.route.arm.at(-1);
+      const cyl = SPEC.cylinders.find((c) => c.num === rk.cyl);
+      const pad = { a: rod.to - pv.shaft.along, o: rod.out - pv.shaft.pivotOut, dir: pv.up.clone(), arm: side.armPushrod };
+      const tipP = { a: tip.along - pv.shaft.along, o: tip.out - pv.shaft.pivotOut, dir: new THREE.Vector3().fromArray(valveAxisDir(cyl, valve)), arm: side.armValve };
+      const pos = mesh.geometry.attributes.position;
+      const bake = (i) => new THREE.Vector3().fromBufferAttribute(pos, i);
+      const posed = (i) => bake(i).applyMatrix4(mesh.matrixWorld);
+      const press = [pv.at(rod.x, rod.to, rod.out), pv.at(tip.x, tip.along, tip.out)];
+      let padI = -1, padD = Infinity, tipI = -1, tipD = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const dp = bake(i).distanceTo(press[0]); if (dp < padD) { padD = dp; padI = i; }
+        const dt = bake(i).distanceTo(press[1]); if (dt < tipD) { tipD = dt; tipI = i; }
+      }
+      rows.push({ rk, valve, mesh, pv, pad, tipP, cyl, bake, posed, padI, tipI, press, padD, tipD });
+    }
+  }
+  // (a) the drawn press iron IS that closed form: its travel along its own press axis
+  // matches what a turn at the published press offsets produces
+  let worstForm = 0, formAt = '';
+  for (const it of rows) {
+    const a0 = it.pv.angle(it.bake(it.padI));
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const t = wrapHalf(it.pv.angle(it.posed(it.padI)) - a0);
+      const here = [
+        [Math.abs(it.posed(it.padI).sub(it.bake(it.padI)).dot(it.pad.dir) - moved(it.pad, t, it.pad.dir, it.pv)), 'pad'],
+        [Math.abs(it.posed(it.tipI).sub(it.bake(it.tipI)).dot(it.tipP.dir) - moved(it.tipP, t, it.tipP.dir, it.pv)), 'tip'],
+      ];
+      for (const [err, which] of here) {
+        if (err > worstForm) { worstForm = err; formAt = `${it.mesh.name} ${which} at ${theta} crank deg`; }
+      }
+    }
+  }
+  assert.ok(worstForm < CORNER, `the travel a drawn press iron takes along its press axis is not the arc of its own press radius: ${formAt} disagreed with the closed form of a turn about the shaft line by ${worstForm.toExponential(3)} cm - the press points src/engine/layout.js publishes are then not the points this train presses with`);
+  // (b) the contact budget: what each press iron actually travels against what its
+  // follower is published to travel, at every pose, and that budget against the wall
+  // iron this lever is cast at. The budget is the arc-minus-linear term of the same
+  // published press geometry, computed here from layout numbers only.
+  const allowance = K.castWall;
+  let worstPad = 0, padAt = '', worstTip = 0, tipAt = '', worstSplitPad = 0, worstSplitTip = 0, splitAt = '';
+  let loadedPad = 0, loadedTip = 0, worstIdle = 0, idleAt = '', worstSameTurn = 0, sameTurnAt = '';
+  let widestTurn = 0, widestTurnAt = 0;
+  for (const it of rows) {
+    const a0 = it.pv.angle(it.bake(it.padI));
+    const byTurn = new Map();
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const t = wrapHalf(it.pv.angle(it.posed(it.padI)) - a0);
+      const lift = E.ohvLift(it.cyl, it.valve, theta);
+      const vLift = E.ohvValveLift(it.cyl, it.valve, theta);
+      const dPad = it.posed(it.padI).sub(it.bake(it.padI)).dot(it.pad.dir);
+      const dTip = it.posed(it.tipI).sub(it.bake(it.tipI)).dot(it.tipP.dir);
+      const budPad = Math.abs(dPad - lift);
+      const budTip = Math.abs(dTip + vLift);
+      if (budPad > worstPad) { worstPad = budPad; padAt = `${it.mesh.name} at ${theta} crank deg at ${lift.toFixed(6)} cm of follower travel`; }
+      if (budTip > worstTip) { worstTip = budTip; tipAt = `${it.mesh.name} at ${theta} crank deg at ${vLift.toFixed(6)} cm of valve lift`; }
+      const arcPad = Math.abs(moved(it.pad, t, it.pad.dir, it.pv) - it.pad.arm * t);
+      const arcTip = Math.abs(moved(it.tipP, t, it.tipP.dir, it.pv) + it.tipP.arm * t);
+      const splitPad = Math.abs(budPad - arcPad);
+      const splitTip = Math.abs(budTip - arcTip);
+      if (splitPad > worstSplitPad) worstSplitPad = splitPad;
+      if (splitTip > worstSplitTip) { worstSplitTip = splitTip; splitAt = `${it.mesh.name} at ${theta}`; }
+      // (c) the budget's shape: it is a function of this lever's turn and nothing
+      // else, so poses sharing a turn must share a budget. The zero-turn number is
+      // reported, not asserted: the split clause above already forces the budget to
+      // the closed form, which is 0 at zero turn - an assertion guarded on
+      // |turn| < 1e-9 could not be broken by any control and was dropped for that.
+      if (lift > 1e-9) loadedPad++;
+      if (vLift > 1e-9) loadedTip++;
+      if (lift <= 1e-9 && Math.abs(t) < 1e-9) {
+        if (budPad > worstIdle) { worstIdle = budPad; idleAt = `${it.mesh.name} at ${theta} crank deg`; }
+      }
+      const key = t.toFixed(9);
+      const seen = byTurn.get(key);
+      if (seen) {
+        const gap = Math.max(Math.abs(seen.pad - budPad), Math.abs(seen.tip - budTip));
+        if (gap > worstSameTurn) {
+          worstSameTurn = gap;
+          sameTurnAt = `${it.mesh.name} at ${theta} and at ${seen.theta} crank deg both turn ${t.toFixed(6)} rad`;
+        }
+      } else byTurn.set(key, { pad: budPad, tip: budTip, theta });
+      if (Math.abs(t) > widestTurn) { widestTurn = Math.abs(t); widestTurnAt = theta; }
+    }
+  }
+  assert.ok(loadedPad >= 8 && loadedTip >= 8, `the press joints were not loaded enough to budget: ${loadedPad} follower-loaded and ${loadedTip} valve-loaded poses over ${rows.length} levers and ${KIN_CYCLE.length} crank poses - a budget measured on poses that carry nothing is not a budget`);
+  assert.ok(worstPad < allowance, `the pad press iron of a drawn lever travels ${worstPad.toFixed(6)} cm away from the follower travel its shaft's arm publishes (${padAt}) - the train may spend at most the ${allowance.toFixed(4)} cm wall iron src/engine/spec.js casts this lever at before a press point misses its own pad (issue #79 owns the arc-vs-linear drive angle this shortfall comes from)`);
+  assert.ok(worstTip < allowance, `the tip press iron of a drawn lever travels ${worstTip.toFixed(6)} cm away from the valve lift it publishes (${tipAt}) - against the same ${allowance.toFixed(4)} cm cast-wall allowance; issue #79 owns the arc-vs-linear drive angle that leaves this shortfall`);
+  assert.ok(worstSplitPad < CORNER && worstSplitTip < CORNER, `the press contact budget is not the arc-minus-linear term it is named for: at ${splitAt} the measured budget and the closed form of the published press geometry disagreed by ${Math.max(worstSplitPad, worstSplitTip).toExponential(3)} cm`);
+  assert.ok(worstSameTurn < CORNER, `a drawn lever's press contact budget is not a function of its turn alone: ${sameTurnAt} carried budgets ${worstSameTurn.toExponential(3)} cm apart - a shortfall that changes at a fixed angle is not the arc of a press radius`);
+  console.log(`${KIN} press arcs: ${rows.length} levers over ${KIN_CYCLE.length} crank poses, ${loadedPad} follower-loaded and ${loadedTip} valve-loaded; drawn press travel vs the closed form of a turn at the published press offsets ${worstForm.toExponential(3)} cm; contact budget pad ${worstPad.toFixed(6)} cm (${padAt}) and tip ${worstTip.toFixed(6)} cm (${tipAt}) against the ${allowance.toFixed(4)} cm cast-wall allowance; budget as arc-minus-linear term pad ${worstSplitPad.toExponential(3)} cm tip ${worstSplitTip.toExponential(3)} cm; budget at the dwell poses ${worstIdle.toFixed(6)} cm (${idleAt}); same-turn budget disagreement ${worstSameTurn.toExponential(3)} cm over ${rows.length} levers; widest turn ${(widestTurn / DEG).toFixed(4)} deg at ${widestTurnAt} crank deg; issue #79 owns what drive angle a pad riding its own arc would need`);
+});
