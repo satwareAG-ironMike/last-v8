@@ -1755,6 +1755,212 @@ test(`${TRAIN}: the OHV train poses every lifter by exactly the lift its lobe pu
 // DOHC and in OHV" cannot be gated by an oracle that is blind to OHV.
 // ---------------------------------------------------------------------------
 
+// A1-G1's OHV clauses, measured the way this row's DOHC clauses are measured (issue #8
+// item 5). The first law is the mesh audit this row runs for the DOHC buckets, run for the
+// 16 hydraulic lifters this variant casts bores for, and the point of it is where the face
+// plane comes from: `camBaseRadius + ohvLift(...)` is a number, so the contact law already
+// in this file can only see a drawn lobe against that number. It cannot see a follower solid
+// posed proud of the face its own cam grinds, because it never reads the solid. Here the face
+// plane is the vertex ring of the posed lifter mesh nearest the cam axis along that lifter's
+// own bore axis, exactly as the DOHC law takes its face off the posed bucket.
+// The second law is this row's `cam-drive teeth / chain links do not interpenetrate` clause
+// read on the OHV chain: 47 drawn rollers against the two drawn tooth lanes, which is the
+// same drawn-vertex audit `no drawn tooth crosses a drawn roller` runs for the four DOHC
+// chains. test/ohv-drive.test.mjs gates that chain's seating analytically, on its wrap
+// polygon and its tip circles; nothing read its drawn teeth against its drawn rollers.
+test('A1-G1 the drawn OHV lifters ride their lobes: no lobe crosses the follower face, and no follower stands off it', async () => {
+  const L = await ohvLayout();
+  const E = await import('../src/engine/ohv.js');
+  const F = L.ohvLifters();
+  const built = await ohvBuilt();
+  const camName = L.camGroupNames('ohv')[0];
+  const cam = built.group.getObjectByName(camName);
+  assert.ok(cam, `the switch names cam group "${camName}" and the OHV build draws no such group, so this row's follower clause has no cam to audit`);
+  // The three tolerances this row gates the DOHC followers at: a drawn contour inscribed at
+  // 2 cam degrees may stand short of the machined curve, it may not cross the follower.
+  const PEN_TOL = 1e-3, STAND_TOL = 5e-3, FACE_TOL = 1e-3; // cm
+  let pen = 0, penAt = '', stand = 0, standAt = '', faceErr = 0, faceErrAt = '';
+  let walk = 0, walkAt = '', lifted = 0, poses = 0, verts = 0;
+  for (let theta = 0; theta < 720; theta++) {
+    built.update(theta);
+    built.group.updateMatrixWorld(true);
+    for (const f of F.lifters) {
+      const cyl = SPEC.cylinders.find((c) => c.num === f.cyl);
+      const fr = lifterFrame(L, f);
+      const lifter = built.group.getObjectByName(`lifter-cyl${f.cyl}-${f.valve}`);
+      assert.ok(lifter?.isMesh, `the OHV build draws no lifter mesh named "lifter-cyl${f.cyl}-${f.valve}": row A1-G1's follower clause names this variant's 16 hydraulic ` +
+        `lifters, and a follower that is not drawn has no face for a lobe to be audited against`);
+      const lobe = cam.getObjectByName(`lobe-cyl${f.cyl}-${f.valve}`);
+      assert.ok(lobe?.isMesh, `${f.name}: the OHV cam draws no lobe named "lobe-cyl${f.cyl}-${f.valve}" for this lifter to ride`);
+      poses++;
+      let face = Infinity;
+      for (const p of worldVerts(lifter)) {
+        const t = fr.t(p);
+        if (t < face) face = t; // the contact face is the follower's own nearest ring to the cam axis
+      }
+      const lift = E.ohvLift(cyl, f.valve, theta);
+      const published = SPEC.head.camBaseRadius + lift;
+      if (Math.abs(face - published) > Math.abs(faceErr)) {
+        faceErr = face - published;
+        faceErrAt = `${f.name} at ${theta} crank deg: the posed mesh puts its contact face ${face.toFixed(5)} cm off the cam axis, ` +
+          `the contact law this variant grinds to puts it at ${published.toFixed(5)} cm`;
+      }
+      if (lobe.geometry.attributes.position.count > verts) verts = lobe.geometry.attributes.position.count;
+      // Across the face is measured off the cam axis, the one point this follower's own axis
+      // line passes through. lifterFrame.offLiner reads the offset off the origin instead,
+      // which inflates it by the 10.8000 cm this variant's cam axis sits below the crank.
+      const acrossOf = (p) => {
+        const v = p.clone().sub(fr.origin);
+        return Math.abs(v.y * fr.d.z - v.z * fr.d.y);
+      };
+      let reach = -Infinity, reachAcross = 0;
+      for (const p of worldVerts(lobe)) {
+        const t = fr.t(p);
+        if (t - face > pen) {
+          pen = t - face;
+          penAt = `${f.name} at ${theta} crank deg: a drawn lobe vertex stands ${t.toFixed(5)} cm along the bore axis and the ` +
+            `lifter's own contact face is at ${face.toFixed(5)} cm, so the lobe is inside the follower`;
+        }
+        if (t > reach) { reach = t; reachAcross = acrossOf(p); }
+      }
+      if (face - reach > stand) {
+        stand = face - reach;
+        standAt = `${f.name} at ${theta} crank deg: the lifter's face stands ${face.toFixed(5)} cm off the cam axis while its lobe ` +
+          `reaches only ${reach.toFixed(5)} cm, so the follower has left its cam`;
+      }
+      if (reachAcross > walk) { walk = reachAcross; walkAt = `${f.name} at ${theta} crank deg at ${lift.toFixed(4)} cm lift`; }
+      if (lift > 1e-9) lifted++;
+    }
+  }
+  // Printed, and named as a measurement this law does NOT gate: the contact patch offset
+  // across the follower face. Row A1-G1's title asks for contact and no intersection, which
+  // the two assertions below measure. Whether that patch stays inside a 0.4850 cm lifter face
+  // is a different claim, and it does not hold either: this law prints 1.0116 cm of walk across a
+  // 0.4850 cm face (the published profile alone reads 0.9728 cm), and issue #108 files it with this
+  // run as its measurement, and this row states the open half rather than gating it off.
+  console.log(`A1-G1 OHV mesh audit: 720 crank samples x ${F.lifters.length} lifters = ${poses} follower poses, verts/lobe ${verts}, ` +
+    `worst penetration ${pen.toFixed(6)} cm, worst stand-off gap ${stand.toFixed(6)} cm, worst posed-face error ${faceErr.toFixed(6)} cm, ` +
+    `lifted samples ${lifted}, contact patch walks ${walk.toFixed(4)} cm across a ${F.lifters[0].radius.toFixed(4)} cm lifter face (${walkAt})`);
+  assert.ok(pen < PEN_TOL, `an OHV lobe crosses its follower's own face by ${pen.toFixed(6)} cm at ${penAt} (tol ${PEN_TOL}): row A1-G1's ` +
+    `clause is "does not intersect it", measured on this variant the same mesh audit measures the DOHC buckets`);
+  assert.ok(stand < STAND_TOL, `an OHV lifter stands off its lobe by ${stand.toFixed(6)} cm at ${standAt} (tol ${STAND_TOL}): a follower ` +
+    `that has left its cam is not "in contact with its lobe surface"`);
+  assert.ok(Math.abs(faceErr) < FACE_TOL, `the drawn OHV follower is not where its own contact law puts it: ${faceErrAt} (tol ${FACE_TOL}). ` +
+    `This law reads the face off the mesh precisely so a pose error cannot hide behind the lift number`);
+  assert.ok(lifted >= SPEC.cylinders.length * 2 * 2, `only ${lifted} of ${poses} OHV follower samples were lifted over the cycle: ` +
+    `the lobes never reach their followers`);
+});
+
+test(`A1-G1 the OHV chain's drawn teeth never cross a drawn roller, and its plates keep the channel the tooth rides in`, async () => {
+  const D = await import('../src/engine/drive.js');
+  const Rd = await import('../src/render/drive.js');
+  const { createCranktrain } = await import('../src/render/cranktrain.js');
+  const pitch = D.chainPitch();
+  const links = D.ohvChainLayout().linkCount;
+  const mk = () => new Proxy({}, { get: (t, k) => (t[k] ??= new THREE.MeshStandardMaterial({ name: String(k) })) });
+  const drive = Rd.createDrive(mk(), 'ohv').group;
+  drive.updateMatrixWorld(true, true);
+  const crank = createCranktrain(mk(), 'ohv').group;
+  crank.updateMatrixWorld(true, true);
+
+  const chain = drive.getObjectByName('cam-chain-V-central');
+  assert.ok(chain, `the OHV build draws no "cam-chain-V-central" group: row A1-G1's cam-drive clause names this variant's chain links, ` +
+    `and there is no chain to audit`);
+  const rollers = chain.children.filter((o) => o.name.startsWith('cam-chain-V-central-roller-'));
+  assert.equal(rollers.length, links, `the OHV chain draws ${rollers.length} rollers while ohvChainLayout() publishes ${links} links: ` +
+    `a link without its own roller is not a roller chain, and links cannot be audited for overlap`);
+  // Each drawn roller mesh must sit at the place the published loop poses that
+  // very link, and no two meshes may share a place. Without this clause the
+  // audit reads a set of positions and cannot tell WHICH mesh carries WHICH
+  // pose: control nc10 moves the last published pose onto the first mesh and
+  // leaves the last mesh standing at the group origin, and an audit that only
+  // looks at the set of positions passes that chain.
+  const build = D.chainPose(D.ohvChainLayout(), 0);
+  const places = new Set();
+  let poseErr = 0, poseErrAt = '';
+  for (const o of rollers) {
+    const k = Number(o.name.slice(o.name.lastIndexOf('-') + 1));
+    const r = build.rollers[k];
+    const q = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+    const e = Math.max(Math.abs(q.y - r.y), Math.abs(q.z - r.z));
+    if (e > poseErr) { poseErr = e; poseErrAt = `${o.name} at ${q.y.toFixed(4)},${q.z.toFixed(4)} against published link ${k} at ${r.y.toFixed(4)},${r.z.toFixed(4)}`; }
+    places.add(`${q.y.toFixed(6)},${q.z.toFixed(6)}`);
+  }
+  assert.ok(poseErr <= 1e-6, `a drawn OHV roller mesh does not sit at the published loop place of its own link (${poseErr.toFixed(6)} cm off): ` +
+    `${poseErrAt}. Row A1-G1's cam-drive clause is about THIS variant's chain links, and a mesh that is not on the ` +
+    `loop the layout law publishes is not one of them`);
+  assert.equal(places.size, rollers.length, `${places.size} distinct places for ${rollers.length} drawn OHV rollers: two drawn meshes ` +
+    `standing in one place is one link of the published loop missing from the build`);
+
+  const lanes = [];
+  crank.traverse((o) => { if (o.isMesh && /^sprocket-lane-/.test(o.name)) lanes.push(o); });
+  assert.equal(lanes.length, 1, `the OHV crank draws ${lanes.length} sprocket tooth lanes (${lanes.map((o) => o.name).join(', ')}); ` +
+    `this variant's cam is driven by one 18-tooth lane on the crank nose`);
+  const camSprockets = [];
+  drive.traverse((o) => { if (o.isMesh && o.name === 'cam-V-sprocket') camSprockets.push(o); });
+  assert.equal(camSprockets.length, 1, `the OHV drive draws ${camSprockets.length} parts named "cam-V-sprocket": the 36-tooth side of ` +
+    `the chain has no drawn tooth lane to measure against`);
+
+  const VAR = SPEC.variants.ohv;
+  const targets = [
+    { mesh: camSprockets[0], axis: { y: 0, z: -VAR.belowCrankCm }, why: 'the 36-tooth cam sprocket, turned down over the arc that faces the crank' },
+    { mesh: lanes[0], axis: { y: 0, z: 0 }, why: 'the 18-tooth lane on the crank nose' },
+  ];
+  const centres = rollers.map((o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld));
+  let worst = Infinity, worstAt = '';
+  for (const t of targets) {
+    const { pts, minR, maxR } = profile(t.mesh, t.axis);
+    let w = Infinity, at = '';
+    for (const c of centres) {
+      for (const q of pts) {
+        const dd = Math.hypot(q.w.y - c.y, q.w.z - c.z);
+        if (dd < w) { w = dd; at = `roller at ${c.y.toFixed(3)},${c.z.toFixed(3)} and a tooth vertex at ${q.w.y.toFixed(3)},${q.w.z.toFixed(3)}`; }
+      }
+    }
+    if (w < worst) { worst = w; worstAt = `${t.mesh.name} (${t.why}): ${at}`; }
+    console.log(`A1-G1 OHV chain: ${t.mesh.name} tooth profile r ${minR.toFixed(4)}..${maxR.toFixed(4)} cm, closest drawn tooth vertex ` +
+      `to any drawn roller centre ${w.toFixed(4)} cm`);
+  }
+  assert.ok(worst >= CH.rollerR - 1e-6, `a drawn tooth of the OHV cam drive stands ${worst.toFixed(4)} cm from a roller centre, inside the ` +
+    `${CH.rollerR} cm roller radius: ${worstAt}. Row A1-G1's clause is contact, not overlap - the same bar ` +
+    `"no drawn tooth crosses a drawn roller" gates on the four DOHC chains`);
+
+  const plates = chain.children.filter((o) => o.name.includes('plates'));
+  assert.equal(plates.length, 2, `the OHV chain draws ${plates.length} side-plate layers (${plates.map((o) => o.name).join(', ')}), and a ` +
+    `roller chain has two`);
+  const laneBoxes = targets.map((t) => new THREE.Box3().setFromObject(t.mesh));
+  for (const pl of plates) {
+    const pb = new THREE.Box3().setFromObject(pl);
+    for (const lb of laneBoxes) {
+      const clear = Math.max(pb.min.x - lb.max.x, lb.min.x - pb.max.x);
+      assert.ok(clear >= CH.plateClr - 1e-6, `${pl.name} x ${pb.min.x.toFixed(4)}..${pb.max.x.toFixed(4)} cm shares x with a tooth lane ` +
+        `${lb.min.x.toFixed(4)}..${lb.max.x.toFixed(4)} cm: a plate standing in the ${CH.toothW} cm tooth lane is a chain that rubs its sprocket`);
+    }
+  }
+  const layers = plates.map((p) => new THREE.Box3().setFromObject(p));
+  const inner = Math.min(layers[0].max.x, layers[1].max.x);
+  const outer = Math.max(layers[0].min.x, layers[1].min.x);
+  const channel = outer - inner;
+  assert.ok(Math.abs(channel - CH.channel) <= 1e-6, `the OHV chain's plate layers leave a ${channel.toFixed(4)} cm channel and the ` +
+    `published channel is ${CH.channel} cm for a ${CH.toothW} cm tooth`);
+
+  let joint = Infinity, jointAt = '';
+  for (const a of rollers) {
+    const c = new THREE.Vector3().setFromMatrixPosition(a.matrixWorld);
+    for (const b of rollers) {
+      if (a === b) continue;
+      const e = new THREE.Vector3().setFromMatrixPosition(b.matrixWorld);
+      const dd = Math.hypot(c.y - e.y, c.z - e.z);
+      if (dd < joint) { joint = dd; jointAt = `${a.name} / ${b.name}`; }
+    }
+  }
+  console.log(`A1-G1 OHV chain: ${rollers.length} drawn rollers sit on ${places.size} distinct published loop places to ` +
+    `${poseErr.toFixed(6)} cm, closest drawn pair ${joint.toFixed(4)} cm apart (${jointAt}), the two ` +
+    `tooth lanes x ${laneBoxes.map((b) => `${b.min.x.toFixed(4)}..${b.max.x.toFixed(4)}`).join(' and ')}, plate channel ${channel.toFixed(4)} cm`);
+  assert.ok(joint >= pitch - 1e-6, `the OHV chain's closest pair of drawn rollers stands ${joint.toFixed(4)} cm apart, under the ` +
+    `${pitch.toFixed(4)} cm pitch its links are machined at (${jointAt}): two rollers nearer than one pitch are two links in one place`);
+});
+
 test(`${OHV_LAW}: this row's own CHECK measures the OHV drive too - it runs test/ohv-drive.test.mjs and demands every law of it green`, async () => {
   const file = 'test/ohv-drive.test.mjs';
   const src = readFileSync(file, 'utf8');
