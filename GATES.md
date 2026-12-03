@@ -267,3 +267,144 @@ threshold, count or sig in any row was edited.
 
 - [ ] G16: the release lands: tag ruleset active for refs/tags/v*, PR v12 -> main merged with human approval, annotated tag v12.0.0 cut on main, GitHub release "Last V12 v12.0.0" published, site re-pinned
   EVIDENCE (ruleset half earned, merge half is human): GitHub ruleset id 27178410 "immutable-release-tags", target tag, enforcement active, include refs/tags/v*, rules deletion + non_fast_forward, current_user_can_bypass "never" (created and read back via gh api 2026-11-13). REMAINING: main is protected and needs >=1 human approval, so this row cannot close inside the preparing session. Tag immutability rule (harness release.immutability): never retag, force-push or delete a published tag; a broken release gets a NEW version. The exact landing commands are recorded in the PR body.
+
+## Phase 2 (the v12.1.0 adaptation), filed in the v8 ledger, carried here as this tree's rows
+
+These ten rows are the Phase-2 contract of issue #8. Their title, `CHECK:` and `EXPECT:`
+lines are byte-identical to the same rows in the `v8` ledger - copied with `git show
+647db5d:GATES.md`, not retyped - so every `gate-sig` re-derives the same value in both trees
+and one oracle is measurable in two ledgers. What differs is the fills: a Phase-2 claim is
+recorded from a run taken inside a tree built from this branch, because Phase 2 is an
+adaptation written on the V12 geometry and not a port of V8 code. The Phase-1 rows (G1..G16
+here, P1-* and A1-* there) are not duplicated: this ledger keeps its own release rows, the
+`v8` ledger keeps its Phase-1 rows, and `git merge-base --is-ancestor v8.0.0 v12` exiting 1
+(measured in the P2-G5 fill) is what keeps the two contracts from borrowing each other's
+evidence.
+
+- [x] P2-G1: v12 recreated from v12.0.0 and protected; git merge-base --is-ancestor v12.0.0 v12 succeeds
+  CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0 v12 && gh api repos/satwareAG-ironMike/last-v8/branches/v12/protection
+  EXPECT: exit 0 on both ancestry checks; protection shows contexts = test and strict true
+  EVIDENCE: pending; gate-sig=1f4a1d3a6068540a
+
+  HOW `v12` WAS RECREATED, AND THE ANCESTRY MEASURED: the branch that existed at Phase 2's
+  start, head b26fefdbda3d9e82c1d354a0937241410f9a57a0, was unprotected - `gh api
+  repos/satwareAG-ironMike/last-v8/branches/v12/protection` answered HTTP 404 `Branch not
+  found`, which is also why this row's own `gh api` half could not have passed - and its
+  lineage did not carry its release tag: `git merge-base --is-ancestor v12.0.0 b26fefdb`
+  exited 1 and `git merge-base --is-ancestor b26fefdb v12.0.0` also exited 1, i.e. `v12.0.0`
+  (1dcde50) had been cut on `main` and the old `v12` was a side lineage beside it. Its 13
+  commits are kept, not discarded: `git push origin
+  b26fefdb…:refs/heads/archive/v12-legacy-2026-12-03`. `v12` was then deleted and recreated
+  at the tag commit - `git push origin --delete v12`, then `git push origin
+  1dcde50f0302e93d2538ec7ea98be0ffc3abfa98:refs/heads/v12` - so `git ls-remote --heads origin
+  v12` and `git ls-remote --tags origin 'refs/tags/v12.0.0^{}'` print the same commit, and the
+  two trees are one tree: `git rev-parse origin/v12^{tree} 'v12.0.0^{tree}'` names
+  e96229e57c514bdfec086f8acfa5a156017ae79b twice. All of it is in one record, which pins the
+  `v8` and tag revs at the same instant: tmp/v8-8b1-baseline.out
+  output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6.
+  THE ANCESTRY HALF OF THIS ROW'S CHECK, run verbatim in a scratch clone whose `v12` is this
+  branch: `git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0
+  v12 && gh api repos/…/branches/v12/protection` -> exit 0, reading the protection JSON the
+  row names (tmp/v8-8b2-p2g1-check.out output-sha256=e9b796f080c1a0eda1016e1ecd01be48f6c99ed00b4414e774fa7701cf1ed190); the
+  same two ancestry decisions printed by this ledger's oracle are `v12.0.0 is an ancestor of
+  v12: exit 0` and `v8.0.0 is not an ancestor of v12: exit 1 as expected`.
+  A CONTROL THAT FIRED, AND THE BUG IT CAUGHT: the first gate run after the recreation
+  printed `fatal: Not a valid object name v12` and `FAIL: v12.0.0 is not an ancestor of v12`
+  with exit 1 (tmp/v8-8b1-gate-v12.out output-sha256=a4cab473f1d05a06b1f57a8501f9eef11e0332d8d40ffe30d04a88d2e33548b3) - the
+  script asks git for the local `v12`, which did not exist yet in the harness tree after the
+  branch was deleted and re-pushed. The failure was the point of running the oracle instead of
+  hand-gluing API calls: an ancestry claim read off a forge listing would have been recorded as
+  satisfied while git could not answer it. Creating the local ref (`git branch v12 origin/v12`)
+  and re-running derived the pass below; no line of the script was edited.
+  THE PROTECTION HALF, READ FROM THE FORGE BY THIS LEDGER'S OWN ORACLE: `bash
+  scripts/branch-gate.sh satwareAG-ironMike/last-v8 v12 v12.0.0 v8.0.0` -> exit 0, printing
+  `protected=true`, `required check names test`, `strict=true (an out-of-date branch may not
+  merge)`, `approvals_required=1 (require-PR)`, `ruleset 28684194: protect-engine-branch-v12
+  target=branch enforcement=active include=refs/heads/v12` with
+  `rules=deletion,non_fast_forward bypass_actors=0 can_bypass=never`, and
+  `immutable-release-tags enforcement=active rules=deletion,non_fast_forward bypass_actors=0
+  can_bypass=never` over `refs/tags/v*`, ending `PROTECTION OK: v12 is cut from v12.0.0, keeps
+  v8.0.0 out of its history, and is protected against direct push, force push, delete and an
+  unreviewed or out-of-date merge` (tmp/v8-8b1-gate-v12b.out
+  output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b; re-derived
+  byte-identical from this branch's own copy of the script, tmp/v8-8b2-gate-v12.out
+  output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b).
+  THE CI SHAPE THAT MAKES REQUIRE-PR MEANINGFUL HERE: the recreated head carries a push run of
+  the `CI` workflow, `47176827120 CI push v12 completed success`, beside the tag's own run
+  `43374716557 CI push v12.0.0 completed success` (tmp/v8-8b1-v12ci.out
+  output-sha256=638c934f42322113ebbed417480159f6be9013a61246d74e112569a049125ce6). What this row does not
+  claim: any engine behaviour. It records the branch contract only, and the `test` check its
+  merges ride on is measured at 111 tests green in a tree built from this branch's tooling
+  commit (tmp/v8-8b2-c1-suite.out output-sha256=c0fe0610dbe34a5d05d6b834aabf7676f29cdad32e25b41994d0f3f12483a5a2).
+- [ ] P2-G2: every Phase 1 test exists in its V12 form (12 cylinders, firing order 1-6-5-10-9-2-4-3-8-7-12-11 at 60 deg, 24-lobe OHV cam, counts measured from 187 plus the new parts) and passes
+  CHECK: node --test test/*.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: pending; gate-sig=220797e21f3b9068
+
+- [ ] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
+  CHECK: node test/screenshots.mjs
+  EXPECT: SHOTS OK
+  EVIDENCE: pending; gate-sig=c5527127c3f7ff77
+
+- [ ] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+  CHECK: node --test test/release.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: pending; gate-sig=d9f891b53044bfd4
+
+- [ ] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+  CHECK: git rev-parse v8 v8.0.0 && git rev-parse origin/v8
+  EXPECT: the two v8 revs recorded here, unchanged
+  EVIDENCE: pending; gate-sig=8351f7210db2b044
+
+  BASELINE, MEASURED AT THE RECREATION (the start value every later Phase-2 slice is compared
+  against; the box moves at the end of Phase 2, after the re-read): `origin/v8` =
+  647db5d86f353e676d01ade56d37ba7a42d3a69a with tree adebc0930097baeab83e2b1900b2b088dfac0814,
+  the annotated `v8.0.0` = tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to
+  commit 21228249272767ea0382ea7caa17001e3d903e9d, `v1.0.0` = ed877ab7… peeling to 2c5f82e…,
+  `v12.0.0` = 56709955… peeling to 1dcde50… - six refs in one record, tmp/v8-8b1-baseline.out
+  output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6. Where the two lineages part is
+  measured too: `git merge-base origin/v8 origin/v12` -> 2c5f82efbfcbd214f80bec2bff8b087b4b009465,
+  which IS an ancestor of `v1.0.0`; `v8.0.0` and the `v8` head are NOT ancestors of `v12`; 61
+  commits sit on `v8` and 1 on `v12` (tmp/v8-8b1-split.out
+  output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). So Phase 2 can move
+  `v12` and its future `v12.1.0` and cannot move `v8` or `v8.0.0` by ancestry - the shared
+  history stops at the first release, which is exactly the shape this row asks for.
+- [ ] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
+  CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8 v12
+  EXPECT: exit 0 on the first ancestry check and on the negated second
+  EVIDENCE: pending; gate-sig=d8e7f415d0872bd9
+
+  BASELINE FOR THIS ROW: TWO CLAUSES OF THREE MEASURED. The first clause is row P2-G1's record
+  above (ancestry plus protection, read by `scripts/branch-gate.sh`). The second - Phase 2
+  starts only after `v8.0.0` is tagged - is dated by the tag: `v8.0.0` was cut and pushed
+  before any write landed on the recreated `v12`, its tag object
+  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d is recorded in tmp/v8-8ah-tagobj.out
+  output-sha256=59d6b9095878f342f22cb75508b845bde33bf32c461dfd27420a2967a87d5017, and the recreation record
+  (tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6) already carries that
+  tag while `v12` is written for the first time. The third clause, `an adaptation, not a merge
+  or cherry-pick from v8`, is enforced by a measurement rather than by intent: no Phase-2
+  slice may merge or cherry-pick a `v8` commit, and this row's own negated check -
+  `! git merge-base --is-ancestor v8 v12` - stays exit 0 only while `v8`'s head stays out of
+  `v12`'s history, which the merge-base record above measures as true at the start value
+  (tmp/v8-8b1-split.out output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). A merge or a
+  cherry-pick would make `v12` carry `v8` commits and turn this check red. The row closes when
+  at least one Phase-2 slice has landed on `v12` and this check is re-run against that head.
+- [ ] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
+  CHECK: node --test test/oil.test.mjs test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: pending; gate-sig=c8e5cea09a5f68a0
+
+- [ ] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
+  CHECK: node test/screenshots.mjs
+  EXPECT: SHOTS OK
+  EVIDENCE: pending; gate-sig=c5527127c3f7ff77
+
+- [ ] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+  CHECK: node --test test/release.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: pending; gate-sig=d9f891b53044bfd4
+
+- [ ] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+  CHECK: git rev-parse v8 v8.0.0
+  EXPECT: the two revs recorded by the P2-G5 row, unchanged
+  EVIDENCE: pending; gate-sig=4d5399a929ce7a05
