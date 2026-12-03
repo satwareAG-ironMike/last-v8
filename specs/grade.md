@@ -64,3 +64,63 @@ and 20 cam teeth and closes its 105.9764 cm loop with 88 links at that pitch to 
 the OHV run spans 10.8 cm, engages 7 crank and 22 cam teeth, and its 47 links close 56.601 cm.
 Neighbour sprocket bands stand 0.3 cm apart against a 0.27 cm wide chain, so the four DOHC chains
 each get their own band.
+
+## 3. "The camshaft lobes are also unrealistic, and the hydraulic lifters even sink into the lobes while turning"
+
+Answer: every lobe is ground as a profile - a base circle the follower sits on between events, a
+shallow opening and closing ramp, flanks, and a nose - and lift is read from the plane the
+follower actually rides on, not from the radius along the follower ray. Owning rows: `A1-G3`
+(the machined profile against the drawn lobe iron), `A1-G1` (no follower face penetrates a lobe
+over a full 720 deg, in DOHC and OHV; that row also states what it does *not* claim - the
+contact-patch walk, issue #108).
+
+At `v1.0.0` lift came off the polar radius of a raised-cosine lobe whose 1.60 cm base circle was
+smaller than its own 1.75 cm journal. Row A1-G3 measured what that law did to the iron it drove:
+the old ray-only plane cut 0.5005 cm into every bucket - the sinking the review saw. The knife-edge
+oracle at `test/valvetrain.test.mjs:196` was replaced by the machined outline, not left beside a
+no-penetration gate: that law now reads the drawn lobe vertices against `lobeProfileRadius`.
+
+Measured at this head: `lobe.baseCm = 2`, `lobe.noseCm = 3.1`, `lobe.liftCm = 1.1`,
+`lobe.intakeHalfCamDeg = 68.5`, `lobe.exhaustHalfCamDeg = 69`,
+`lobe.intakeDurationCrankDeg = 274`, `lobe.exhaustDurationCrankDeg = 276`,
+`lobe.baseArcCamDeg = 223`, `lobe.minCurvatureCm = 0.4`, `lobe.maxWalkCm = 1.388824`,
+`lobe.bucketRadiusCm = 1.9`, `lobe.radialLawErrorCm = 0.356531`, `lobe.ohvGrindCm = 0.733333`.
+
+The lift runs over exactly half its crank-degree event in cam degrees (274 crank deg = 137 cam deg
+= 2 x 68.5), so the grind and the event are one number; 223 cam deg of the 360 are base circle for
+the intake lobe (222 for the exhaust). One cm before the base circle the lift falls 0.0038 cm per
+cam degree against 0.0227 cm per cam degree through the flank, and at 0.01 cam degrees from closure
+it still carries under 1e-3 cm - the profile closes onto the base circle with zero slope, which is
+a ramp rather than a step. Its tightest outline curvature equals the published machined nose radius
+of 0.4 cm and never goes below zero, so no flat face cuts into the lobe. The contact point walks
+1.388824 cm across a 1.9 cm bucket face. The contact law and the outline rise disagree by up to
+0.356531 cm (at 30.5 cam degrees from the nose), which is why lift has to come from the contact
+law. The OHV cam is ground to 0.733333 cm because its 1.5 lever turns that into the 1.1 cm the
+valve takes.
+
+## 4. "The camshaft bearings are also unrealistic. You could not manufacture them this way by machining ... and oil supply to the bearing shells would probably not be possible"
+
+Answer: in the DOHC heads each cam bearing is a two-piece, line-bored stack - a cradle cast in the
+head and a bolt-on cap - carrying a shell with running clearance, each half drilled for oil on its
+own side of the split plane, and the bearing columns are held by their own housings instead of by a
+girder bridge over the cam line. In the OHV block the cam runs in a tunnel bored through five
+windows, and the bearings are full-round inserts pressed in from the front. Owning row: `A1-G7`.
+
+At `v1.0.0` each cam line stood in a cast full 360-degree boss with a 2.10 cm bore while the lobes
+it carried measured 2.80 cm across the nose: the cam could not have been assembled into it, and no
+shell or oil way existed.
+
+Measured at this head: `bearing.oilFilmCm = 0.04`, `bearing.shellWallCm = 0.26`,
+`bearing.lineBoreCm = 2.05`, `bearing.castOutCm = 2.8`, `bearing.tabRingCm = 3.4`,
+`bearing.dohcNoseCm = 3.1`, `bearing.oilHoleCm = 0.1`, `bearing.dohcColumns = 28`,
+`bearing.ohvTunnelBoreCm = 3.033333`, `bearing.ohvJournalCm = 2.733333`, `bearing.ohvWindows = 5`.
+
+The bore still sits under the nose (2.05 against 3.1 cm), and that is exactly why the housing is
+not a ring: the split's bolt tabs stand on a 3.4 cm ring, 0.3 cm clear of the 3.1 cm nose the cam
+carries, and the tab spans 0.95 cm inside the 1.1 cm bearing half it closes. Oil film 0.04 cm under
+a 0.26 cm shell, bored to the published 2.05 cm bearing radius and cast out to 2.8 cm. Each half
+carries its own 0.1 cm oil drilling: cradle at 150 and 210 deg, cap at 60 and 300 deg - the two
+halves of the split each feed their own side. The build has 28 such columns (7 bearings per cam
+line, 2 cam lines per bank, 2 banks). The OHV tunnel is bored to 3.033333 cm over a 2.733333 cm
+journal in 5 windows, wide enough for the cam's 2.733333 cm swept outline to be slid in from the
+front, with 1.1 cm of axial air keeping every lobe group off its neighbour bearing.
