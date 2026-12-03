@@ -243,7 +243,10 @@ test(`${GRADE}: complaint 4 - the cam bearings are a split, line-bored stack wit
   assert.ok(tunnel.tunnelBoreR >= o.boreR, `the OHV cam tunnel is bored to ${tunnel.tunnelBoreR} cm while its bearing inserts measure ${o.boreR} cm outside, so nothing can press an insert into it`);
   assert.ok(o.boreR > o.shellIdR && o.shellIdR > o.journalR, `the OHV stack is out of order: journal ${o.journalR}, shell inside ${o.shellIdR}, tunnel bore ${o.boreR}`);
   assert.ok(o.oilFilm > 0 && o.oilHoleR > 0, `the OHV insert publishes ${o.oilFilm} cm of oil film and an oil hole of ${o.oilHoleR} cm`);
-  assert.ok(o.minAxialAir >= SPEC.variants.ohv.tunnel.lobeAxialAirCm, `the OHV lobe groups keep ${o.minAxialAir} cm of axial air off a bearing against the published ${SPEC.variants.ohv.tunnel.lobeAxialAirCm} cm`);
+  // The layout derives this air by subtracting published widths, so it carries floating noise
+  // (1.0999999999999996 against the published 1.1); a 1e-9 band sits below any iron this build
+  // draws. The first version of this law read a strict >= and red on that 4e-16.
+  assert.ok(o.minAxialAir >= SPEC.variants.ohv.tunnel.lobeAxialAirCm - 1e-9, `the OHV lobe groups keep ${o.minAxialAir} cm of axial air off a bearing against the published ${SPEC.variants.ohv.tunnel.lobeAxialAirCm} cm`);
   assert.ok(o.noseR < tunnel.tunnelBoreR, `the OHV cam's swept outline reaches ${o.noseR} cm against a ${tunnel.tunnelBoreR} cm bore, so this cam cannot be slid into its tunnel from the front`);
   for (const [token, value] of [
     ['bearing.oilFilmCm', s.oilFilm],
