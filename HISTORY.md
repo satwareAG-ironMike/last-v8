@@ -39,6 +39,8 @@ Two audit tools are committed so the ledger's claims stay recomputable:
 | a part the label function cannot name is not an inspectable part | PART INSPECTION drops a member whose `partLabel()` is its own internal name, so drawn-but-unlabelled hardware is invisible to inspection while standing in the tree; measured at the OHV build and filed as issue #103 |
 | a doc may carry a live count only beside a gate that re-derives it | the README now states the OHV inspectable count and names the `test/view.test.mjs` law that compares it against `inspectables()`, which is how row P1-G5's count clause closed without re-opening the drift issue #14 measured |
 | a control that needs one named row to stay open pins that row open | the ledger gate's damaged-audit control damages row P1-G5 and asserts it is open, so a row whose clauses are all measured cannot be closed; issue #104 files choosing the damaged row out of the ledger instead of by name |
+| a gate cannot measure a clause about a unit the harness never builds | the cam-drive half of row A1-G6 stayed ungateable while `src/main.js` added the drive to the live page and `engineUnits()` never built it; the harness now builds the same unit the page does (GATES.md row A1-G6, issue #103) |
+| a census declaration has to be checked in both directions | a family declared for one build fails the law the moment the other build starts drawing it, which is what keeps a variant-only family a measured claim instead of an exemption (test/view.test.mjs, row A1-G6) |
 
 ## Acceptance follow-up
 
