@@ -149,6 +149,7 @@ carry different metalness and roughness laws - see the G7 row in `GATES.md`.
 | `node test/controls.smoke.mjs` | G6: every control driven through real CDP mouse/key events |
 | `node test/screenshots.mjs` | G7: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/`. The harness pins the rasteriser (`--use-gl=angle --use-angle=swiftshader`, the backend a CI runner has) and the gate refuses a pinned read taken on another backend; a pin gets the frame budget published in the `SETTLE` block, so a starved software rasteriser refuses with a named number instead of looking like a broken engine |
 | `node scripts/valve-train-audit.mjs --check` | re-derives every published valve-train claim (lift, durations, lobe bands, valve/piston clearance) from `src/engine/spec.js` and refuses a claim the geometry no longer measures; `npm test` runs the same check through `test/release.test.mjs` (issue #57) |
+| `node --test test/grade.test.mjs` | A1-G10: the seven laws that gate `specs/grade.md`, the self-determined answer to the first review's five complaints and the cutaway it praised - each claim a number `test/support/grade-facts.mjs` measures at this head, every gate row the rubric cites checked against what `GATES.md` actually says; `npm test` runs the same seven laws |
 | `node scripts/ledger-audit.mjs` | recomputes every `gate-sig` from the recipe and resolves every cited `output-sha256` to the file it names |
 
 `GATES.md` is the ledger: each row carries `CHECK`, `EXPECT`, and `EVIDENCE` with the
