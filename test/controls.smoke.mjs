@@ -48,6 +48,7 @@ const SNAP = `(() => {
   const v = window.__v12, THREE = v.THREE;
   const txt = (id) => { const e = document.getElementById(id); return e ? e.textContent : null; };
   const attr = (id, name) => { const e = document.getElementById(id); return e ? e.getAttribute(name) : null; };
+  const val = (id) => { const e = document.getElementById(id); return e ? String(e.value) : null; };
   const sel = document.getElementById('part-select');
   const pose = v.cameraPose();
   const vs = v.viewState();
@@ -59,6 +60,11 @@ const SNAP = `(() => {
     rpm: Number(document.getElementById('rpm').value),
     rpmMin: document.getElementById('rpm').min, rpmMax: document.getElementById('rpm').max,
     rpmOut: txt('rpm-out'),
+    throttleVal: val('throttle'), throttleMin: attr('throttle', 'min'), throttleMax: attr('throttle', 'max'),
+    throttleStep: attr('throttle', 'step'), throttleOut: txt('throttle-out'),
+    stateThrottle: v.state.throttle ?? null,
+    hasStateSetThrottle: typeof v.state.setThrottle === 'function',
+    advLine: txt('advance-out'),
     slowmoSel: Number(document.getElementById('slowmo').value),
     slowmoLabel: document.getElementById('slowmo').selectedOptions[0].textContent,
     stateRpm: v.state.rpm, stateSlowmo: v.state.slowmo, running: v.state.running, theta: v.state.theta,
@@ -934,6 +940,135 @@ try {
       bad.push(`one ArrowRight moved rpm ${beforePress} -> ${rpmAfter.stateRpm}, the published slider step is 25`);
     if (rpmAfter.running !== false) bad.push('the rpm control started the engine on its own');
 
+    // ---- the LOAD control: the throttle the ignition model reads (row P2-G3) ----
+    // Nothing below is a number this file remembers: the bounds are the animation
+    // module's published load surface read in the page, the step is the control's own
+    // attribute, and the four terms on the HUD line are compared against
+    // src/engine/ignition.js at the rpm and load the state module actually holds - and
+    // against state.advance(), the object the renderer and the plug flash are fed.
+    const loadLimits = await evalJs("import('/src/engine/animation.js').then((m) => [m.THROTTLE_MIN, m.THROTTLE_MAX])");
+    const [loadLo, loadHi] = loadLimits;
+    const tslider = await rectOf('#throttle');
+    if (!tslider) bad.push('the panel carries no load control: #throttle is not in the page, so the 0..100 % load the ignition model reads cannot be set from the UI at all');
+    if (start.advLine === null) bad.push('the HUD prints no ignition advance breakdown: #advance-out is not in the page');
+    if (start.stateThrottle === null) bad.push('the running state publishes no throttle at all, so the page has no load to show');
+
+    // The line prints each term to one decimal, so a faithful line is compared as the
+    // print of the model's own number - not as a fuzzy band, which is how a wrong term
+    // hides. The one tolerance left is the sum law: three terms rounded to one decimal
+    // can each drift half of that last digit, so their printed sum may sit 0.15 away.
+    const ADV = /^IGNITION - base (-?[\d.]+)° - centrifugal (-?[\d.]+)° - vacuum (-?[\d.]+)° - total (-?[\d.]+)°(?: - clamped at (-?[\d.]+)°)? - at (\d+) rpm at (-?[\d.]+) %$/;
+    const SUM_EPS = 0.15;
+
+    /** Drive the load through the state module and read the HUD line beside both
+     * authorities the same page runs: state.advance() and src/engine/ignition.js. */
+    const loadLaw = async (tag, rpm, throttle) => {
+      await evalJs(`window.__v12.state.setRpm(${rpm}); window.__v12.state.setThrottle(${throttle}); "ok"`);
+      await breathe(6); // several panel.sync() frames, so the readout is the authority's own value
+      const shown = JSON.parse(
+        await evalJs(
+          `JSON.stringify((() => { const v = window.__v12; const e = document.getElementById('advance-out'); return { line: e ? e.textContent : null, live: v.state.advance(), rpm: v.state.rpm, throttle: v.state.throttle }; })())`
+        )
+      );
+      const model = await evalJs(
+        `import('/src/engine/ignition.js').then(async (m) => { const s = await import('/src/engine/spec.js'); const rpm = window.__v12.state.rpm, load = window.__v12.state.throttle; const kpa = m.manifoldVacuum(rpm, load); return { rpm, load, base: s.SPEC.ignition.baseDeg, centri: m.centrifugalAdvance(rpm), kpa, vacuum: m.vacuumAdvance(kpa), limit: s.SPEC.ignition.maxTotalDeg, total: m.totalAdvance(rpm, load) }; })`
+      );
+      const mm = ADV.exec(shown.line ?? '');
+      if (!mm) {
+        bad.push(`${tag}: the HUD advance line is unreadable: "${shown.line}" - it has to name base, centrifugal, vacuum and total`);
+        return null;
+      }
+      const p = { base: Number(mm[1]), centri: Number(mm[2]), vacuum: Number(mm[3]), total: Number(mm[4]), clamp: mm[5] === undefined ? null : Number(mm[5]), rpm: Number(mm[6]), load: Number(mm[7]) };
+      const term = (printed, want, name) => {
+        if (printed !== want.toFixed(1))
+          bad.push(`${tag}: the HUD prints ${name} ${printed}° where src/engine/ignition.js computes ${want}° (printed as ${want.toFixed(1)}°) at ${model.rpm} rpm and ${model.load} % load`);
+      };
+      term(mm[1], model.base, 'base');
+      term(mm[2], model.centri, 'centrifugal');
+      term(mm[3], model.vacuum, 'vacuum');
+      const sum = model.base + model.centri + model.vacuum;
+      term(mm[4], Math.min(sum, model.limit), 'total');
+      const printedSum = p.base + p.centri + p.vacuum;
+      if (Math.abs(printedSum - sum) > SUM_EPS)
+        bad.push(`${tag}: the HUD prints ${p.base} + ${p.centri} + ${p.vacuum} = ${printedSum}° where the model computes ${sum}°`);
+      if (sum > model.limit + 1e-9 && !(printedSum > p.total))
+        bad.push(`${tag}: the HUD claims a clamp while the terms it prints (${printedSum}°) add up to no more than its total ${p.total}°`);
+      if (sum > model.limit + 1e-9 && p.clamp !== model.limit)
+        bad.push(`${tag}: base + centrifugal + vacuum = ${sum}° passes the published limit ${model.limit}°, so the HUD owes a "clamped at ${model.limit}°" marker; the line reads "${shown.line}"`);
+      if (sum <= model.limit + 1e-9 && p.clamp !== null)
+        bad.push(`${tag}: the HUD claims a clamp at ${p.clamp}° where the model sums to ${sum}°, under the published ${model.limit}°`);
+      if (p.total !== Number(shown.live.total.toFixed(1)))
+        bad.push(`${tag}: the HUD prints total ${p.total}° while state.advance() hands the renderer ${shown.live.total}`);
+      if (p.rpm !== shown.rpm || p.load !== shown.throttle)
+        bad.push(`${tag}: the advance line names ${p.rpm} rpm at ${p.load} % while the state module is at ${shown.rpm} rpm and ${shown.throttle} %`);
+      note(`${tag.padEnd(42)} rpm ${model.rpm} load ${model.load} % - manifold ${model.kpa.toFixed(2)} kPa - centri ${model.centri.toFixed(2)}° vacuum ${model.vacuum.toFixed(2)}° total ${model.total.toFixed(2)}° (limit ${model.limit})`);
+      note(`${' '.repeat(42)}"${shown.line}"`);
+      return { model, shown: p };
+    };
+
+    if (tslider) {
+      if (start.throttleMin !== String(loadLo) || start.throttleMax !== String(loadHi))
+        bad.push(`the load control's own bounds are ${start.throttleMin}..${start.throttleMax} while src/engine/animation.js publishes ${loadLo}..${loadHi}`);
+      if (start.throttleOut !== `${start.stateThrottle} %`)
+        bad.push(`the load readout says "${start.throttleOut}" while the simulation starts at ${start.stateThrottle} %`);
+      await clickControl('#throttle');
+      const atCentre = await snap('29a a press at the centre of the load track');
+      if (atCentre.active !== 'throttle') bad.push(`a press on the load control left focus on ${atCentre.active} instead of #throttle`);
+      const centre = (loadLo + loadHi) / 2;
+      if (atCentre.stateThrottle !== centre)
+        bad.push(`a press at the centre of the load track left it at ${atCentre.stateThrottle} %, the centre of ${loadLo}..${loadHi} is ${centre} %`);
+      const step = Number(atCentre.throttleStep);
+      for (let i = 0; i < 4; i++) await pressKey('ArrowRight');
+      const stepped = await snap('29b four ArrowRight on the load control');
+      if (stepped.stateThrottle !== centre + 4 * step)
+        bad.push(`four ArrowRight moved the load ${centre} -> ${stepped.stateThrottle} %, the control's own step is ${step} %`);
+      if (stepped.throttleOut !== `${stepped.stateThrottle} %`)
+        bad.push(`the load readout says "${stepped.throttleOut}" while the simulation is at ${stepped.stateThrottle} %`);
+      await pressKey('Home');
+      const atClosed = await snap('29c Home key at the closed corner');
+      if (atClosed.stateThrottle !== loadLo) bad.push(`Home key left the load at ${atClosed.stateThrottle} %, the published floor is ${loadLo} %`);
+      await pressKey('End');
+      const atWot = await snap('29d End key at the wide-open corner');
+      if (atWot.stateThrottle !== loadHi) bad.push(`End key left the load at ${atWot.stateThrottle} %, the published ceiling is ${loadHi} %`);
+      if (atWot.running !== false) bad.push('running the load control started the engine on its own');
+      // The clamp is the authority and the widget has to follow it in both directions:
+      // a commanded mid-value has to move a slider that sits at the wide-open corner,
+      // and a commanded over-shoot has to land on the corner, not on what was asked.
+      // (Measured while writing this law: a law that only commands the over-shoot from a
+      // slider already at that corner passes even when the panel never echoes anything.)
+      await evalJs('window.__v12.state.setThrottle(30); "ok"');
+      await breathe(6);
+      const commanded = await snap('29e setThrottle(30) while the slider sits at 100');
+      if (commanded.stateThrottle !== 30 || Number(commanded.throttleVal) !== 30)
+        bad.push(`setThrottle(30): state ${commanded.stateThrottle}, slider shows ${commanded.throttleVal} - the panel must follow the authority`);
+      if (commanded.throttleOut !== '30 %')
+        bad.push(`the load readout says "${commanded.throttleOut}" while the state module is at 30 %`);
+      await evalJs('window.__v12.state.setThrottle(140); "ok"');
+      await breathe(6);
+      const over = await snap('29f setThrottle(140) clamped');
+      if (over.stateThrottle !== loadHi || Number(over.throttleVal) !== loadHi)
+        bad.push(`setThrottle(140): state ${over.stateThrottle}, slider shows ${over.throttleVal} - the panel must echo the clamp`);
+      // part throttle at low rpm (the vacuum corner), redline wide open (the corner
+      // the model zeroes vacuum at), and the corner where the clamp engages
+      const part = await loadLaw('load law: 900 rpm at 15 %', 900, 15);
+      const wot = await loadLaw('load law: 4000 rpm at 100 %', 4000, 100);
+      const clamped = await loadLaw('load law: 3200 rpm at 0 % (clamp corner)', 3200, 0);
+      if (part && wot && clamped) {
+        if (!(part.shown.vacuum > wot.shown.vacuum))
+          bad.push(`the HUD gives more vacuum advance wide open (${wot.shown.vacuum}°) than at part throttle (${part.shown.vacuum}°)`);
+        if (clamped.model.base + clamped.model.centri + clamped.model.vacuum <= clamped.model.limit)
+          bad.push(`the corner chosen to exercise the clamp (${clamped.model.rpm} rpm at ${clamped.model.load} %) sums to ${clamped.model.base + clamped.model.centri + clamped.model.vacuum}, which is not over the published ${clamped.model.limit}`);
+        if (clamped.shown.clamp !== clamped.model.limit)
+          bad.push(`the clamp corner printed no "clamped at ${clamped.model.limit}" marker: "${clamped.shown.line}"`);
+        const back = await snap('29g the load control is where the last law left it');
+        if (Number(back.throttleVal) !== clamped.model.load || back.stateThrottle !== clamped.model.load)
+          bad.push(`the load slider shows ${back.throttleVal} while the state module is at ${back.stateThrottle} %`);
+        if (back.advLine === null) bad.push('the HUD advance line disappeared during the load cycle');
+      }
+      await evalJs('window.__v12.state.setRpm(1800); window.__v12.state.setThrottle(50); "ok"');
+      await breathe(4);
+    }
+
     const shotPath = join(ROOT, 'shots', '06-controls-end.png');
     writeFileSync(shotPath, await capture());
     if (apartBox) note(`exploded live box ${apartBox.min.join(',')} .. ${apartBox.max.join(',')}`);
@@ -951,9 +1086,10 @@ try {
       process.exitCode = 1;
     } else {
       console.log(
-        '\nCONTROLS OK: START/STOP, RPM CONTROL, SLOW MOTION, CUTAWAY, EXPLODED VIEW, ASSEMBLE, ' +
+        '\nCONTROLS OK: START/STOP, RPM CONTROL, LOAD (THROTTLE) CONTROL, SLOW MOTION, CUTAWAY, EXPLODED VIEW, ASSEMBLE, ' +
           'PART INSPECTION (menu and click-in-view) and RESET CAMERA all work through the real UI, ' +
-          'WASD/orbit/zoom walk the camera, and everything came back to the assembled engine'
+          'the HUD prints the advance breakdown the model computes, WASD/orbit/zoom walk the camera, ' +
+          'and everything came back to the assembled engine'
       );
     }
   });
