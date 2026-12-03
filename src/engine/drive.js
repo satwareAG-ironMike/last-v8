@@ -56,8 +56,20 @@ export const wrapRadius = (teeth, pitch = chainPitch()) => pitch / (2 * Math.sin
 /** Radius of the machined tooth-space cutter arc: it runs the roller with air. */
 export const gapCutR = () => C.rollerR + C.gapClr;
 
-/** Machined rim (tip) circle: half a pitch above the pitch circle, less the roller it carries. */
-export const tipRadius = (pitchR) => pitchR + chainPitch() / 2 - C.rollerR;
+/**
+ * Machined rim (tip) circle: 0.6 * pitch above the pitch circle, the addendum a
+ * roller-chain sprocket is actually cut with. It has to stand outside the tangent
+ * radius sqrt(pitchR^2 - gapCutR^2) = 3.4266 / 6.8884, because that is the radius at
+ * which a machined gap stops opening outward; and outside the roller top
+ * wrapRadius + rollerR = 3.7676 / 7.2088, because the roller rides in the gap.
+ * 4.1726 / 7.6226 clear both: measured against the drawn geometry the roller top leaves
+ * 0.4050 / 0.4138 cm of tip land, and the seated roller's own flank air is 0.1006 cm -
+ * the published gapClr - with the link climbing out of the wrap at 0.0167 cm
+ * (tmp/drive-drawn-probe.mjs, tmp/drive-sprocket-control.mjs). The formula this tree
+ * published first, pitchR + pitch/2 - rollerR = 7.2021, stands 0.0067 cm BELOW the
+ * roller top: a chain that pokes out of the sprocket it is supposed to be captured by.
+ */
+export const tipRadius = (pitchR) => pitchR + 0.6 * chainPitch();
 
 /** Machined tooth-space floor: one cutter radius below the pitch circle. */
 export const rootRadius = (pitchR) => pitchR - gapCutR();

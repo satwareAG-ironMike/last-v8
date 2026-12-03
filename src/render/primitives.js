@@ -190,8 +190,18 @@ export function instancedBolts(specs, geo, material, group = null) {
  * Chain sprocket machined the way a chain sprocket is actually generated: a rim
  * out to tipR with one cutter disc of radius cutterR removed at every tooth
  * valley, each cutter centred ON the pitch circle. The gap floor therefore lands
- * at pitchR - cutterR and the cutter wall is exactly one roller plus its running
+ * at pitchR - cutterR and the cutter wall is one roller plus its running
  * clearance, which is what a chain engages (issue #124, row A1-G5 derived for V12).
+ *
+ * A gap is a hole only if it opens outward, so the flank is NOT the whole cutter
+ * circle. Seen from the axis the cutter disc covers the half-angle asin(cutterR /
+ * pitchR): the cutter wall out to the point a tangent ray from the axis touches it
+ * (cutter-circle parameter acos(cutterR / pitchR)) is the machined flank, and from
+ * that tangent point the flank runs straight along the tangent to the tip circle.
+ * Walking the cutter circle past its tangent point instead - which is what this
+ * function did first - folds the gap back on itself, and the chain then crosses
+ * the drawn metal: the 36-tooth cam sprocket measured a tooth vertex 0.0246 cm
+ * inside a roller surface, exactly the interpenetration row A1-G5 forbids.
  *
  * gapPhaseDeg is the world azimuth (atan2(y, z), +z forward, +y up) of gap 0 at
  * theta = 0; the profile is written in the shape frame alignX maps back to world
@@ -202,18 +212,16 @@ export function chainSprocketGeometry(teeth, pitchR, tipR, cutterR, thickness, b
   const step = 360 / teeth;
   const rad = (d) => d * (Math.PI / 180);
   const angDelta = (a, b) => ((a - b + 540) % 360) - 180;
-  // Half-angle at the axis where a cutter disc crosses a tip circle, by the cosine
-  // rule on the triangle axis-centre / cutter-centre / crossing point - and the
-  // gap's own sweep on that cutter circle, sampled evenly along the circle so the
-  // machined flank is resolved the way it is cut, not just at its floor. A turned
-  // tooth lowers its own tip circle, so its two flanks have to be cut to the tip
-  // circles of the teeth they actually rise to.
-  const sMaxOf = (r) => {
-    const cosPsi = (pitchR * pitchR + r * r - cutterR * cutterR) / (2 * pitchR * r);
-    const psi = Math.acos(Math.min(1, Math.max(-1, cosPsi)));
-    return Math.asin(Math.min(1, (pitchR * Math.sin(psi)) / cutterR));
-  };
-  const sCommon = sMaxOf(tipR);
+  // Radius of the tangent point (the axis / cutter-centre / tangent-point triangle
+  // is right-angled at the tangent point) and the cutter-circle parameter of that
+  // point. A tip circle below tanR is cut by the arc alone, so its crossing is used.
+  const tanR = Math.sqrt(Math.max(0, pitchR * pitchR - cutterR * cutterR));
+  const sTan = Math.acos(Math.min(1, cutterR / pitchR));
+  const sCrossOf = (r) =>
+    Math.min(sTan, Math.acos(Math.min(1, Math.max(-1, (pitchR * pitchR + cutterR * cutterR - r * r) / (2 * pitchR * cutterR)))));
+  // How far along the tangent a flank runs to reach a tip circle of radius r:
+  // |base + lambda * dir|^2 = r^2 with |base| = tanR and base . dir = pitchR sin(sTan).
+  const outRun = (r) => -pitchR * Math.sin(sTan) + Math.sqrt(pitchR * pitchR * Math.sin(sTan) ** 2 + r * r - tanR * tanR);
   // A relief arc names the machined teeth the chain never clads: relief.teeth land
   // centres nearest relief.atDeg, turned down to relief.tipR. Land k sits between
   // gap k and gap k+1, at gap k's azimuth plus half a tooth.
@@ -229,27 +237,56 @@ export function chainSprocketGeometry(teeth, pitchR, tipR, cutterR, thickness, b
   let first = true;
   const put = (y, z) => {
     if (first) {
-      shape.moveTo(-z, y); // alignX: world y = shape v, world z = -shape u
+      shape.moveTo(-z, y); // alignX: world v = world y, world z = -shape u
       first = false;
     } else shape.lineTo(-z, y);
   };
   const onRim = (r, azDeg) => put(r * Math.sin(rad(azDeg)), r * Math.cos(rad(azDeg)));
+  const azOf = (y, z) => Math.atan2(y, z) / Math.PI * 180;
+
+  // One gap's machined walk: the outward point of its entry flank, the cutter arc
+  // from there to the exit flank, and the exit flank out to its own tip circle. The
+  // entry flank belongs to the tooth before the gap, so it is cut to that tooth's
+  // tip circle - which is what a turned-down relief land looks like in section.
+  const walks = [];
   for (let k = 0; k < teeth; k++) {
     const gapAz = gapPhaseDeg + k * step;
     const u = { y: Math.sin(rad(gapAz)), z: Math.cos(rad(gapAz)) }; // axis -> gap centre
     const v = { y: Math.sin(rad(gapAz + 90)), z: Math.cos(rad(gapAz + 90)) }; // azimuth-increasing
-    const cy = pitchR * u.y, cz = pitchR * u.z;
-    const flank = (s) => put(cy + cutterR * (-Math.cos(s) * u.y + Math.sin(s) * v.y), cz + cutterR * (-Math.cos(s) * u.z + Math.sin(s) * v.z));
-    const rPrev = tipOf(k - 1), rCur = tipOf(k);
-    if (rPrev === rCur) {
-      const sMax = rCur === tipR ? sCommon : sMaxOf(rCur);
-      for (let i = 0; i <= SAMPLES; i++) flank(-sMax + (2 * sMax * i) / SAMPLES);
-    } else {
-      const sA = sMaxOf(rPrev), sB = sMaxOf(rCur);
-      for (let i = 0; i <= SAMPLES; i++) flank(-sA + (sA * i) / SAMPLES);
-      for (let i = 1; i <= SAMPLES; i++) flank((sB * i) / SAMPLES);
-    }
-    onRim(rCur, gapAz + step / 2); // tooth tip, machined at its own rim circle
+    const arc = (s) => ({
+      y: pitchR * u.y + cutterR * (-Math.cos(s) * u.y + Math.sin(s) * v.y),
+      z: pitchR * u.z + cutterR * (-Math.cos(s) * u.z + Math.sin(s) * v.z),
+    });
+    const side = (sign, r) => {
+      const s = sCrossOf(r);
+      const base = arc(sign * s);
+      if (r <= tanR) return { pts: [base], end: base, s };
+      const dir = { y: Math.sin(sTan) * u.y + sign * Math.cos(sTan) * v.y, z: Math.sin(sTan) * u.z + sign * Math.cos(sTan) * v.z };
+      const tip = { y: base.y + outRun(r) * dir.y, z: base.z + outRun(r) * dir.z };
+      return { pts: sign < 0 ? [tip, base] : [base], end: tip, s: sTan };
+    };
+    const inSide = side(-1, tipOf(k - 1));
+    const outSide = side(+1, tipOf(k));
+    const pts = inSide.pts.slice();
+    const sIn = -inSide.s, sOut = outSide.s;
+    const n = Math.max(1, Math.round((SAMPLES * 2 * (sOut - sIn)) / (2 * sTan)));
+    for (let i = 1; i < n; i++) pts.push(arc(sIn + ((sOut - sIn) * i) / n)); // ends come from the sides
+    pts.push(...outSide.pts);
+    walks.push({ pts, out: outSide.end, in: inSide.pts[0] });
+  }
+
+  for (let k = 0; k < teeth; k++) {
+    const w = walks[k];
+    for (const q of w.pts) put(q.y, q.z);
+    // tooth k's tip land: the arc of its own tip circle between the two flank ends
+    // it stands on. A land whose two flank ends have folded past each other (a
+    // cutter wedge wider than the tooth pitch) is stated, not hidden.
+    const nx = walks[(k + 1) % teeth].in;
+    const a0 = azOf(w.out.y, w.out.z), a1 = azOf(nx.y, nx.z);
+    const span = ((a1 - a0) % 360 + 360) % 360;
+    if (span > 180) throw new Error(`chainSprocketGeometry: tooth ${k} of ${teeth} has no land left (gap wedge ${360 / teeth - span} deg of ${360 / teeth})`);
+    const rim = Math.max(1, Math.round((SAMPLES * span) / 360));
+    for (let i = 1; i <= rim; i++) onRim(tipOf(k), a0 + (span * i) / rim);
   }
   shape.closePath();
   if (boreR > 0) shape.holes.push(circleHole(0, 0, boreR));
