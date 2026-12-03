@@ -266,10 +266,13 @@ export function createBlock(materials, variantId = SPEC.build.variant) {
   //     whose OUTSIDE face is that bore - the same press fit the cylinder liners
   //     use, and the bore is cut with the bushings in place, which is what makes
   //     them captive. The fore ring abuts the retainer, the aft ring the aft end
-  //     wall; the through-bore is the same cylinder at every window, so the three
-  //     mid rings are captured by the cam's own locating collars (slice 8C draws
-  //     that cam and owes them). Each ring's oil way is a machined drilling and
-  //     is machined with the oil system it feeds (A1-G4).
+  //     wall; slice 8Y (issue #23) replaced the note that the three mid rings were
+  //     captured by cam-side collars - 8C-1 measured no collar can stand on this
+  //     cam, and no stop can be machined inside this bore either, because the shell
+  //     seated further aft is pressed in past the place one would stand. The axial
+  //     contract is ohvBearings().locator: the captive press fit plus those two faces.
+  //     Each ring's oil way is a machined drilling and is machined with the oil system
+  //     it feeds (A1-G4).
   if (H) {
     const G = ohvBearings();
     for (let i = 0; i < G.windows.length; i++) {
