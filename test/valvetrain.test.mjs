@@ -17,7 +17,7 @@ import {
   lobeProfileRadius, lobeIndexAngle, lobeAzimuth, followerAzimuth, camAzimuth,
   lobeContactLift, lobeHalfCamDeg,
   valveLift, valveAxisPoint, valveSeatPoint, valveAxisDir, camAxisPoint,
-  eventMid, crankEvent, cycleAngle,
+  eventMid, eventDuration, crankEvent, cycleAngle,
 } from '../src/engine/timing.js';
 
 const H = SPEC.head;
@@ -2014,4 +2014,659 @@ test(`${OHV_LAW}: this row's own CHECK measures the OHV drive too - it runs test
   assert.ok(contract, `${file} printed no contract line, so the tooth counts and pitch radii this row is about are not in its output`);
   console.log(`A1-G2 closure: ${file} -> exit 0, ${tests} laws declared, ${pass} pass, ${fail} fail, ${printed} measurement lines`);
   console.log(`A1-G2 closure, the drive numbers as that oracle prints them: ${contract}`);
+});
+
+// ---------------------------------------------------------------------------
+// P1-G7's pushrod and rocker kinematics clauses, read in the file this row's own
+// CHECK runs (issue #8). Slices 8L, 8M-e and 8N drew and gated the 16 pushrods,
+// the 16 levers and the four shafts in their own oracles - test/ohv-pushrod.test.mjs,
+// test/ohv-head.test.mjs, test/ohv-covers.test.mjs - while this row's oracle,
+// `node --test test/valvetrain.test.mjs`, carried no law over a drawn pushrod or a
+// drawn rocker lever at all. The laws below are the train read end to end in this
+// file: a follower's travel into its rod, the rod into its lever, the lever's angle,
+// the two press points, and the events the lobe profile gives its valve. Every
+// measurement comes off the posed meshes this build ships, against the published
+// lifts in src/engine/ohv.js and the published lines in src/engine/layout.js.
+// ---------------------------------------------------------------------------
+
+const KIN = 'P1-G7 OHV-KIN';
+// Two crank degrees: src/engine/ohv.js samples each lobe profile at
+// SPEC.variants.ohv.profileSamples 180 cam steps = 2.0000 cam degrees = 4.0000 crank
+// degrees, so no lift peak and no zero crossing survives a wider step; and cheap
+// enough that each law below walks a whole 720 degree cycle instead of a few poses.
+const KIN_CYCLE = Array.from({ length: 361 }, (_, i) => i * 2);
+
+/** The published axis of one lifter bore / pushrod line, with the two readings a solid
+ *  needs in that frame - cm along the bore, and cm off the axis. The rod lines and the
+ *  lifter bores share this frame, which is what makes their joint a plane. */
+function boreAxis(bank, x, out) {
+  const d = new THREE.Vector3().fromArray(bankUp(bank));
+  const origin = new THREE.Vector3(x, 0, 0).addScaledVector(new THREE.Vector3().fromArray(bankOut(bank)), out);
+  return {
+    d,
+    along: (p) => p.clone().sub(origin).dot(d),
+    offAxis: (p) => { const v = p.clone().sub(origin); return v.addScaledVector(d, -v.dot(d)).length(); },
+  };
+}
+
+const rodAxis = (r) => boreAxis(r.bank, r.x, r.out);
+
+/** The end planes and the widest reach of one drawn solid, measured off its vertices as
+ *  offsets off its own posed centre. src/render/valvetrain.js poses a pushrod and a
+ *  lifter by a pure translation along that axis, so one vertex scan pins both planes to
+ *  the solid and every pose of the cycle can then be read against them. */
+function solidEnds(mesh, frame) {
+  const centre = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld);
+  const at = frame.along(centre);
+  let lo = Infinity, hi = -Infinity, reach = 0;
+  for (const v of worldVerts(mesh)) {
+    const a = frame.along(v);
+    if (a < lo) lo = a;
+    if (a > hi) hi = a;
+    reach = Math.max(reach, frame.offAxis(v));
+  }
+  return { centre, lo: lo - at, hi: hi - at, reach };
+}
+
+test(`${KIN}: the 16 drawn pushrods stand on their own lifter bore axes at the published rod radius, and travel along them by exactly the lift those lifters' lobes publish`, async () => {
+  const L = await ohvLayout();
+  const E = await import('../src/engine/ohv.js');
+  const P = L.ohvPushrods();
+  const built = await ohvBuilt();
+  const rows = P.rods.map((r) => {
+    const mesh = built.group.getObjectByName(`pushrod-cyl${r.cyl}-${r.valve}`);
+    assert.ok(mesh, `the OHV build draws no mesh named pushrod-cyl${r.cyl}-${r.valve} for the published rod line at x ${r.x.toFixed(4)} out ${r.out.toFixed(4)}`);
+    return { r, mesh, cyl: SPEC.cylinders.find((c) => c.num === r.cyl), valve: r.valve, frame: rodAxis(r) };
+  });
+  let worstRadius = 0, worstSpan = 0, worstTravel = 0, worstAt = '';
+  for (const it of rows) {
+    // (a) the solid itself, read off its vertices at four poses spread over the cycle
+    for (const theta of [0, 90, 360, 719]) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const ends = solidEnds(it.mesh, it.frame);
+      if (Math.abs(ends.reach - P.rodRadius) > worstRadius) worstRadius = Math.abs(ends.reach - P.rodRadius);
+      if (Math.abs(ends.hi - ends.lo - it.r.length) > worstSpan) worstSpan = Math.abs(ends.hi - ends.lo - it.r.length);
+      assert.ok(ends.reach <= P.rodRadius + CORNER,
+        `${it.mesh.name} at ${theta} crank deg carries iron ${ends.reach.toFixed(6)} cm off the published bore axis it stands in, against the published rod radius ${P.rodRadius.toFixed(4)} cm - a drawn rod that is not coaxial with its lifter bore cannot push that lifter`);
+    }
+    // (b) the pose law, read off the same solid's ends at every pose of the cycle: the
+    // published from/to are zero-lift planes, and a pushrod moves along its own axis by
+    // exactly the lift its lobe gives the lifter it stands on
+    built.update(0);
+    built.group.updateMatrixWorld(true, true);
+    const rest = solidEnds(it.mesh, it.frame);
+    for (const theta of KIN_CYCLE) {
+      const lift = E.ohvLift(it.cyl, it.valve, theta);
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const centre = it.frame.along(new THREE.Vector3().setFromMatrixPosition(it.mesh.matrixWorld));
+      const errLo = Math.abs(centre + rest.lo - (it.r.from + lift));
+      const errHi = Math.abs(centre + rest.hi - (it.r.to + lift));
+      if (Math.max(errLo, errHi) > worstTravel) {
+        worstTravel = Math.max(errLo, errHi);
+        worstAt = `${it.mesh.name} at ${theta} crank deg at ${lift.toFixed(6)} cm of published lift: drawn lower end ${(centre + rest.lo).toFixed(6)} against the published from ${it.r.from.toFixed(6)} lifted by that lift, drawn upper end ${(centre + rest.hi).toFixed(6)} against the published to ${it.r.to.toFixed(6)}`;
+      }
+    }
+  }
+  assert.ok(worstRadius < CORNER, `a drawn pushrod leaves the published rod radius: the widest vertex off its bore axis differs from ${P.rodRadius.toFixed(4)} cm by ${worstRadius.toExponential(3)} cm`);
+  assert.ok(worstSpan < CORNER, `a drawn pushrod is not the length its published line names: worst span error ${worstSpan.toExponential(3)} cm - a rod that stretches is not a rigid link of this train`);
+  assert.ok(worstTravel < CORNER, `the animation does not pose the pushrods on the published lift law: ${worstAt} is off by ${worstTravel.toExponential(3)} cm`);
+  console.log(`${KIN} pushrods: ${rows.length} drawn rods on ${rows.length} published lifter bore axes, rod radius ${P.rodRadius.toFixed(4)} cm; worst vertex off the published radius ${worstRadius.toExponential(3)} cm, worst length error ${worstSpan.toExponential(3)} cm, worst end-plane-vs-published-lift error ${worstTravel.toExponential(3)} cm over ${KIN_CYCLE.length} crank poses of one 720 degree cycle`);
+});
+
+test(`${KIN}: every drawn pushrod stands on the top face of the lifter it rides - the published joint, the drawn joint, and the joint through the whole cycle`, async () => {
+  const L = await ohvLayout();
+  const P = L.ohvPushrods();
+  const F = L.ohvLifters();
+  const built = await ohvBuilt();
+  let worstPublished = 0;
+  const rows = P.rods.map((r) => {
+    const lifter = F.lifters.find((f) => f.cyl === r.cyl && f.valve === r.valve);
+    assert.ok(lifter, `the published rod line for cyl ${r.cyl} ${r.valve} has no lifter bore to stand on`);
+    const rodMesh = built.group.getObjectByName(`pushrod-cyl${r.cyl}-${r.valve}`);
+    const lifterMesh = built.group.getObjectByName(`lifter-cyl${r.cyl}-${r.valve}`);
+    assert.ok(rodMesh && lifterMesh,
+      `the joint needs both solids for cyl ${r.cyl} ${r.valve}: rod ${rodMesh ? 'drawn' : 'missing'}, lifter ${lifterMesh ? 'drawn' : 'missing'}`);
+    // One axis: src/engine/layout.js puts this rod's line and this lifter's bore on the
+    // same published bore, so their joint is a plane and not a guess.
+    assert.ok(Math.abs(r.out - lifter.axisOut) < CORNER && Math.abs(r.x - lifter.x) < CORNER,
+      `cyl ${r.cyl} ${r.valve}: its rod line stands at x ${r.x.toFixed(4)} out ${r.out.toFixed(4)} while its lifter bore is at x ${lifter.x.toFixed(4)} out ${lifter.axisOut.toFixed(4)} - a rod off its follower's bore presses the bore wall instead of the follower`);
+    // The published joint: the rod's lower end plane is the top face of the follower it
+    // rides. lifter.topMin is that face in the bore's own along coordinate, measured from
+    // the cam axis at this cylinder's station (lifter.axisAlong).
+    const published = lifter.axisAlong + lifter.topMin;
+    const jointGap = Math.abs(r.from - published);
+    if (jointGap > worstPublished) worstPublished = jointGap;
+    assert.ok(jointGap < CORNER,
+      `cyl ${r.cyl} ${r.valve}: the published rod line starts ${r.from.toFixed(6)} along the bore, the top face of the lifter it rides is at ${published.toFixed(6)} - ${jointGap.toFixed(6)} cm between them means this rod either floats above its follower or sinks into it`);
+    return { r, lifter, rodMesh, lifterMesh, frame: rodAxis(r) };
+  });
+  // The drawn joint, pose by pose. Each solid is scanned once at the build pose and from
+  // then on only its centre is read, because src/render/valvetrain.js poses a rod and a
+  // lifter by a pure translation along this very axis.
+  built.update(0);
+  built.group.updateMatrixWorld(true, true);
+  for (const it of rows) {
+    it.restRod = solidEnds(it.rodMesh, it.frame);
+    it.restLifter = solidEnds(it.lifterMesh, it.frame);
+  }
+  // One joint read: each end plane is its solid's rest offset off its own centre plus
+  // where that centre stands at this pose, so both terms stay measured off the solids.
+  const jointGap = (it) => {
+    const rodCentre = it.frame.along(new THREE.Vector3().setFromMatrixPosition(it.rodMesh.matrixWorld));
+    const lifterCentre = it.frame.along(new THREE.Vector3().setFromMatrixPosition(it.lifterMesh.matrixWorld));
+    return (rodCentre + it.restRod.lo) - (lifterCentre + it.restLifter.hi);
+  };
+  let worstDrawn = 0, worstDrift = 0, worstAt = '';
+  for (const it of rows) {
+    built.update(0);
+    built.group.updateMatrixWorld(true, true);
+    const restGap = jointGap(it);
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const gap = jointGap(it);
+      if (Math.abs(gap) > Math.abs(worstDrawn)) {
+        worstDrawn = gap;
+        worstAt = `${it.rodMesh.name} on ${it.lifterMesh.name} at ${theta} crank deg`;
+      }
+      if (Math.abs(gap - restGap) > worstDrift) worstDrift = Math.abs(gap - restGap);
+    }
+  }
+  assert.ok(worstPublished < CORNER,
+    `a published pushrod line does not start on the top face of its own lifter: the widest gap between a rod's from plane and its lifter's published top face is ${worstPublished.toFixed(6)} cm`);
+  assert.ok(Math.abs(worstDrawn) < CORNER,
+    `a drawn pushrod does not stand on its lifter: ${worstAt} reads ${worstDrawn.toFixed(6)} cm of joint - the rod either floats off its follower or is sunk into it`);
+  assert.ok(worstDrift < CORNER,
+    `the pushrod-lifter joint opens or closes as the cycle turns: it moved ${worstDrift.toExponential(3)} cm off the gap the build pose has - a follower that leaves its rod is a follower that does not get lifted, and one that passes its rod is iron through iron`);
+  console.log(`${KIN} pushrod-lifter joints: ${rows.length} joints, published joint gap ${worstPublished.toExponential(3)} cm, widest drawn joint gap ${worstDrawn.toFixed(6)} cm (${worstAt}), widest opening over ${KIN_CYCLE.length} crank poses ${worstDrift.toExponential(3)} cm; every joint sitting in a ${F.boreRadius.toFixed(4)} cm bore carrying a ${F.lifters[0].radius.toFixed(4)} cm follower`);
+});
+
+/** One drawn lever's published turn geometry: its hub on its own shaft line, and the
+ *  bank's own along/out basis for reading a point in the plane that turn happens in. */
+function leverPivot(R, rk, valve) {
+  const shaft = R.shafts.find((s) => s.bank === rk.bank && s.valve === valve);
+  assert.ok(shaft, `no published rocker shaft for bank ${rk.bank} ${valve}`);
+  const up = new THREE.Vector3().fromArray(bankUp(rk.bank));
+  const out = new THREE.Vector3().fromArray(bankOut(rk.bank));
+  const hub = new THREE.Vector3(rk.x, 0, 0).addScaledVector(up, shaft.along).addScaledVector(out, shaft.pivotOut);
+  return {
+    shaft, up, basisOut: out, hub,
+    at: (x, along, o) => new THREE.Vector3(x, 0, 0).addScaledVector(up, along).addScaledVector(out, o),
+    // cm along and cm out of the shaft line, and the radius about it: the shaft line
+    // runs along x, so dropping x is what measures distance to that line
+    along: (p) => p.clone().sub(hub).dot(up),
+    out: (p) => p.clone().sub(hub).dot(out),
+    radius: (p) => Math.hypot(p.clone().sub(hub).dot(up), p.clone().sub(hub).dot(out)),
+    angle: (p) => Math.atan2(p.clone().sub(hub).dot(up), p.clone().sub(hub).dot(out)),
+  };
+}
+
+const wrapHalf = (a) => { let x = a; while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+
+test(`${KIN}: every drawn rocker lever turns about its own published shaft line as one rigid solid, and carries no iron inside the bore that line is machined at`, async () => {
+  const L = await ohvLayout();
+  const R = L.ohvRockerLayout();
+  const K = SPEC.variants.ohv.rocker;
+  const built = await ohvBuilt();
+  // 32nd vertex: the turn is the same for every point of a rigid solid, so a sampled
+  // ring of iron pins the axis exactly - and tmp/8ad-probe11.mjs measured the full scan
+  // against the sampled one and got the same innermost reach to 1e-4 cm.
+  const STEP = 32;
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    for (const rk of R.sides[valve].rockers) {
+      const mesh = built.group.getObjectByName(`rocker-cyl${rk.cyl}-${valve}`);
+      assert.ok(mesh, `the OHV build draws no lever named rocker-cyl${rk.cyl}-${valve} for the published rocker at x ${rk.x.toFixed(4)}`);
+      const pv = leverPivot(R, rk, valve);
+      assert.ok(rk.x >= pv.shaft.x0 - CORNER && rk.x <= pv.shaft.x1 + CORNER,
+        `${mesh.name} stands at x ${rk.x.toFixed(4)} while the shaft journal it turns on runs x ${pv.shaft.x0.toFixed(4)}..${pv.shaft.x1.toFixed(4)} - a lever outside its journal has nothing to turn in`);
+      rows.push({ rk, valve, mesh, pv, pos: mesh.geometry.attributes.position, bank: rk.bank, cyl: rk.cyl });
+    }
+  }
+  // The iron is re-read off the live geometry at every pose, not off a copy taken once:
+  // a drawn lever whose vertices themselves moved would otherwise hide from this law.
+  const readIron = (it) => {
+    const v = new THREE.Vector3();
+    const out = [];
+    for (let i = 0; i < it.pos.count; i += STEP) {
+      v.fromBufferAttribute(it.pos, i).applyMatrix4(it.mesh.matrixWorld);
+      out.push({ r: it.pv.radius(v), a: it.pv.angle(v), x: v.clone().sub(it.pv.hub).x });
+    }
+    return out;
+  };
+  let worstRadius = 0, worstX = 0, worstSpread = 0, innermost = Infinity, outermost = -Infinity;
+  let worstHubGap = 0, hubGapAt = '';
+  let worstAt = '', swingIntake = 0, swingExhaust = 0, swingAt = { intake: '', exhaust: '' };
+  for (const it of rows) {
+    built.update(0);
+    built.group.updateMatrixWorld(true, true);
+    const rest = readIron(it);
+    let leverInner = Infinity;
+    for (const s of rest) {
+      leverInner = Math.min(leverInner, s.r);
+      innermost = Math.min(innermost, s.r);
+      outermost = Math.max(outermost, s.r);
+    }
+    assert.ok(leverInner >= R.shaftBoreR - CORNER,
+      `${it.mesh.name} carries iron ${leverInner.toFixed(6)} cm from the shaft line it turns on, inside the ${R.shaftBoreR.toFixed(4)} cm bore that line is machined at - a lever whose hub is cut smaller than its journal cannot be pressed onto it`);
+    if (leverInner - R.shaftBoreR > worstHubGap) { worstHubGap = leverInner - R.shaftBoreR; hubGapAt = it.mesh.name; }
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const now = readIron(it);
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < now.length; i++) {
+        if (Math.abs(now[i].r - rest[i].r) > worstRadius) {
+          worstRadius = Math.abs(now[i].r - rest[i].r);
+          worstAt = `${it.mesh.name} at ${theta} crank deg: a point of its iron moved to ${now[i].r.toFixed(6)} cm from the shaft line against ${rest[i].r.toFixed(6)} cm at the build pose`;
+        }
+        worstX = Math.max(worstX, Math.abs(now[i].x - rest[i].x));
+        const d = wrapHalf(now[i].a - rest[i].a);
+        lo = Math.min(lo, d);
+        hi = Math.max(hi, d);
+      }
+      // every sampled point of one lever turns by the same angle, or the solid bent
+      worstSpread = Math.max(worstSpread, hi - lo);
+      const turn = (lo + hi) / 2;
+      const best = it.valve === 'intake' ? swingIntake : swingExhaust;
+      if (Math.abs(turn) > Math.abs(best)) {
+        if (it.valve === 'intake') swingIntake = turn; else swingExhaust = turn;
+        swingAt[it.valve] = `${it.mesh.name} at ${theta} crank deg`;
+      }
+    }
+  }
+  assert.ok(worstRadius < CORNER, `a drawn lever does not keep its iron at a fixed reach of its shaft line: ${worstAt} is off by ${worstRadius.toExponential(3)} cm - that lever is not turning about the line its shaft is bored at`);
+  assert.ok(worstX < CORNER, `a drawn lever slid along its shaft line as the cycle turned: the widest shift was ${worstX.toExponential(3)} cm - a lever that walks down its journal presses nothing, and it walks out of its support`);
+  assert.ok(worstHubGap < CORNER, `a drawn lever's hub does not ride its journal: ${hubGapAt} stops ${worstHubGap.toFixed(6)} cm short of the ${R.shaftBoreR.toFixed(4)} cm bore its shaft line is machined at - a lever whose iron never reaches its journal is turned by nothing`);
+  assert.ok(worstSpread < CORNER, `one lever's sampled iron turned by different amounts: the widest disagreement inside a single lever was ${worstSpread.toExponential(3)} rad - a rocker that flexes across its own arms is not a rigid lever`);
+  console.log(`${KIN} lever turns: ${rows.length} drawn levers, drawn iron ${innermost.toFixed(6)}..${outermost.toFixed(6)} cm about the shaft line against the ${R.shaftBoreR.toFixed(4)} cm bore it turns in and the ${(R.shaftBoreR + K.castWall).toFixed(4)} cm hub; worst reach invariance ${worstRadius.toExponential(3)} cm, worst shift along the line ${worstX.toExponential(3)} cm, widest turn disagreement inside one lever ${worstSpread.toExponential(3)} rad, hub-to-journal gap ${worstHubGap.toExponential(3)} cm; widest turn over the cycle intake ${(swingIntake / DEG).toFixed(4)} deg (${swingAt.intake}), exhaust ${(swingExhaust / DEG).toFixed(4)} deg (${swingAt.exhaust})`);
+});
+
+test(`${KIN}: every drawn lever stands on its two published press points and turns by exactly its follower's travel over its shaft's published pushrod arm, in the sense that opens its valve`, async () => {
+  const L = await ohvLayout();
+  const E = await import('../src/engine/ohv.js');
+  const { valveAxisDir } = await import('../src/engine/timing.js');
+  const R = L.ohvRockerLayout();
+  const P = L.ohvPushrods();
+  const built = await ohvBuilt();
+  // The baked geometry IS the lift-0 pose: src/render/valvetrain.js poses a lever by
+  // q = sgn * ohvLift(...) / armPushrod about its shaft line, and at zero lift that is
+  // the identity. So the baked iron is what the published route promises, and every
+  // posed vertex is that promise turned by this lever's own lift.
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    const side = R.sides[valve];
+    for (const rk of side.rockers) {
+      const mesh = built.group.getObjectByName(`rocker-cyl${rk.cyl}-${valve}`);
+      assert.ok(mesh, `the OHV build draws no lever named rocker-cyl${rk.cyl}-${valve}`);
+      const pv = leverPivot(R, rk, valve);
+      const rod = P.rods.find((r) => r.cyl === rk.cyl && r.valve === valve);
+      assert.ok(rod, `no published pushrod line feeds the lever at cyl ${rk.cyl} ${valve}`);
+      const tip = rk.route.arm.at(-1);
+      const pos = mesh.geometry.attributes.position;
+      // pv.angle is the lever's own polar reading about its shaft line, taken off
+      // the helper's closure so no key of the returned object can shadow the basis.
+      const polar = pv.angle;
+      const bake = (i) => new THREE.Vector3().fromBufferAttribute(pos, i);
+      const posed = (i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      const press = { pad: pv.at(rod.x, rod.to, rod.out), tip: pv.at(tip.x, tip.along, tip.out) };
+      let padI = -1, padD = Infinity, tipI = -1, tipD = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const v = bake(i);
+        const dp = v.distanceTo(press.pad);
+        if (dp < padD) { padD = dp; padI = i; }
+        const dt = v.distanceTo(press.tip);
+        if (dt < tipD) { tipD = dt; tipI = i; }
+      }
+      rows.push({ rk, valve, mesh, pv, side, polar, bake, posed, press, padI, padD, tipI, tipD, cyl: SPEC.cylinders.find((c) => c.num === rk.cyl), bank: rk.bank });
+    }
+  }
+  // (a) the baked lever iron stands on the press points its published route names
+  let worstPress = 0, pressAt = '';
+  for (const it of rows) {
+    for (const [which, d] of [['pad', it.padD], ['tip', it.tipD]]) {
+      if (d > worstPress) { worstPress = d; pressAt = `${it.mesh.name} ${which}`; }
+      assert.ok(d < CORNER,
+        `${it.mesh.name}: the closest iron to its published ${which} press point is ${d.toFixed(6)} cm away - src/engine/layout.js ohvRockerLayout() ends this arm at that point, and iron that is not there means the train does not deliver the cm its own route publishes`);
+    }
+  }
+  // (b) the turn: this lever's own lift, over this shaft's own published pushrod arm
+  let worstArc = 0, arcAt = '';
+  for (const it of rows) {
+    const a0 = it.polar(it.bake(it.padI));
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const turn = wrapHalf(it.polar(it.posed(it.padI)) - a0);
+      const lift = E.ohvLift(it.cyl, it.valve, theta);
+      const err = Math.abs(Math.abs(turn) * it.side.armPushrod - lift);
+      if (err > worstArc) {
+        worstArc = err;
+        arcAt = `${it.mesh.name} at ${theta} crank deg: its iron swept ${Math.abs(turn).toFixed(9)} rad, which over the published arm ${it.side.armPushrod.toFixed(6)} cm is ${(Math.abs(turn) * it.side.armPushrod).toFixed(6)} cm of follower travel against the ${lift.toFixed(6)} cm this lobe publishes`;
+      }
+    }
+  }
+  assert.ok(worstArc < CORNER, `a drawn lever's turn does not pay for its follower's travel: ${arcAt} is off by ${worstArc.toExponential(3)} cm - a lever angle that is not lift over arm delivers a valve lift the cam never ground`);
+  // (c) the sense: one shaft, one turn direction, and that direction opens each valve
+  const senses = {};
+  let worstTip = 0, tipAt = '', wrongSense = '';
+  for (const it of rows) {
+    let peakTh = 0, peak = -1;
+    for (const theta of KIN_CYCLE) {
+      const lift = E.ohvLift(it.cyl, it.valve, theta);
+      if (lift > peak) { peak = lift; peakTh = theta; }
+    }
+    built.update(peakTh);
+    built.group.updateMatrixWorld(true, true);
+    const a0 = it.polar(it.bake(it.padI));
+    const sgn = Math.sign(wrapHalf(it.polar(it.posed(it.padI)) - a0));
+    const key = `${it.bank} ${it.valve}`;
+    if (senses[key] === undefined) senses[key] = sgn;
+    assert.ok(senses[key] === sgn, `${it.mesh.name} turns with sense ${sgn} while its shaft-mates turn with ${senses[key]} - levers on one journal cannot split`);
+    const dir = new THREE.Vector3().fromArray(valveAxisDir(it.cyl, it.valve));
+    const disp = it.posed(it.tipI).sub(it.bake(it.tipI));
+    const along = disp.dot(dir);
+    if (along > 0 && !wrongSense) wrongSense = `${it.mesh.name} at its peak lift ${peak.toFixed(6)} cm moved its tip iron ${along.toFixed(6)} cm AGAINST the way its valve travels - that lever closes its valve instead of opening it`;
+    const want = -E.ohvValveLift(it.cyl, it.valve, peakTh);
+    if (Math.abs(along - want) > worstTip) { worstTip = Math.abs(along - want); tipAt = `${it.mesh.name} at ${peakTh} crank deg at ${want.toFixed(6)} cm of published valve lift`; }
+  }
+  assert.ok(!wrongSense, wrongSense);
+  console.log(`${KIN} lever turns against the lift: ${rows.length} levers, baked iron within ${worstPress.toFixed(6)} cm of its published press points, worst |turn x armPushrod - ohvLift| ${worstArc.toExponential(3)} cm over ${KIN_CYCLE.length} crank poses; turn senses ${Object.entries(senses).map(([k, v]) => `${k} ${v > 0 ? '+' : '-'}1`).join(', ')}; tip iron travels the valve axis to within ${worstTip.toFixed(6)} cm of the published valve lift at the peak pose (${tipAt})`);
+});
+
+test(`${KIN}: each drawn lever carries its press iron along the arc of its own press radius, and the gap between that arc and the linear drive angle it is driven at stays inside the wall iron the lever is cast at (issue #79)`, async () => {
+  const L = await ohvLayout();
+  const E = await import('../src/engine/ohv.js');
+  const { valveAxisDir } = await import('../src/engine/timing.js');
+  const R = L.ohvRockerLayout();
+  const P = L.ohvPushrods();
+  const built = await ohvBuilt();
+  const K = SPEC.variants.ohv.rocker;
+  // The travel one turn t about the shaft line produces at a press point sitting `a` cm
+  // out of that line and `o` cm along x off the lever's own plane through its hub, read
+  // along the axis that press works against. tmp/8ad-probe19.mjs measured this form
+  // against the drawn iron on all 16 levers: 5.258e-7 cm (pad side) and 6.087e-8 cm
+  // (tip side), and the other sign of the o-term misses the drawn iron by 1.420e-1 cm.
+  const moved = (q, t, dir, pv) => {
+    const s = Math.sin(t), c = Math.cos(t);
+    return (q.a * (c - 1) + q.o * s) * dir.dot(pv.up) + (q.o * (c - 1) - q.a * s) * dir.dot(pv.basisOut);
+  };
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    const side = R.sides[valve];
+    for (const rk of side.rockers) {
+      const mesh = built.group.getObjectByName(`rocker-cyl${rk.cyl}-${valve}`);
+      assert.ok(mesh, `the OHV build draws no lever named rocker-cyl${rk.cyl}-${valve}`);
+      const pv = leverPivot(R, rk, valve);
+      const rod = P.rods.find((r) => r.cyl === rk.cyl && r.valve === valve);
+      const tip = rk.route.arm.at(-1);
+      const cyl = SPEC.cylinders.find((c) => c.num === rk.cyl);
+      const pad = { a: rod.to - pv.shaft.along, o: rod.out - pv.shaft.pivotOut, dir: pv.up.clone(), arm: side.armPushrod };
+      const tipP = { a: tip.along - pv.shaft.along, o: tip.out - pv.shaft.pivotOut, dir: new THREE.Vector3().fromArray(valveAxisDir(cyl, valve)), arm: side.armValve };
+      const pos = mesh.geometry.attributes.position;
+      const bake = (i) => new THREE.Vector3().fromBufferAttribute(pos, i);
+      const posed = (i) => bake(i).applyMatrix4(mesh.matrixWorld);
+      const press = [pv.at(rod.x, rod.to, rod.out), pv.at(tip.x, tip.along, tip.out)];
+      let padI = -1, padD = Infinity, tipI = -1, tipD = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const dp = bake(i).distanceTo(press[0]); if (dp < padD) { padD = dp; padI = i; }
+        const dt = bake(i).distanceTo(press[1]); if (dt < tipD) { tipD = dt; tipI = i; }
+      }
+      rows.push({ rk, valve, mesh, pv, pad, tipP, cyl, bake, posed, padI, tipI, press, padD, tipD });
+    }
+  }
+  // (a) the drawn press iron IS that closed form: its travel along its own press axis
+  // matches what a turn at the published press offsets produces
+  let worstForm = 0, formAt = '';
+  for (const it of rows) {
+    const a0 = it.pv.angle(it.bake(it.padI));
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const t = wrapHalf(it.pv.angle(it.posed(it.padI)) - a0);
+      const here = [
+        [Math.abs(it.posed(it.padI).sub(it.bake(it.padI)).dot(it.pad.dir) - moved(it.pad, t, it.pad.dir, it.pv)), 'pad'],
+        [Math.abs(it.posed(it.tipI).sub(it.bake(it.tipI)).dot(it.tipP.dir) - moved(it.tipP, t, it.tipP.dir, it.pv)), 'tip'],
+      ];
+      for (const [err, which] of here) {
+        if (err > worstForm) { worstForm = err; formAt = `${it.mesh.name} ${which} at ${theta} crank deg`; }
+      }
+    }
+  }
+  assert.ok(worstForm < CORNER, `the travel a drawn press iron takes along its press axis is not the arc of its own press radius: ${formAt} disagreed with the closed form of a turn about the shaft line by ${worstForm.toExponential(3)} cm - the press points src/engine/layout.js publishes are then not the points this train presses with`);
+  // (b) the contact budget: what each press iron actually travels against what its
+  // follower is published to travel, at every pose, and that budget against the wall
+  // iron this lever is cast at. The budget is the arc-minus-linear term of the same
+  // published press geometry, computed here from layout numbers only.
+  const allowance = K.castWall;
+  let worstPad = 0, padAt = '', worstTip = 0, tipAt = '', worstSplitPad = 0, worstSplitTip = 0, splitAt = '';
+  let loadedPad = 0, loadedTip = 0, worstIdle = 0, idleAt = '', worstSameTurn = 0, sameTurnAt = '';
+  let widestTurn = 0, widestTurnAt = 0;
+  for (const it of rows) {
+    const a0 = it.pv.angle(it.bake(it.padI));
+    const byTurn = new Map();
+    for (const theta of KIN_CYCLE) {
+      built.update(theta);
+      built.group.updateMatrixWorld(true, true);
+      const t = wrapHalf(it.pv.angle(it.posed(it.padI)) - a0);
+      const lift = E.ohvLift(it.cyl, it.valve, theta);
+      const vLift = E.ohvValveLift(it.cyl, it.valve, theta);
+      const dPad = it.posed(it.padI).sub(it.bake(it.padI)).dot(it.pad.dir);
+      const dTip = it.posed(it.tipI).sub(it.bake(it.tipI)).dot(it.tipP.dir);
+      const budPad = Math.abs(dPad - lift);
+      const budTip = Math.abs(dTip + vLift);
+      if (budPad > worstPad) { worstPad = budPad; padAt = `${it.mesh.name} at ${theta} crank deg at ${lift.toFixed(6)} cm of follower travel`; }
+      if (budTip > worstTip) { worstTip = budTip; tipAt = `${it.mesh.name} at ${theta} crank deg at ${vLift.toFixed(6)} cm of valve lift`; }
+      const arcPad = Math.abs(moved(it.pad, t, it.pad.dir, it.pv) - it.pad.arm * t);
+      const arcTip = Math.abs(moved(it.tipP, t, it.tipP.dir, it.pv) + it.tipP.arm * t);
+      const splitPad = Math.abs(budPad - arcPad);
+      const splitTip = Math.abs(budTip - arcTip);
+      if (splitPad > worstSplitPad) worstSplitPad = splitPad;
+      if (splitTip > worstSplitTip) { worstSplitTip = splitTip; splitAt = `${it.mesh.name} at ${theta}`; }
+      // (c) the budget's shape: it is a function of this lever's turn and nothing
+      // else, so poses sharing a turn must share a budget. The zero-turn number is
+      // reported, not asserted: the split clause above already forces the budget to
+      // the closed form, which is 0 at zero turn - an assertion guarded on
+      // |turn| < 1e-9 could not be broken by any control and was dropped for that.
+      if (lift > 1e-9) loadedPad++;
+      if (vLift > 1e-9) loadedTip++;
+      if (lift <= 1e-9 && Math.abs(t) < 1e-9) {
+        if (budPad > worstIdle) { worstIdle = budPad; idleAt = `${it.mesh.name} at ${theta} crank deg`; }
+      }
+      const key = t.toFixed(9);
+      const seen = byTurn.get(key);
+      if (seen) {
+        const gap = Math.max(Math.abs(seen.pad - budPad), Math.abs(seen.tip - budTip));
+        if (gap > worstSameTurn) {
+          worstSameTurn = gap;
+          sameTurnAt = `${it.mesh.name} at ${theta} and at ${seen.theta} crank deg both turn ${t.toFixed(6)} rad`;
+        }
+      } else byTurn.set(key, { pad: budPad, tip: budTip, theta });
+      if (Math.abs(t) > widestTurn) { widestTurn = Math.abs(t); widestTurnAt = theta; }
+    }
+  }
+  assert.ok(loadedPad >= 8 && loadedTip >= 8, `the press joints were not loaded enough to budget: ${loadedPad} follower-loaded and ${loadedTip} valve-loaded poses over ${rows.length} levers and ${KIN_CYCLE.length} crank poses - a budget measured on poses that carry nothing is not a budget`);
+  assert.ok(worstPad < allowance, `the pad press iron of a drawn lever travels ${worstPad.toFixed(6)} cm away from the follower travel its shaft's arm publishes (${padAt}) - the train may spend at most the ${allowance.toFixed(4)} cm wall iron src/engine/spec.js casts this lever at before a press point misses its own pad (issue #79 owns the arc-vs-linear drive angle this shortfall comes from)`);
+  assert.ok(worstTip < allowance, `the tip press iron of a drawn lever travels ${worstTip.toFixed(6)} cm away from the valve lift it publishes (${tipAt}) - against the same ${allowance.toFixed(4)} cm cast-wall allowance; issue #79 owns the arc-vs-linear drive angle that leaves this shortfall`);
+  assert.ok(worstSplitPad < CORNER && worstSplitTip < CORNER, `the press contact budget is not the arc-minus-linear term it is named for: at ${splitAt} the measured budget and the closed form of the published press geometry disagreed by ${Math.max(worstSplitPad, worstSplitTip).toExponential(3)} cm`);
+  assert.ok(worstSameTurn < CORNER, `a drawn lever's press contact budget is not a function of its turn alone: ${sameTurnAt} carried budgets ${worstSameTurn.toExponential(3)} cm apart - a shortfall that changes at a fixed angle is not the arc of a press radius`);
+  console.log(`${KIN} press arcs: ${rows.length} levers over ${KIN_CYCLE.length} crank poses, ${loadedPad} follower-loaded and ${loadedTip} valve-loaded; drawn press travel vs the closed form of a turn at the published press offsets ${worstForm.toExponential(3)} cm; contact budget pad ${worstPad.toFixed(6)} cm (${padAt}) and tip ${worstTip.toFixed(6)} cm (${tipAt}) against the ${allowance.toFixed(4)} cm cast-wall allowance; budget as arc-minus-linear term pad ${worstSplitPad.toExponential(3)} cm tip ${worstSplitTip.toExponential(3)} cm; budget at the dwell poses ${worstIdle.toFixed(6)} cm (${idleAt}); same-turn budget disagreement ${worstSameTurn.toExponential(3)} cm over ${rows.length} levers; widest turn ${(widestTurn / DEG).toFixed(4)} deg at ${widestTurnAt} crank deg; issue #79 owns what drive angle a pad riding its own arc would need`);
+});
+
+test(`${KIN}: every valve of this train opens once and closes once per 720 at the crank angles its lobe profile is ground at, on its own cylinder's cycle, and the drawn valve iron leaves its seat at those same angles`, async () => {
+  const E = await import('../src/engine/ohv.js');
+  const L = await ohvLayout();
+  const R = L.ohvRockerLayout();
+  const built = await ohvBuilt();
+  const wrap = (a) => ((a % 720) + 720) % 720;
+  const STEP = 2;
+  // One valve event read in the global crank frame. The lobe profile in
+  // src/engine/ohv.js is ground from SPEC.valves' four published crank angles, so
+  // an open window read here must land on those angles, not beside them.
+  const read = (cyl, valve, lift) => {
+    const at = (th) => lift(cyl, valve, wrap(th));
+    const starts = [], ends = [];
+    for (let i = 0; i < 360; i++) {
+      const c = i * STEP, prev = i === 0 ? -STEP : c - STEP;
+      if (at(c) > 0 && at(prev) === 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (at(m) > 0) hi = m; else lo = m; }
+        starts.push(wrap(hi));
+      }
+      if (at(c) === 0 && at(prev) > 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (at(m) > 0) lo = m; else hi = m; }
+        ends.push(wrap(lo));
+      }
+    }
+    // one maximum inside the window: refine it by trisection off the 2 deg scan
+    let coarse = 0, best = -1;
+    for (let i = 0; i < 360; i++) { const l = at(i * STEP); if (l > best) { best = l; coarse = i * STEP; } }
+    let lo = coarse - STEP, hi = coarse + STEP;
+    for (let k = 0; k < 80; k++) {
+      const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+      if (at(m1) < at(m2)) lo = m1; else hi = m2;
+    }
+    const peakAt = wrap((lo + hi) / 2), peak = at(peakAt);
+    const open = starts.length ? starts[0] : NaN;
+    const duration = starts.length && ends.length ? wrap(ends[0] - starts[0]) : NaN;
+    return { ...starts, ends, open, duration, peakAt, peak, count: starts.length };
+  };
+  const rows = [];
+  for (const valve of ['intake', 'exhaust']) {
+    for (const rk of R.sides[valve].rockers) {
+      // src/engine/ohv.js takes a cylinder, not its number: ohvLift() reads the
+      // cylinder's own bank to find its lobe's follower azimuth.
+      const C = SPEC.cylinders.find((c) => c.num === rk.cyl);
+      rows.push({ cyl: C, num: rk.cyl, valve, pub: read(C, valve, E.ohvValveLift), fol: read(C, valve, E.ohvLift), rk });
+    }
+  }
+  // (a) one window per valve per 720, at the four ground angles SPEC.valves publishes
+  let badCount = '', worstEdge = 0, edgeAt = '', worstDur = 0, durAt = '';
+  for (const r of rows) {
+    if (r.pub.count !== 1) badCount = `${badCount} cyl${r.num}-${r.valve} ${r.pub.count}`;
+    const wantOpen = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeOpen : V.exhaustOpen);
+    const wantClose = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeClose : V.exhaustClose);
+    const dOpen = Math.abs(wrap(r.pub.open - wantOpen + 360) - 360);
+    const dEnd = Math.abs(wrap(r.pub.ends[0] - wantClose + 360) - 360);
+    if (Math.max(dOpen, dEnd) > worstEdge) { worstEdge = Math.max(dOpen, dEnd); edgeAt = `cyl${r.num}-${r.valve} opens at ${r.pub.open.toFixed(4)} and closes at ${r.pub.ends[0].toFixed(4)} against ${wantOpen.toFixed(4)}/${wantClose.toFixed(4)}`; }
+    const wantDur = eventDuration(r.valve);
+    if (Math.abs(r.pub.duration - wantDur) > worstDur) { worstDur = Math.abs(r.pub.duration - wantDur); durAt = `cyl${r.num}-${r.valve} ${r.pub.duration.toFixed(4)} deg against the published ${wantDur}`; }
+  }
+  assert.ok(!badCount, `an OHV valve does not open exactly once per 720 crank degrees:${badCount} - a lobe that events twice or never is not the profile SPEC.valves grounds (issue #8 item 3)`);
+  assert.ok(worstEdge < 1e-3, `an OHV valve event does not land on the ground angles it is published at: ${edgeAt} differs by ${worstEdge.toFixed(6)} crank deg from SPEC.valves intakeOpen/intakeClose/exhaustOpen/exhaustClose`);
+  assert.ok(worstDur < 1e-3, `an OHV lobe's duration is not the published one: ${durAt} differs by ${worstDur.toFixed(6)} crank deg - timing.js eventDuration() and the grind src/engine/ohv.js machines are then not the same number`);
+  // (b) the event's height and where it peaks: the nose passes the follower at the
+  // published mid-event angle, the valve reaches exactly SPEC.valves.maxLift, and the
+  // cam's own grind is that lift over the published rocker lever.
+  let worstPeak = 0, peakAt = '', worstMid = 0, midAt = '', worstGrind = 0, grindAt = '';
+  const exhaustPeaks = [], intakePeaks = [];
+  for (const r of rows) {
+    const wantMid = crankEvent(r.cyl, eventMid(r.valve));
+    const dMid = Math.abs(wrap(r.pub.peakAt - wantMid + 360) - 360);
+    if (dMid > worstMid) { worstMid = dMid; midAt = `cyl${r.num}-${r.valve} peaks at ${r.pub.peakAt.toFixed(4)} against ${wantMid.toFixed(4)} crank deg`; }
+    if (Math.abs(r.pub.peak - V.maxLift) > worstPeak) { worstPeak = Math.abs(r.pub.peak - V.maxLift); peakAt = `cyl${r.num}-${r.valve} ${r.pub.peak.toFixed(6)} cm at ${r.pub.peakAt.toFixed(2)} crank deg`; }
+    if (Math.abs(r.fol.peak * SPEC.variants.ohv.rockerRatio - r.pub.peak) > worstGrind) { worstGrind = Math.abs(r.fol.peak * SPEC.variants.ohv.rockerRatio - r.pub.peak); grindAt = `cyl${r.num}-${r.valve}`; }
+    (r.valve === 'exhaust' ? exhaustPeaks : intakePeaks).push({ num: r.num, at: r.pub.peakAt });
+  }
+  assert.ok(worstPeak < 1e-4, `an OHV valve event does not reach the published lift: ${peakAt} against SPEC.valves.maxLift ${V.maxLift} cm - the grind derived as maxLift/rockerRatio is then not what this cam carries`);
+  assert.ok(worstMid < 1e-3, `an OHV lobe's nose does not pass its follower at the published mid-event angle: ${midAt} differs by ${worstMid.toFixed(6)} crank deg (issue #8 item 3)`);
+  assert.ok(worstGrind < 1e-4, `the follower peak of ${grindAt} times the published rocker lever is not this valve's peak lift - the lobe and the lever no longer describe one train`);
+  // (c) the 16 events sit on their own cylinders' cycles: 8 exhaust peaks and 8 intake
+  // peaks, each row 90 crank degrees apart, the two rows 231 crank degrees apart.
+  const rowSpread = (list, name) => {
+    const a = list.map((e) => e.at).sort((x, y) => x - y);
+    let worst = 0, at = '';
+    for (let i = 0; i < a.length; i++) {
+      const gap = wrap(a[(i + 1) % a.length] - a[i]);
+      if (Math.abs(gap - 90) > worst) { worst = Math.abs(gap - 90); at = `cyl${list.find((e) => e.at === a[i]).num} to ${list.find((e) => e.at === a[(i + 1) % a.length]).num} at ${gap.toFixed(4)} deg`; }
+    }
+    assert.ok(a.length === 8, `the ${name} events of this train number ${a.length} instead of 8 - one per cylinder`);
+    assert.ok(worst < 1e-3, `the ${name} events of this train are not 90 crank degrees apart the way the cylinders stand: ${at}`);
+    return a[0];
+  };
+  rowSpread(exhaustPeaks, 'exhaust');
+  rowSpread(intakePeaks, 'intake');
+  // Per cylinder the two events of its own cycle stand at the published separation:
+  // the mid-event angles of SPEC.valves' four ground angles, 231 crank degrees.
+  const wantSep = Math.abs(wrap(eventMid('intake') - eventMid('exhaust') + 360) - 360);
+  const byCyl = new Map();
+  for (const r of rows) { const e = byCyl.get(r.num) ?? {}; e[r.valve] = r.pub.peakAt; byCyl.set(r.num, e); }
+  let worstSep = 0, sepAt = '';
+  for (const [num, e] of byCyl) {
+    const d = Math.abs(wrap(e.intake - e.exhaust + 360) - 360);
+    if (Math.abs(d - wantSep) > worstSep) {
+      worstSep = Math.abs(d - wantSep);
+      sepAt = `cyl${num}: its exhaust peaks at ${e.exhaust.toFixed(4)} and its intake at ${e.intake.toFixed(4)} crank deg`;
+    }
+  }
+  assert.ok(worstSep < 1e-3, `a cylinder's two valve events are not the ${wantSep.toFixed(4)} crank degrees apart its published ground angles give: ${sepAt} is off by ${worstSep.toFixed(6)} crank deg - the lobes of one cylinder are indexed off its own cycle (issue #8 item 3)`);
+  // (d) the drawn iron: the valve solid this lever presses leaves its published rest
+  // pose at the same angles the profile opens and closes at. Measured on the drawn tip
+  // landmark - the vertex nearest this lever's own published tip press point - not on
+  // the group origin the pose is written to.
+  let drawnWorst = 0, drawnAt = '', drawnNone = '';
+  for (const r of rows) {
+    const valveG = built.group.getObjectByName(`valve-cyl${r.num}-${r.valve}`);
+    if (!valveG) { drawnNone = `${drawnNone} valve-cyl${r.num}-${r.valve}`; continue; }
+    // the retainer is the iron this lever's tip presses, so it is the solid whose
+    // leaving and returning is the drawn event
+    const solid = valveG.children.find((c) => c.geometry && c.userData?.part === 'valve retainer');
+    assert.ok(solid, `${valveG.name} carries no valve retainer solid to read the event off (children: ${valveG.children.map((c) => c.userData?.part ?? c.name).join(', ')})`);
+    const C = r.cyl;
+    const dir = new THREE.Vector3().fromArray(valveAxisDir(C, r.valve));
+    const up = new THREE.Vector3().fromArray(bankUp(r.rk.bank));
+    const ou = new THREE.Vector3().fromArray(bankOut(r.rk.bank));
+    const e = r.rk.route.arm.at(-1);
+    const tipW = new THREE.Vector3(e.x, 0, 0).addScaledVector(up, e.along).addScaledVector(ou, e.out);
+    built.update(r.pub.peakAt);
+    built.group.updateMatrixWorld(true, true);
+    const vp = solid.geometry.attributes.position;
+    let idx = 0, best = Infinity;
+    for (let i = 0; i < vp.count; i++) {
+      const d = new THREE.Vector3().fromBufferAttribute(vp, i).applyMatrix4(solid.matrixWorld).distanceTo(tipW);
+      if (d < best) { best = d; idx = i; }
+    }
+    const bake = () => new THREE.Vector3().fromBufferAttribute(vp, idx);
+    // rest = the drawn pose at a pose this valve is closed at; its published lift is
+    // exactly 0 there, and the pose law is a pure function of crank angle.
+    const restTh = wrap(crankEvent(r.cyl, r.valve === 'intake' ? 180 : 540));
+    built.update(restTh);
+    built.group.updateMatrixWorld(true, true);
+    const restVert = bake().applyMatrix4(solid.matrixWorld).clone();
+    const openAt = (th) => {
+      built.update(wrap(th));
+      built.group.updateMatrixWorld(true, true);
+      return -bake().applyMatrix4(solid.matrixWorld).sub(restVert).dot(dir);
+    };
+    const starts = [], ends = [];
+    for (let i = 0; i < 360; i++) {
+      const c = i * STEP, prev = i === 0 ? -STEP : c - STEP;
+      const cur = Math.max(0, openAt(c)), was = Math.max(0, openAt(prev));
+      if (cur > 0 && was === 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (openAt(m) > 0) hi = m; else lo = m; }
+        starts.push(wrap(hi));
+      }
+      if (cur === 0 && was > 0) {
+        let lo = prev, hi = c;
+        for (let k = 0; k < 44 && hi - lo > 1e-9; k++) { const m = (lo + hi) / 2; if (openAt(m) > 0) lo = m; else hi = m; }
+        ends.push(wrap(lo));
+      }
+    }
+    if (starts.length !== 1 || ends.length !== 1) { drawnNone = `${drawnNone} ${valveG.name} (${starts.length} drawn openings)`; continue; }
+    const wantOpen = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeOpen : V.exhaustOpen);
+    const wantClose = crankEvent(r.cyl, r.valve === 'intake' ? V.intakeClose : V.exhaustClose);
+    const dO = Math.abs(wrap(starts[0] - wantOpen + 360) - 360);
+    const dC = Math.abs(wrap(ends[0] - wantClose + 360) - 360);
+    if (Math.max(dO, dC) > drawnWorst) {
+      drawnWorst = Math.max(dO, dC);
+      drawnAt = `${valveG.name} (landmark ${best.toFixed(4)} cm off its lever's tip press point) opens at ${starts[0].toFixed(4)} and closes at ${ends[0].toFixed(4)} against ${wantOpen.toFixed(4)}/${wantClose.toFixed(4)} crank deg`;
+    }
+  }
+  assert.ok(!drawnNone, `a drawn OHV valve cannot be measured against its own event:${drawnNone} - the train would then press iron this gate cannot see`);
+  assert.ok(drawnWorst < 1e-3, `the drawn valve iron leaves and returns to its rest pose off the published event: ${drawnAt} differs by ${drawnWorst.toFixed(6)} crank deg - the lever presses the iron at a timing its own lobe profile does not publish`);
+  console.log(`${KIN} valve events: 16 valves, one window each per 720, worst edge off the published ground angles ${worstEdge.toFixed(6)} crank deg, worst duration off eventDuration ${worstDur.toFixed(6)} crank deg; peaks ${worstPeak.toFixed(6)} cm off SPEC.valves.maxLift ${V.maxLift}, nose worst ${worstMid.toFixed(6)} crank deg off eventMid, grind disagreement ${worstGrind.toExponential(3)} cm; 16 events in two 90 deg rows, per-cylinder intake/exhaust peak separation worst ${worstSep.toFixed(6)} crank deg off ${wantSep.toFixed(4)}; drawn iron worst ${drawnWorst.toFixed(6)} crank deg off its published open/close`);
 });
