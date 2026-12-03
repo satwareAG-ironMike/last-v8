@@ -386,7 +386,32 @@ export const SPEC = {
     },
   },
 
-  ignitionAdvance: 14, // crank degrees BTDC the spark fires
+  // ---- ignition timing (Phase 2, the V12 form of row P1-G3/P1-G4): the base is
+  // one named value, the two advance curves and the manifold load model keep every
+  // breakpoint here. Carried from `v12.0.0`'s bare `ignitionAdvance: 14`, which this
+  // block replaces so there is one authority for the spark, not two. The curve
+  // shapes are ordinary small-block distributor behaviour: mechanical advance starts
+  // just above idle and reaches its cap below mid-range, vacuum advance only lives at
+  // part throttle, and a distributor carries a total-advance limit. On this engine the
+  // ceiling is also a geometry law: 12 pulses 60 crank degrees apart, so a spark may
+  // not be shifted 60 deg or more past the TDC it is timed to.
+  ignition: {
+    baseDeg: 14, // crank degrees BTDC the spark fires at idle - v12.0.0's value
+    burnDeg: 20, // crank degrees the spark flash stays visible after power TDC
+    maxTotalDeg: 40, // total-advance limit: base + centrifugal + vacuum is clamped here
+    centri: { startRpm: 800, fullRpm: 3200, maxDeg: 18 },
+    vacuum: { startKpa: 25, fullKpa: 60, maxDeg: 12 },
+    // Manifold model: two documented corners, a linear blend between them.
+    //   closed throttle - the deepest vacuum, falling away as rpm rises because
+    //     the same charge must be pulled past the same plate more times a second.
+    //   wide-open throttle - the manifold sits near atmospheric and only the
+    //     induction pumping loss remains, which grows with rpm.
+    // rpmRef: the crank speed both corners are measured at, so the blend is a
+    // fraction of the product's own surface instead of a typed constant. It is the
+    // same fact src/engine/animation.js publishes as RPM_MAX, and
+    // test/ignition.test.mjs asserts the two names agree.
+    vacuumModel: { atmKpa: 101.325, closedKpa: 88, closedFall: 0.25, wotLossKpa: 20, rpmRef: 4000 },
+  },
 
   // Firing pulses exactly 60 crank degrees apart: 1-6-5-10-9-2-4-3-8-7-12-11.
   // The order is not typed in here: it is what timing.firingOrder() derives from
