@@ -12,11 +12,13 @@ import {
   valveSeatPoint, camAxisPoint,
 } from '../engine/timing.js';
 import { latheX } from './parts.js';
-import { extrude, alignX, alignYTo, sprocketGeometry, springGeometry } from './primitives.js';
+import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry } from './primitives.js';
+import { bandIndexOf, bandCentreX, chainLayout, gapCutR, tipRadius } from '../engine/drive.js';
 
 const H = SPEC.head;
 const V = SPEC.valves;
 const CAM = SPEC.cam;
+const CH = SPEC.chain;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const valves = ['intake', 'exhaust'];
@@ -66,7 +68,7 @@ function lobeSolid(cyl, valve) {
   return g;
 }
 
-function buildCam(bank, valve, bandX, materials) {
+function buildCam(bank, valve, bandIndex, materials) {
   const name = `cam-${bank}-${valve}`;
   const cam = new THREE.Group();
   cam.name = name;
@@ -95,11 +97,20 @@ function buildCam(bank, valve, bandX, materials) {
     lobe.userData.noseDir = new THREE.Vector3(0, Math.sin(idx * DEG), Math.cos(idx * DEG));
   }
 
-  const sp = sprocketGeometry(CAM.sprocket.teeth, CAM.sprocket.pitchR, CAM.sprocket.toothH, CAM.sprocket.width, 0);
-  // bevels are asymmetric along the extrusion axis: land the measured bbox on the band
-  sp.computeBoundingBox();
-  sp.translate(bandX + CAM.sprocket.width / 2 - (sp.boundingBox.min.x + sp.boundingBox.max.x) / 2, 0, 0);
-  put(`cam-sprocket-${bank}-${valve}`, sp, materials.chainSteel, 'cam drive sprocket');
+  // 36-tooth cam sprocket: bored 1.75 so the continuous camshaft journal runs
+  // straight through it, CH.toothW (0.13) thick standing in the middle of its own
+  // 0.3 cm chain band, and its gap lattice clocked to the chain it actually rides
+  // (src/engine/drive.js) - not a decorative gear on the cam end. (issue #124)
+  const spK = CAM.sprocket;
+  const lay = chainLayout(bank, valve);
+  const sp = put(`cam-sprocket-${bank}-${valve}`,
+    chainSprocketGeometry(spK.teeth, spK.pitchR, tipRadius(spK.pitchR), gapCutR(), CH.toothW, spK.bore, lay.phase.cam),
+    materials.chainSteel, 'cam drive sprocket');
+  // the band this cam's chain rides, in the published band order (drive.js
+  // bandIndexOf gives the same index from the same row)
+  sp.position.x = bandCentreX(bandIndex);
+  sp.userData.chain = `cam-chain-${bank}-${valve}`;
+  sp.userData.band = spK.bands[bandIndex];
   return cam;
 }
 
@@ -159,14 +170,13 @@ export function createValvetrain(materials) {
   group.name = 'valvetrain';
 
   const cams = [];
-  const order = [
-    ['L', 'intake', CAM.sprocket.bands[0]],
-    ['L', 'exhaust', CAM.sprocket.bands[1]],
-    ['R', 'intake', CAM.sprocket.bands[2]],
-    ['R', 'exhaust', CAM.sprocket.bands[3]],
-  ];
-  for (const [bank, valve, bandX] of order) {
-    const cam = buildCam(bank, valve, bandX, materials);
+  // one cam per published chain band, in the order SPEC.cam.sprocket.bands publishes
+  const order = CAM.sprocket.bands.map((band, i) => {
+    const [bank, valve] = [['L', 'intake'], ['L', 'exhaust'], ['R', 'intake'], ['R', 'exhaust']][i];
+    return [bank, valve, i];
+  });
+  for (const [bank, valve, bandIndex] of order) {
+    const cam = buildCam(bank, valve, bandIndex, materials);
     group.add(cam);
     cams.push(cam);
   }
