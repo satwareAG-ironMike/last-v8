@@ -23,8 +23,9 @@
 //
 //    which is exactly what a service manual draws, and what makes an exploded
 //    view legible rather than a pile.
-import { SPEC, bankOut, bankUp } from './spec.js';
-import { ohvBearings, ohvCoverLayout, ohvRockerLayout } from './layout.js';
+import { SPEC, bankOut, bankUp, mainCapLug } from './spec.js';
+import { ohvBearings, ohvCoverLayout, ohvHousing, ohvLifterGallery, ohvRockerLayout } from './layout.js';
+import { chainLayout, ohvChainLayout, ohvSprocketTipR } from './drive.js';
 import { shellDatums } from './variant.js';
 
 const V = SPEC.view;
@@ -457,6 +458,81 @@ export function partLabel(name) {
   if (name === 'cam-V-central') {
     const B = ohvBearings();
     return `Camshaft - the single cam this variant turns in the V at half crank speed: ${SPEC.cylinders.length * 2} lobes ${B.lobeWidthCm.toFixed(4)} cm wide and ${B.stations.length} line-bore bearings down one ${B.spanCm.toFixed(4)} cm span, its journals ground to ${B.journalR.toFixed(4)} cm - the cam's own widest nose - so the whole shaft passes the ${B.shellIdR.toFixed(4)} cm shell bores with ${B.oilFilm.toFixed(4)} cm of film`;
+  }
+  // Slice 8AB (issue #103): the lifter gallery this variant casts, the two carriers every
+  // split main bearing stands on, and the chains that turn the cams. src/ui/viewControls.js
+  // keeps off the PART INSPECTION menu any member whose label is its own internal name, so
+  // these 37 drawn members (10 in the DOHC tree, 27 in the OHV tree) were not inspectable
+  // parts at all while standing in the tree - which is what row A1-G6's own nouns
+  // "galleries" and "cam-drive parts" were measured against. Every figure below is read off
+  // the helper that cuts or sizes it: ohvLifterGallery() for the ribs, SPEC.block.mainSaddle
+  // and mainCapLug() for the carriers, chainLayout / ohvChainLayout for the chains.
+  const galleryRib = /^gallery-([LR])-(\d+)(-guide)?$/.exec(name);
+  if (galleryRib) {
+    const G = ohvLifterGallery();
+    const bank = galleryRib[1] === 'L' ? 'left' : 'right';
+    const g = G.banks[galleryRib[1]];
+    const i = Number(galleryRib[2]) - 1;
+    const [x0, x1] = g.clusters[i];
+    const bores = g.bores.filter((b) => b.x >= x0 && b.x <= x1);
+    const carried = [...new Set(bores.map((b) => Number(/cyl(\d+)/.exec(b.name)?.[1])).filter((n) => Number.isFinite(n)))]
+      .sort((a, b) => a - b);
+    const ribOut = g.axisOut + G.boreRadius + G.castWallCm;
+    if (galleryRib[3]) {
+      const pb = SPEC.variants.ohv.pushrod.boreRadius;
+      return `Lifter gallery guide wall - ${bank} bank cluster ${galleryRib[2]}: the outer prism of that rib, `
+        + `standing from the ${g.stepT.toFixed(4)} cm step face up to ${g.guideTo.toFixed(4)} cm along the bore `
+        + `and counter-bored at ${pb.toFixed(4)} cm, the published running clearance a pushrod guide is machined `
+        + `with, over the ${bores.length} lifter bores of cylinder ${carried.join('/')} (x ${x0.toFixed(4)}..`
+        + `${x1.toFixed(4)} cm)`;
+    }
+    return `Lifter gallery rib - ${bank} bank cluster ${galleryRib[2]}: ${g.ribIn.toFixed(4)} cm of iron face at `
+      + `${ribOut.toFixed(4)} cm out, between x ${x0.toFixed(4)} and x ${x1.toFixed(4)} cm, bored through its own `
+      + `iron with the ${bores.length} lifter bores of cylinder ${carried.join('/')} at ${G.boreRadius.toFixed(4)} cm`;
+  }
+  const saddle = /^main-saddle-x(-?\d+(?:\.\d+)?)$/.exec(name);
+  if (saddle) {
+    const SAD = SPEC.block.mainSaddle;
+    const windows = SAD.ribWindowsDeg.map(([a, b]) => `${a}\u00b0..${b}\u00b0`).join(', ');
+    return `Main bearing saddle - crank station x ${saddle[1]}: a ${SAD.bandHalfCm.toFixed(4)} cm half-band of `
+      + `${SAD.housingWallCm.toFixed(4)} cm cast iron machined on the main seat bore, sunk to r `
+      + `${SAD.ribOutR.toFixed(4)} cm into the drum wall through the open windows ${windows}, and parted on the `
+      + `same planes as the shell halves it backs. The carrier the UPPER half of this split main bearing stands `
+      + `on (issue #47 ask 3); its mirror below the bore is main-neck-x${saddle[1]}.`;
+  }
+  const neck = /^main-neck-x(-?\d+(?:\.\d+)?)([+-])?$/.exec(name);
+  if (neck) {
+    if (neck[2]) {
+      const H = ohvHousing();
+      return `Main bearing boot leg - crank station x ${neck[1]}, ${neck[2] === '+' ? 'upper' : 'lower'} side: a `
+        + `leg standing on the housing wall beside this variant's bored cam tunnel, from the skirt tie-in at z `
+        + `${H.skirtCornerZ.toFixed(4)} cm up to the bearing shell flank; it carries main-cap-x${neck[1]}${neck[2]} `
+        + `and its bolt, and it is the iron the saddle's parting plane leans on.`;
+    }
+    const lug = mainCapLug();
+    return `Main bearing neck - crank station x ${neck[1]}: iron from the machined seat bore out through the `
+      + `crankcase drum wall, ending inside it at mainCapLug().zBottom ${lug.zBottom.toFixed(4)} cm and bored at `
+      + `the seat arc SPEC.block.mainSeat.castTopCm ${SPEC.block.mainSeat.castTopCm.toFixed(4)} cm puts, the `
+      + `carrier UNDER the lower half of this split main bearing.`;
+  }
+  const chain = /^cam-chain-([LRV])-(intake|exhaust|central)$/.exec(name);
+  if (chain) {
+    const lay = chain[1] === 'V' ? ohvChainLayout() : chainLayout(chain[1], chain[2]);
+    const side = chain[1] === 'V'
+      ? `the single cam this variant turns in the V`
+      : `${chain[1] === 'L' ? 'left' : 'right'} bank ${chain[2]} cam`;
+    return `Cam chain - ${side}: ${lay.linkCount} links on the ${lay.pitch.toFixed(4)} cm pitch both sprockets `
+      + `share, wrapping ${lay.wrap.crank} teeth of the ${lay.pitchR.crank.toFixed(4)} cm crank nose sprocket `
+      + `and ${lay.wrap.cam} teeth of the ${lay.pitchR.cam.toFixed(4)} cm cam sprocket - the ${lay.teeth.cam}`
+      + `:${lay.teeth.crank} ratio that makes this cam turn at half crank speed`;
+  }
+  if (name === 'cam-V-drive') {
+    const lay = ohvChainLayout();
+    const tip = ohvSprocketTipR();
+    return `OHV cam drive - the pilot, locating shoulder, retaining collar and the ${lay.teeth.cam}-tooth `
+      + `sprocket standing on the cam axis, its tip circle machined down to ${tip.toFixed(4)} cm over the relief `
+      + `arc so the chain and its own hub clear the bored tunnel and the shells inside it, driven off the crank `
+      + `nose by the ${lay.linkCount}-link chain wrapping ${lay.wrap.crank} teeth there.`;
   }
   const plug = /^plug-cyl(\d+)$/.exec(name);
   if (plug) {

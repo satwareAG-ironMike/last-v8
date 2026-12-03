@@ -33,7 +33,8 @@ import { plugStack, segRadius, stackRadius } from './support/plug-stack.mjs';
 import { createCranktrain } from '../src/render/cranktrain.js';
 import { createStand } from '../src/render/stand.js';
 import { createValvetrain } from '../src/render/valvetrain.js';
-import { standDatums } from '../src/engine/layout.js';
+import { ohvLifterGallery, standDatums } from '../src/engine/layout.js';
+import { driveContract } from '../src/engine/drive.js';
 import { GLOW_SPECS } from '../src/render/materials.js';
 import { camCapBoltSpecs } from '../src/render/heads.js';
 
@@ -76,6 +77,11 @@ function buildWorld() {
   // legs of src/engine/coolant.js, cavities the castings do not have, so the teardown
   // table can prove each one stays in the casting it is bored in.
   if (units.coolant) engine.add(units.coolant);
+  // The cam drive joins the same way (issue #103): src/main.js has always added createDrive()
+  // to the engine, so the live page had chains and sprockets while this file measured a tree with
+  // none - the cam-drive half of row A1-G6 was not gateable at all. Guarded for the same reason
+  // the plug laws are: a missing unit fails its own clause instead of taking the file down.
+  if (units.drive) engine.add(units.drive);
   engine.updateMatrixWorld(true);
   const scene = new THREE.Scene();
   scene.add(engine);
@@ -107,6 +113,7 @@ function buildVariantEngine(variantId) {
   if (u.plugs) cast.add(u.plugs.group);
   if (u.oil) cast.add(u.oil);
   if (u.coolant) cast.add(u.coolant);
+  if (u.drive) cast.add(u.drive);
   cast.updateMatrixWorld(true);
   return cast;
 }
@@ -1995,4 +2002,140 @@ test('P1-G5: the OHV inspectable count the README states is the count the OHV sc
   const published = ohvView.inspectables().length;
   assert.equal(Number(stated[1]), published, `README.md states ${stated[1]} inspectable parts for the OHV build while the OHV scene publishes ${published}: the count has to be the menu the tree really hands back (${membersOf('ohv').size} drawn members, of which src/ui/viewControls.js drops the ones partLabel() cannot name).`);
   console.log(`P1-G5 README ohv inspectables: stated ${stated[1]} = measured ${published} of ${membersOf('ohv').size} drawn members`);
+});
+
+// ---- row A1-G6's nouns, counted member for member (issue #103) -------------------------
+// The row's title does not name a count, it names nouns: jackets, passages, cam-drive
+// parts, bearing shells, pump, pickup and galleries, "procedural and inspectable". A noun
+// is inspectable only member for member: src/ui/viewControls.js drops every member whose
+// `partLabel()` answer is its own internal name, so a family with one unlabelled member has
+// a part nobody can pick. Issue #103 measured 10 such members in the DOHC tree and 27 in the
+// OHV tree (tmp/v8-8z-menu.mjs, output-sha256=5be683244a68a0404cb06c8ea2128974c30c59637af09143f527daca265c598c)
+// and 0 drive members at all, because test/support/engine-triangles.mjs built no drive.
+// The families below are the row's nouns, matched against the names the renderers really
+// give the tree, and both halves of the claim are measured: the family must be drawn, and
+// every drawn member of it must reach the menu with a label that is not its own name.
+const A1G6_NOUNS = [
+  ['water jacket', /jacket/, ['dohc', 'ohv']],
+  ['coolant passage', /^coolant-/, ['dohc', 'ohv']],
+  ['cam drive', /^(cam-chain|cam-V-drive)/, ['dohc', 'ohv']],
+  ['main bearing shell', /^main-shell-/, ['dohc', 'ohv']],
+  ['main bearing bushing', /^main-bush-/, ['dohc', 'ohv']],
+  ['main bearing carrier', /^main-saddle-|^main-neck-/, ['dohc', 'ohv']],
+  // Declared for the OHV build only, because that is what the tree measures: the five
+  // pressed-in tunnel shells are members there (cam-bushing-1..5), while the DOHC head's cam
+  // bearing shells are machined into the head iron and drawn merged into its meshes, so no
+  // member name matches. Row A1-G7 owns that shape (its split line-bored caps), and the law
+  // below fails if either side of that declaration stops being true.
+  ['cam tunnel shell', /^cam-bushing-/, ['ohv']],
+  ['oil pump', /^oil-pump$/, ['dohc', 'ohv']],
+  ['pan pickup', /^oil-pan-pickup$/, ['dohc', 'ohv']],
+  ['gallery', /gallery/, ['dohc', 'ohv']],
+  ['spark plug', /^plug-cyl\d+$/, ['dohc', 'ohv']],
+  ['press-fit liner', /^liner-cyl/, ['dohc', 'ohv']],
+];
+
+test('A1-G6: every noun this row names is drawn and on the menu, member for member, in the builds that draw it', () => {
+  const census = [];
+  for (const [noun, re, builds] of A1G6_NOUNS) {
+    const drawn = {};
+    for (const variant of ['dohc', 'ohv']) drawn[variant] = [...membersOf(variant).keys()].filter((n) => re.test(n));
+    let declaredTotal = 0;
+    for (const variant of builds) {
+      assert.ok(drawn[variant].length > 0, `the census law declares "${noun}" is drawn in the ${variant} ` +
+        `build, which drew ${drawn[variant].length} members matching ${re} out of ` +
+        `${membersOf(variant).size}: a family that stopped being drawn cannot be inspectable either`);
+      const unreachable = drawn[variant].filter((n) => partLabel(n) === n);
+      assert.equal(unreachable.length, 0, `row A1-G6 names "${noun}" as inspectable. The ${variant} build ` +
+        `draws ${drawn[variant].length} of them and PART INSPECTION answers ${drawn[variant].length - unreachable.length}: ` +
+        `${unreachable.slice(0, 8).join(', ')}${unreachable.length > 8 ? ', ...' : ''} carry no branch in ` +
+        `partLabel() (src/engine/view.js), and src/ui/viewControls.js keeps a member off the menu when its ` +
+        `label is its own name - a drawn part nobody can pick. Issue #103.`);
+      declaredTotal += drawn[variant].length;
+      census.push(`${noun} ${variant} ${drawn[variant].length}/${drawn[variant].length}`);
+    }
+    for (const variant of ['dohc', 'ohv']) {
+      if (builds.includes(variant)) continue;
+      assert.equal(drawn[variant].length, 0, `"${noun}" is declared for ${builds.join('/')} only, and the ` +
+        `${variant} build draws ${drawn[variant].length} members matching ${re} ` +
+        `(${drawn[variant].slice(0, 6).join(', ')}): the census has to be read as it measures, so this family ` +
+        `now needs its own declaration and its own labels`);
+    }
+  }
+  console.log(`A1-G6 inspectable census (drawn/menu): ${census.join(', ')}`);
+});
+
+test('A1-G6: the cam drive the row calls inspectable exists in the tree a gate can measure', () => {
+  for (const variant of ['dohc', 'ohv']) {
+    const u = engineUnits(proxyMaterials(), variant);
+    assert.ok(u.drive?.isObject3D, `engineUnits() in test/support/engine-triangles.mjs hands back no ` +
+      `"drive" unit, so every law in this file measures a tree with no cam drive in it while src/main.js ` +
+      `adds createDrive(materials) to the live engine (issue #103): the cam-drive half of row A1-G6's ` +
+      `title is not gateable at all until the harness builds the same unit the page does`);
+    const chains = [...membersOf(variant).keys()].filter((n) => /^cam-chain-/.test(n));
+    const want = variant === 'ohv'
+      ? ['cam-chain-V-central']
+      : ['L', 'R'].flatMap((b) => ['intake', 'exhaust'].map((v) => `cam-chain-${b}-${v}`));
+    assert.equal(chains.length, driveContract(variant).chainCount, `the ${variant} tree carries ` +
+      `${chains.length} chain members (${chains.join(', ')}) while driveContract("${variant}") publishes ` +
+      `${driveContract(variant).chainCount} chains: the drive the row calls inspectable is not the drive ` +
+      `the layout publishes`);
+    for (const n of want) {
+      assert.ok(chains.includes(n), `the ${variant} drive owes a chain member named "${n}" and the tree ` +
+        `has none: ${chains.join(', ') || 'no chain member at all'}`);
+    }
+  }
+  const ohvMembers = [...membersOf('ohv').keys()].filter((n) => /^cam-V-/.test(n) && n !== 'cam-V-central');
+  assert.ok(ohvMembers.length > 0, `the OHV tree carries no member of its crank-to-cam drive besides the ` +
+    `cam itself, so nothing in row A1-G6's cam-drive clause can be picked in that build`);
+  console.log(`A1-G6 cam drive: dohc ${[...membersOf('dohc').keys()].filter((n) => /^cam-chain-/.test(n)).length} chains, ` +
+    `ohv ${[...membersOf('ohv').keys()].filter((n) => /^cam-chain-/.test(n)).length} chain + ` +
+    `${ohvMembers.length} drive member(s) (${ohvMembers.join(', ')})`);
+});
+
+test('A1-G6: every label this slice adds reads its figures from the layout helper that owns them', () => {
+  const G = ohvLifterGallery();
+  const rib = partLabel('gallery-L-2');
+  assert.notEqual(rib, 'gallery-L-2', `partLabel() names no lifter gallery rib: "gallery-L-2" answers ` +
+    `itself and src/ui/viewControls.js keeps it off the menu (issue #103)`);
+  assert.ok(rib.includes(G.boreRadius.toFixed(4)), `the label of gallery-L-2 does not quote the lifter bore ` +
+    `radius ohvLifterGallery() publishes (${G.boreRadius.toFixed(4)} cm): ${rib}`);
+  const [x0, x1] = G.banks.L.clusters[1];
+  assert.ok(rib.includes(x0.toFixed(4)) && rib.includes(x1.toFixed(4)),
+    `the label of gallery-L-2 does not name the cluster span ohvLifterGallery() publishes ` +
+    `(x ${x0.toFixed(4)}..${x1.toFixed(4)} cm): ${rib}`);
+  const guide = partLabel('gallery-R-3-guide');
+  assert.notEqual(guide, 'gallery-R-3-guide', `partLabel() names no gallery guide wall (issue #103)`);
+  const pr = SPEC.variants.ohv.pushrod.boreRadius;
+  assert.ok(guide.includes(pr.toFixed(4)), `the label of gallery-R-3-guide does not quote the counter-bore ` +
+    `radius SPEC.variants.ohv.pushrod.boreRadius publishes (${pr.toFixed(4)} cm): ${guide}`);
+
+  const SAD = SPEC.block.mainSaddle;
+  const saddle = partLabel('main-saddle-x0');
+  assert.notEqual(saddle, 'main-saddle-x0', `partLabel() names no main bearing saddle, the carrier issue ` +
+    `#47 ask 3 put on the upper half of every central main bearing (issue #103)`);
+  assert.ok(saddle.includes(SAD.housingWallCm.toFixed(4)) && saddle.includes(SAD.bandHalfCm.toFixed(4)),
+    `the label of main-saddle-x0 does not quote the band and housing wall SPEC.block.mainSaddle publishes ` +
+    `(${SAD.bandHalfCm.toFixed(4)} cm half band in ${SAD.housingWallCm.toFixed(4)} cm wall): ${saddle}`);
+  const neckDohc = partLabel('main-neck-x11');
+  assert.notEqual(neckDohc, 'main-neck-x11', `partLabel() names no main bearing neck in the DOHC casting, ` +
+    `the carrier under the lower half of a main bearing (issue #103)`);
+  const neckOhv = partLabel('main-neck-x11+');
+  assert.notEqual(neckOhv, 'main-neck-x11+', `partLabel() names no main bearing boot leg in the OHV ` +
+    `casting, the two drawn legs that carry main-cap-x11+ and its bolt (issue #103)`);
+
+  const dc = driveContract('dohc');
+  const chain = partLabel('cam-chain-L-intake');
+  assert.notEqual(chain, 'cam-chain-L-intake', `partLabel() names no cam chain, the part row A1-G6 calls ` +
+    `a cam-drive part (issue #103)`);
+  assert.ok(chain.includes(dc.pitch.toFixed(4)), `the label of cam-chain-L-intake does not quote the chain ` +
+    `pitch driveContract publishes (${dc.pitch.toFixed(4)} cm): ${chain}`);
+  const vchain = partLabel('cam-chain-V-central');
+  assert.notEqual(vchain, 'cam-chain-V-central', `partLabel() names the OHV cam chain by its own name (issue #103)`);
+  const ohvDc = driveContract('ohv');
+  assert.ok(vchain.includes(ohvDc.runs[0].linkCount.toString()),
+    `the label of cam-chain-V-central does not quote the link count its own layout publishes ` +
+    `(${ohvDc.runs[0].linkCount} links): ${vchain}`);
+  assert.notEqual(partLabel('cam-V-drive'), 'cam-V-drive', `partLabel() names no OHV cam drive assembly ` +
+    `(pilot, shoulder, collar and sprocket), so the OHV crank-to-cam drive is not inspectable (issue #103)`);
 });

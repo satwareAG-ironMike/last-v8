@@ -13,6 +13,7 @@ import { createManifolds } from '../../src/render/manifolds.js';
 import { createPlugs } from '../../src/render/plugs.js';
 import { createOil } from '../../src/render/oil.js';
 import { createCoolant } from '../../src/render/coolant.js';
+import { createDrive } from '../../src/render/drive.js';
 import { GLOW_SPECS } from '../../src/render/materials.js';
 import { SPEC } from '../../src/engine/spec.js';
 
@@ -71,6 +72,10 @@ export function engineUnits(materials, variantId = SPEC.build.variant) {
     // measures a casting measures the casting, never the water inside it as an
     // obstacle beside it (slice 8E, src/render/coolant.js).
     coolant: createCoolant(materials, variantId).group,
+    // The cam drive is the unit src/main.js has always added to the live engine and this
+    // harness never built (issue #103): a law in test/view.test.mjs could not read a chain, a
+    // sprocket or an OHV drive lane, so the cam-drive half of row A1-G6 was not gateable.
+    drive: createDrive(materials, variantId).group,
   };
 }
 
