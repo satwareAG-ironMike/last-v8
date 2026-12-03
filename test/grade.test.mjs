@@ -47,9 +47,12 @@ const rubric = () => {
   return rubricText;
 };
 
-// Every token some law asked the rubric to justify. Law 7 reads this set back, so a number
-// the rubric prints without any law measuring it fails the file.
+// Every token some law asked the rubric to justify, and which laws got that far. Law 7 reads
+// both back: a number the rubric prints without any law measuring it fails the file, and the
+// failure names the laws that never reached their claims, so a red law above is not reported
+// as a rubric problem without saying so.
 const gatedTokens = new Set();
+const reached = new Set();
 
 // One claim of the rubric, checked against this generator's measurement of the same name.
 const claim = (token, measured) => {
@@ -110,7 +113,7 @@ test(`${GRADE}: complaint 1 - both builds cast closed water jackets and coolant 
   claim('cooling.members', facts.nets.dohc.counts.members);
   claim('cooling.deckA', SPEC.coolant.deckA);
   claim('cooling.shortestRiserCm', Number(facts.shortest.span.toFixed(6)));
-  console.log(`${GRADE} cooling: ${read.join('; ')}; every riser carries a block leg and a head leg across the deck face at ${SPEC.coolant.deckA}, shortest ${facts.shortest.span.toFixed(4)} cm (${facts.shortest.id}); at v1.0.0 the addendum's grep for jacket|coolant|cooling matched nothing in src or test`);
+  reached.add('cooling'); console.log(`${GRADE} cooling: ${read.join('; ')}; every riser carries a block leg and a head leg across the deck face at ${SPEC.coolant.deckA}, shortest ${facts.shortest.span.toFixed(4)} cm (${facts.shortest.id}); at v1.0.0 the addendum's grep for jacket|coolant|cooling matched nothing in src or test`);
 });
 
 test(`${GRADE}: complaint 2 - the cam drive is one roller-chain profile that spans the measured centre distance on 18/36 teeth and drives every DOHC camshaft and the OHV central cam`, () => {
@@ -152,7 +155,7 @@ test(`${GRADE}: complaint 2 - the cam drive is one roller-chain profile that spa
     ['drive.linksOhv', facts.contracts.ohv.runs[0].linkCount],
     ['drive.worstLoopErrorCm', Number(facts.worst.error.toFixed(6))],
   ]) claim(token, Number(value.toFixed(6)));
-  console.log(`${GRADE} cam drive: ${facts.runs.map((r) => `${r.id}: D ${r.D.toFixed(4)} cm, ${r.teeth.crank}/${r.teeth.cam} teeth, wrap ${r.wrap.crank}+${r.wrap.cam}, ${r.linkCount} links, loop ${r.loop.toFixed(4)} cm`).join('; ')}; one shared profile at ${facts.pitch.toFixed(4)} cm pitch, band pitch ${facts.bandPitch.toFixed(4)} against a ${facts.width.toFixed(4)} cm chain width; at v1.0.0 the addendum measured a 35.984 cm centre distance against a 10.350 cm pitch-radius sum and no chain at all`);
+  reached.add('cam drive'); console.log(`${GRADE} cam drive: ${facts.runs.map((r) => `${r.id}: D ${r.D.toFixed(4)} cm, ${r.teeth.crank}/${r.teeth.cam} teeth, wrap ${r.wrap.crank}+${r.wrap.cam}, ${r.linkCount} links, loop ${r.loop.toFixed(4)} cm`).join('; ')}; one shared profile at ${facts.pitch.toFixed(4)} cm pitch, band pitch ${facts.bandPitch.toFixed(4)} against a ${facts.width.toFixed(4)} cm chain width; at v1.0.0 the addendum measured a 35.984 cm centre distance against a 10.350 cm pitch-radius sum and no chain at all`);
 });
 
 test(`${GRADE}: complaint 3 - every lobe is machined with a base circle, ramps, flanks and a nose, and the lift its follower rides on comes from the contact law instead of the radius along the follower ray`, () => {
@@ -215,7 +218,7 @@ test(`${GRADE}: complaint 3 - every lobe is machined with a base circle, ramps, 
     ['lobe.radialLawErrorCm', Math.max(facts[0].radialErr, facts[1].radialErr)],
     ['lobe.ohvGrindCm', grind],
   ]) claim(token, Number(value.toFixed(6)));
-  console.log(`${GRADE} lobes: ${read.join('; ')}; the OHV cam is ground to ${grind.toFixed(6)} cm for its ${SPEC.variants.ohv.rockerRatio} lever; at v1.0.0 lift came off the radius along the follower ray, which the addendum saw as lifters sinking into the lobes`);
+  reached.add('lobes'); console.log(`${GRADE} lobes: ${read.join('; ')}; the OHV cam is ground to ${grind.toFixed(6)} cm for its ${SPEC.variants.ohv.rockerRatio} lever; at v1.0.0 lift came off the radius along the follower ray, which the addendum saw as lifters sinking into the lobes`);
 });
 
 test(`${GRADE}: complaint 4 - the cam bearings are a split, line-bored stack with running clearance and drilled oil ways, and no closed ring has to pass the nose the cam carries`, () => {
@@ -267,7 +270,7 @@ test(`${GRADE}: complaint 4 - the cam bearings are a split, line-bored stack wit
     ['bearing.ohvJournalCm', o.journalR],
     ['bearing.ohvWindows', o.windows.length],
   ]) claim(token, Number(value.toFixed(6)));
-  console.log(`${GRADE} bearings: DOHC line bore ${s.boreR.toFixed(4)} cm under a ${s.noseR.toFixed(4)} cm nose, split bolt ring ${s.tabR.toFixed(4)} cm clear of it, ${s.oilFilm} cm film under a ${s.shellWall} cm shell, oil ways at ${JSON.stringify(B.oilAz)}, ${facts.columns} columns; OHV tunnel bored to ${tunnel.tunnelBoreR.toFixed(4)} cm over a ${o.journalR.toFixed(4)} cm journal in ${o.windows.length} windows; at v1.0.0 a 2.10 cm full-ring boss stood under a 2.80 cm nose`);
+  reached.add('bearings'); console.log(`${GRADE} bearings: DOHC line bore ${s.boreR.toFixed(4)} cm under a ${s.noseR.toFixed(4)} cm nose, split bolt ring ${s.tabR.toFixed(4)} cm clear of it, ${s.oilFilm} cm film under a ${s.shellWall} cm shell, oil ways at ${JSON.stringify(B.oilAz)}, ${facts.columns} columns; OHV tunnel bored to ${tunnel.tunnelBoreR.toFixed(4)} cm over a ${o.journalR.toFixed(4)} cm journal in ${o.windows.length} windows; at v1.0.0 a 2.10 cm full-ring boss stood under a 2.80 cm nose`);
 });
 
 test(`${GRADE}: complaint 5 - pump, pickup, gallery and a drilled feed to every main, rod and cam bearing, through the crank to the rod bearings and on to the OHV lifter gallery, each feed walking back to the pump`, () => {
@@ -309,7 +312,7 @@ test(`${GRADE}: complaint 5 - pump, pickup, gallery and a drilled feed to every 
     ['oil.feedsDohc', dohc.total],
     ['oil.feedsOhv', ohv.total],
   ]) claim(token, Number(value.toFixed(6)));
-  console.log(`${GRADE} oil: ${read.join('; ')}; every feed walks back to its pump through the origins the network publishes (longest chain ${Math.max(...dohc.walks.concat(ohv.walks).map((w) => w.chain.length))} members); at v1.0.0 no pump, pickup, gallery or feed drilling existed anywhere`);
+  reached.add('oil'); console.log(`${GRADE} oil: ${read.join('; ')}; every feed walks back to its pump through the origins the network publishes (longest chain ${Math.max(...dohc.walks.concat(ohv.walks).map((w) => w.chain.length))} members); at v1.0.0 no pump, pickup, gallery or feed drilling existed anywhere`);
 });
 
 test(`${GRADE}: the one thing the review praised is still there - the cutaway, its press-fit liners and the rod small end visible inside the piston`, () => {
@@ -328,7 +331,7 @@ test(`${GRADE}: the one thing the review praised is still there - the cutaway, i
     ['praise.linerWallCm', p.linerWall],
     ['praise.waterLandCm', p.land],
   ]) claim(token, Number(value.toFixed(6)));
-  console.log(`${GRADE} cutaway kept: a ${p.boreShell} cm machined bore wall carries a ${p.linerWall} cm press-fit interference up to a ${p.linerOd} cm liner OD, with a ${p.land} cm cast land between that liner and the water at ${p.waterIn} cm; test/screenshots.mjs still captures and still refuses smallEndInsidePiston`);
+  reached.add('cutaway kept'); console.log(`${GRADE} cutaway kept: a ${p.boreShell} cm machined bore wall carries a ${p.linerWall} cm press-fit interference up to a ${p.linerOd} cm liner OD, with a ${p.land} cm cast land between that liner and the water at ${p.waterIn} cm; test/screenshots.mjs still captures and still refuses smallEndInsidePiston`);
 });
 
 test(`${GRADE}: rubric integrity - every number the rubric prints is measured by a law above, every row it leans on exists and says what GATES.md says, and every complaint of the review is answered by name`, () => {
@@ -345,27 +348,32 @@ test(`${GRADE}: rubric integrity - every number the rubric prints is measured by
   }
   assert.ok(seen.size >= 40, `specs/grade.md prints ${seen.size} measured claims; the rubric owes one line per complaint it answers (five complaints, the praise it keeps, and the grade it claims)`);
   const ungated = [...seen.keys()].filter((t) => !gatedTokens.has(t));
-  assert.equal(ungated.length, 0, `specs/grade.md prints ${ungated.map((t) => `\`${t}\``).join(', ')} with no law above measuring ${ungated.length > 1 ? 'them' : 'it'}`);
+  const silent = ['cooling', 'cam drive', 'lobes', 'bearings', 'oil', 'cutaway kept'].filter((n) => !reached.has(n));
+  assert.equal(ungated.length, 0, `specs/grade.md prints ${ungated.map((t) => `\`${t}\``).join(', ')} with no law above measuring ${ungated.length > 1 ? 'them' : 'it'}${silent.length ? `; the laws that never reached their claims in this run are ${silent.join(', ')}, and one of them going red first is what left these claims unmeasured` : ''}`);
   assert.equal(gatedTokens.size, seen.size, `the laws measure ${gatedTokens.size} claims while the rubric prints ${seen.size} - one of the two is out of step with the other`);
 
   // 2. The rows the rubric leans on have to exist, and the rubric has to say which of them are
   //    still open. A rubric that quietly cites an open row as proof is worse than no rubric.
   const rows = new Map([...gates.matchAll(/^- \[([x ])\] ([A-Z][0-9]+-G[0-9a-z]+):/gm)].map((m) => [m[2], m[1] === 'x']));
+  assert.match(text, /GATES row `A1-G10` owns this file/, 'specs/grade.md does not name the gate row that owns it, so a reader cannot tell which oracle answers to it');
   assert.ok(rows.has('A1-G10'), `GATES.md has no A1-G10 row for the ${seen.size} claims specs/grade.md prints`);
+  assert.equal(rows.get('A1-G10'), true, 'the A1-G10 box is open while its own oracle is what this rubric is gated by, so the rubric is gated by nothing');
   const cited = new Map();
   for (const m of text.matchAll(/`([A-Z][0-9]+-G[0-9a-z]+)`/g)) {
     const id = m[1];
     if (id === 'A1-G10') continue; // this file's owner row, checked separately above
+    if (!cited.has(id)) cited.set(id, new Set());
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 130).replace(/\s+/g, ' ');
     const status = after.match(/^\s*\((closed|open)\b/);
-    if (status) cited.set(id, status[1] === 'closed');
-    else if (!cited.has(id)) cited.set(id, null);
+    if (status) cited.get(id).add(status[1] === 'closed');
   }
   assert.ok(cited.size >= 7, `specs/grade.md cites ${cited.size} gate rows; each of the five complaints names an owning row and the grade names the set`);
   for (const [id, stated] of cited) {
     assert.ok(rows.has(id), `specs/grade.md cites row ${id}, which GATES.md does not carry`);
-    assert.notEqual(stated, null, `specs/grade.md cites row ${id} without saying whether it is closed or open, so a reader cannot tell what the rubric leans on`);
-    assert.equal(stated, rows.get(id), `specs/grade.md says ${id} is ${stated ? 'closed' : 'open'} while GATES.md has it ${rows.get(id) ? 'closed' : 'open'}`);
+    assert.ok(stated.size > 0, `specs/grade.md cites row ${id} without saying whether it is closed or open, so a reader cannot tell what the rubric leans on`);
+    assert.equal(stated.size, 1, `specs/grade.md calls ${id} both closed and open, so the reader cannot tell which side of the ledger the rubric leans on`);
+    const [wrote] = [...stated];
+    assert.equal(wrote, rows.get(id), `specs/grade.md says ${id} is ${wrote ? 'closed' : 'open'} while GATES.md has it ${rows.get(id) ? 'closed' : 'open'}`);
   }
 
   // 3. Each complaint of the review is answered under its own heading, in the reviewer's words,
@@ -387,7 +395,7 @@ test(`${GRADE}: rubric integrity - every number the rubric prints is measured by
   }
   for (const s of sections.slice(0, 6)) {
     const heading = s.split('\n')[0];
-    assert.match(heading, /^## [0-9]\./, `specs/grade.md section "${heading}" is not numbered as a complaint of the review`);
+    assert.match(heading, /^[0-9]+\./, `specs/grade.md section "${heading}" is not numbered as a complaint of the review`);
     const ids = [...s.matchAll(/`([A-Z][0-9]+-G[0-9a-z]+)`/g)].map((m) => m[1]).filter((id) => id !== 'A1-G10');
     assert.ok(ids.length >= 1, `specs/grade.md section "${heading}" names no gate row, so nothing owns its proof`);
     assert.match(s, /Measured at this head:/, `specs/grade.md section "${heading}" answers without stating what this head measures`);
@@ -401,5 +409,5 @@ test(`${GRADE}: rubric integrity - every number the rubric prints is measured by
   assert.match(grade, /`3-`/, 'specs/grade.md does not name the `3-` grade the review gave at v1.0.0');
   const limits = [...grade.matchAll(/^- /gm)];
   assert.ok(limits.length >= 4, `specs/grade.md's Grade section lists ${limits.length} things it does not claim; the open screenshot rows, issue #108, issue #79 and the pending hydraulics each owe one line`);
-  console.log(`${GRADE} rubric: ${seen.size} measured claims, all ${seen.size} gated by a law above; ${cited.size} cited rows agree with GATES.md; ${sections.length} sections; ${limits.length} stated limits; target 2+ against 3- at v1.0.0`);
+  reached.add('rubric'); console.log(`${GRADE} rubric: ${seen.size} measured claims, all ${seen.size} gated by a law above; ${cited.size} cited rows agree with GATES.md; ${sections.length} sections; ${limits.length} stated limits; target 2+ against 3- at v1.0.0`);
 });
