@@ -1869,6 +1869,29 @@ test(`A1-G1 the OHV chain's drawn teeth never cross a drawn roller, and its plat
   const rollers = chain.children.filter((o) => o.name.startsWith('cam-chain-V-central-roller-'));
   assert.equal(rollers.length, links, `the OHV chain draws ${rollers.length} rollers while ohvChainLayout() publishes ${links} links: ` +
     `a link without its own roller is not a roller chain, and links cannot be audited for overlap`);
+  // Each drawn roller mesh must sit at the place the published loop poses that
+  // very link, and no two meshes may share a place. Without this clause the
+  // audit reads a set of positions and cannot tell WHICH mesh carries WHICH
+  // pose: control nc10 moves the last published pose onto the first mesh and
+  // leaves the last mesh standing at the group origin, and an audit that only
+  // looks at the set of positions passes that chain.
+  const build = D.chainPose(D.ohvChainLayout(), 0);
+  const places = new Set();
+  let poseErr = 0, poseErrAt = '';
+  for (const o of rollers) {
+    const k = Number(o.name.slice(o.name.lastIndexOf('-') + 1));
+    const r = build.rollers[k];
+    const q = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+    const e = Math.max(Math.abs(q.y - r.y), Math.abs(q.z - r.z));
+    if (e > poseErr) { poseErr = e; poseErrAt = `${o.name} at ${q.y.toFixed(4)},${q.z.toFixed(4)} against published link ${k} at ${r.y.toFixed(4)},${r.z.toFixed(4)}`; }
+    places.add(`${q.y.toFixed(6)},${q.z.toFixed(6)}`);
+  }
+  assert.ok(poseErr <= 1e-6, `a drawn OHV roller mesh does not sit at the published loop place of its own link (${poseErr.toFixed(6)} cm off): ` +
+    `${poseErrAt}. Row A1-G1's cam-drive clause is about THIS variant's chain links, and a mesh that is not on the ` +
+    `loop the layout law publishes is not one of them`);
+  assert.equal(places.size, rollers.length, `${places.size} distinct places for ${rollers.length} drawn OHV rollers: two drawn meshes ` +
+    `standing in one place is one link of the published loop missing from the build`);
+
   const lanes = [];
   crank.traverse((o) => { if (o.isMesh && /^sprocket-lane-/.test(o.name)) lanes.push(o); });
   assert.equal(lanes.length, 1, `the OHV crank draws ${lanes.length} sprocket tooth lanes (${lanes.map((o) => o.name).join(', ')}); ` +
@@ -1931,7 +1954,8 @@ test(`A1-G1 the OHV chain's drawn teeth never cross a drawn roller, and its plat
       if (dd < joint) { joint = dd; jointAt = `${a.name} / ${b.name}`; }
     }
   }
-  console.log(`A1-G1 OHV chain: ${rollers.length} drawn rollers, closest drawn pair ${joint.toFixed(4)} cm apart (${jointAt}), the two ` +
+  console.log(`A1-G1 OHV chain: ${rollers.length} drawn rollers sit on ${places.size} distinct published loop places to ` +
+    `${poseErr.toFixed(6)} cm, closest drawn pair ${joint.toFixed(4)} cm apart (${jointAt}), the two ` +
     `tooth lanes x ${laneBoxes.map((b) => `${b.min.x.toFixed(4)}..${b.max.x.toFixed(4)}`).join(' and ')}, plate channel ${channel.toFixed(4)} cm`);
   assert.ok(joint >= pitch - 1e-6, `the OHV chain's closest pair of drawn rollers stands ${joint.toFixed(4)} cm apart, under the ` +
     `${pitch.toFixed(4)} cm pitch its links are machined at (${jointAt}): two rollers nearer than one pitch are two links in one place`);
