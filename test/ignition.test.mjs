@@ -26,7 +26,7 @@ import { RPM_MAX } from '../src/engine/animation.js';
 
 const IG = SPEC.ignition;
 const CYLS = SPEC.cylinders;
-const RPM_CEIL = RPM_MAX; // 4000: this product's published rpm ceiling
+const RPM_CEIL = RPM_MAX; // 4000: this product's published rpm ceiling, the same number SPEC.ignition.vacuumModel.rpmRef names
 
 test('SPEC.ignition is one named authority: base, burn window, two curves and a ceiling', () => {
   assert.ok(IG, 'SPEC.ignition is missing, so nothing here has a source');
@@ -48,6 +48,9 @@ test('SPEC.ignition is one named authority: base, burn window, two curves and a 
   assert.ok(IG.baseDeg + IG.centri.maxDeg + IG.vacuum.maxDeg > IG.maxTotalDeg, 'the total-advance clamp can never engage');
   assert.ok(IG.maxTotalDeg < 60, `a ${IG.maxTotalDeg} deg advance exceeds this engine's 60 deg pulse spacing`);
   assert.ok(IG.burnDeg > 0 && IG.burnDeg < 180, `burn window ${IG.burnDeg} deg is not a burn window`);
+  // One fact, two names: the rpm the manifold corners are measured at has to be the
+  // rpm surface the product publishes, or the blend and the slider disagree.
+  assert.equal(IG.vacuumModel.rpmRef, RPM_MAX, `vacuumModel.rpmRef ${IG.vacuumModel.rpmRef} is not the published RPM_MAX ${RPM_MAX}`);
 });
 
 test('centrifugal advance is a clamped ramp: zero at and below its start rpm, capped at and above its full rpm', () => {

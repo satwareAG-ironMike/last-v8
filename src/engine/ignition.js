@@ -1,7 +1,11 @@
 // Ignition advance model: base + centrifugal + vacuum, and the manifold load model
 // the vacuum term is derived from. Pure math, no Three.js; every breakpoint is
 // SPEC.ignition in src/engine/spec.js, so the curves, the HUD and the spark flash all
-// read the same authority. The V12 form of the model the v8 ledger recorded at
+// read the same authority. This module imports spec.js and nothing else: the load
+// model's rpm reference is SPEC.ignition.vacuumModel.rpmRef, because importing
+// src/engine/animation.js for a number makes a cycle (the state module imports this one
+// for the curves) and that cycle aborts at module evaluation with
+// `ReferenceError: Cannot access 'RPM_MAX' before initialization`. The V12 form of the model the v8 ledger recorded at
 // P1-G3/P1-G4: nothing in this file knows how many cylinders the engine has - the
 // geometry lives in SPEC.cylinders, and `sparkAngle` is powerTDC of the cylinder it is
 // handed minus the live total advance. Pinned by test/ignition.test.mjs.
@@ -11,10 +15,8 @@
 //                        + vacuum(vacuum(rpm,throttle)) clamped ramp startKpa..fullKpa
 // clamped at ignition.maxTotalDeg.
 import { SPEC, wrap720 } from './spec.js';
-import { RPM_MAX } from './animation.js';
 
 const IG = SPEC.ignition;
-const RPM_REF = RPM_MAX; // the rpm the two documented corners are measured at
 
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, num(v, lo)));
@@ -42,8 +44,8 @@ export function manifoldVacuum(rpm, throttlePct) {
   const M = IG.vacuumModel;
   const r = clamp(rpm, 0, Number.MAX_SAFE_INTEGER);
   const t = clamp(throttlePct, 0, 100) / 100;
-  const closed = M.closedKpa * (1 - M.closedFall * (r / RPM_REF));
-  const wot = M.wotLossKpa * (r / RPM_REF);
+  const closed = M.closedKpa * (1 - M.closedFall * (r / M.rpmRef));
+  const wot = M.wotLossKpa * (r / M.rpmRef);
   return clamp(wot + (closed - wot) * (1 - t), 0, M.atmKpa);
 }
 

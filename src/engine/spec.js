@@ -406,7 +406,11 @@ export const SPEC = {
     //     the same charge must be pulled past the same plate more times a second.
     //   wide-open throttle - the manifold sits near atmospheric and only the
     //     induction pumping loss remains, which grows with rpm.
-    vacuumModel: { atmKpa: 101.325, closedKpa: 88, closedFall: 0.25, wotLossKpa: 20 },
+    // rpmRef: the crank speed both corners are measured at, so the blend is a
+    // fraction of the product's own surface instead of a typed constant. It is the
+    // same fact src/engine/animation.js publishes as RPM_MAX, and
+    // test/ignition.test.mjs asserts the two names agree.
+    vacuumModel: { atmKpa: 101.325, closedKpa: 88, closedFall: 0.25, wotLossKpa: 20, rpmRef: 4000 },
   },
 
   // Firing pulses exactly 60 crank degrees apart: 1-6-5-10-9-2-4-3-8-7-12-11.
