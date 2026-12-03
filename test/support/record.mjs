@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
  *  pose `0 differing, worst luminance delta 0` against `120 differing, worst luminance
  *  delta 23` - every one inside the published tolerances, so none of them is a fact
  *  about the pose. */
-export const VOLATILE = ['bytes', 'hash', 'mean', 'drawCalls', 'differing', 'pct', 'maxDelta', 'meanDelta', 'litSpan', 'min', 'max', 'contrast'];
+export const VOLATILE = ['bytes', 'hash', 'mean', 'drawCalls', 'differing', 'pct', 'maxDelta', 'meanDelta', 'litSpan', 'min', 'max', 'contrast', 'lowestEngineZ'];
 
 /** Shots the gate captures at a live rpm instead of at a pinned crank angle. Their
  *  picture is a function of where the animation stood when the shutter opened, so

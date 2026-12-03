@@ -1533,8 +1533,18 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
       bad.push(`drive: chain ${c.name}'s closed roller loop of ${c.loop} cm is ${c.linksAtPitch} links at the published ${c.pitch} cm pitch, but the chain draws ${c.rollers} rollers - those links would overlap or stretch`);
   }
 
-  console.log(`ohv stand: lowest drawn engine face ${ohv.lowestEngineZ} cm against this build's floor ${+want.floorZ.toFixed(4)} cm`);
-  if (!(ohv.lowestEngineZ > want.floorZ))
+  // The face the census found is a live-tree reading: it walks every drawn vertex of
+  // v.engine at whatever pose the animation had reached (test/screenshots.mjs:1406-1413),
+  // so it moves run to run by the travel of a piston. Two back-to-back runs of this
+  // gate at b48f100 printed -18.0068 cm and -17.9957 cm for one unchanged tree and
+  // hashed their records 17641f2d against 684dba62 - one line of 65 apart, which is
+  // issue #43's class in a line this row's record cites. The record therefore carries
+  // the verdict against the published floor plate; the face itself is --detail only,
+  // and the refusal below keeps naming the measured number a fix has to work from.
+  const ohvClearsFloor = ohv.lowestEngineZ > want.floorZ;
+  console.log(`ohv stand: every drawn engine face clears this build's floor plate at ${+want.floorZ.toFixed(4)} cm ${ohvClearsFloor ? '(lowest face - clear)' : '(lowest face - BELOW the floor)'}`);
+  if (process.argv.includes('--detail')) console.log(`  ohv stand detail: lowest drawn engine face ${ohv.lowestEngineZ} cm against the ${+want.floorZ.toFixed(4)} cm floor plate`);
+  if (!ohvClearsFloor)
     bad.push(`ohv: the engine reaches ${ohv.lowestEngineZ} cm, below the ${+want.floorZ.toFixed(4)} cm floor plate this build's stand is built on`);
 
   // Every OHV picture is taken after a measured number of repaints from a pinned crank
