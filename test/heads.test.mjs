@@ -4,8 +4,9 @@
 // - machined spring seats exactly where the valvetrain springs actually sit
 // - cam-cover ceiling derived from spec constants, clearing every rotating lobe
 // - bucket bores that retain every bucket at every lift
-// - 36 cam bearing columns on the cam axis line, bored to the published tunnel
-//   line (src/engine/bearings.js), holding the shell room off the journal
+// - 36 cam bearing columns on the cam axis line: a split, line-bored tunnel
+//   (src/engine/bearings.js) - cradle half cast integral, cap half on a tab pair,
+//   a replaceable shell bored around the journal in each half
 // - 48 head bolts at deckBoltRadius, clear of the bores
 // - nothing pokes through the cover, nothing inside the sprocket band, every
 //   casting solid connected, static/dynamic piston clearances proven.
@@ -50,7 +51,7 @@ const outOf = (v, bank, p) => p.dot(v.out);
 // lathe trig): 0.0001 cm = 1 micron, far under anything machinable. Axis-aligned
 // box faces are exact and keep their own 1e-6 checks.
 const EPS = 1e-4;
-const BAND = SPEC.crank.sprocket.x0; // 28.6: first cam chain sprocket plane
+const BAND = SPEC.crank.sprocket.x0; // 39.8: first cam chain sprocket plane
 const camAlongA = (bank) => camAxisBank(bank, 'intake')[0];
 const camOutA = (bank, valve) => camAxisBank(bank, valve)[1];
 const seatVec = (cyl, valve) => {
@@ -95,10 +96,13 @@ const KIND_COUNTS = {
   floor: 12, guide: 12, seatRing: 12, springtube: 12, bucketbore: 12,
   bridge: 2 * STATION_JOINTS_X.length,
   stay: B.stations.length * 2,
-  boss: 2 * SPEC.cam.bearings.length,
+  // a split, line-bored tunnel per cam bearing: cradle half in the casting, cap half
+  // on its tab pair (2 tabs each side of the bore), one replaceable shell per half
+  cradle: 2 * SPEC.cam.bearings.length,
   bossweb: 2 * SPEC.cam.bearings.length,
   cap: 2 * SPEC.cam.bearings.length,
-  clamp: 4 * SPEC.cam.bearings.length,
+  tab: 8 * SPEC.cam.bearings.length,
+  shell: 4 * SPEC.cam.bearings.length,
 };
 const PER_BANK = Object.values(KIND_COUNTS).reduce((a, b) => a + b, 0);
 
@@ -289,81 +293,195 @@ test('cam covers: top face exactly at HEAD_TOP_A, ceiling clears every rotating 
   }
 });
 
-test('36 cam bearing columns ride exactly on the cam axis line: bored to the published tunnel line, holding the shell room off the journal that IS the bearing surface, carried by webs', async () => {
+test('36 cam bearing columns are a split, line-bored tunnel on the cam axis: a cradle half cast integral, a cap half on its tab pair, a replaceable shell in each half', async () => {
   const { group } = await buildHeads();
   const vt = await buildValvetrain();
   const ST = bearingStack(); // src/engine/bearings.js: the one published wall set
-  const room = [];
+  const rows = [];
   for (const bank of ['L', 'R']) {
     const v = bankVectors(bank);
     const head = group.getObjectByName(`head-${bank}`);
-    const bosses = [], webs = [];
-    head.traverse((o) => {
-      if (o.userData.kind === 'boss') bosses.push(o);
-      if (o.userData.kind === 'bossweb') webs.push(o);
-    });
-    assert.equal(bosses.length, 2 * CAM.bearings.length, `head-${bank} bosses`);
-    assert.equal(webs.length, 2 * CAM.bearings.length, `head-${bank} boss webs`);
+    const castKind = (kind) => {
+      const out = [];
+      head.traverse((o) => { if (o.isMesh && o.userData.kind === kind) out.push(o); });
+      return out;
+    };
+    // the closed 360 deg boss and its bearing clamps are exactly what A1-G7 replaces
+    for (const kind of ['boss', 'clamp'])
+      assert.equal(castKind(kind).length, 0,
+        `head-${bank} still carries ${castKind(kind).length} part(s) of kind ${kind}: a closed ring around the cam line and a collar clamped onto a bearing cannot exist in a tunnel this row splits - the cradle/cap pair replaces them`);
+    for (const kind of ['cradle', 'cap', 'tab', 'shell', 'bossweb'])
+      assert.equal(castKind(kind).length, KIND_COUNTS[kind], `head-${bank} ${kind}: got ${castKind(kind).length} want ${KIND_COUNTS[kind]}`);
+
     for (const valve of valves) {
       const camA = camAlongA(bank);
       const oCam = camOutA(bank, valve);
-      const ref = SPEC.cylinders.find((c) => c.bank === bank);
-      const cap = camAxisPoint(ref, valve);
       const radial = (p) => Math.hypot(alongOf(v, bank, p) - camA, outOf(v, bank, p) - oCam);
+      const azOf = (p) => {
+        const a = alongOf(v, bank, p) - camA, o = outOf(v, bank, p) - oCam;
+        return (Math.atan2(o, a) / DEG + 360) % 360; // 0 crown-ward, 180 deck-ward
+      };
       for (const bx of CAM.bearings) {
-        // The bearing surface is the camshaft's own ground journal, not a collar
-        // turned up beside it: measured as the widest point of the drawn journal
-        // about this cam line.
-        const journal = vt.group.getObjectByName(`camshaft-${bank}-${valve}`);
-        assert.ok(journal, `camshaft ${bank} ${valve} missing at bearing ${bx}`);
-        let jMax = -Infinity;
-        for (const p of verts(journal)) jMax = Math.max(jMax, Math.hypot(p.y - cap.y, p.z - cap.z));
-        assert.ok(Math.abs(jMax - ST.journalR) < EPS,
-          `the drawn journal stands ${jMax} off the cam line, the published stack says ${ST.journalR}`);
-        const match = bosses.filter((b) => b.userData.bx === bx && b.userData.valve === valve);
-        assert.equal(match.length, 1, `boss for ${bank} ${valve} x ${bx}`);
-        const boss = match[0];
-        let rMin = Infinity, rMax = -Infinity, xMin = Infinity, xMax = -Infinity;
-        for (const p of verts(boss)) {
-          const r = radial(p);
-          rMin = Math.min(rMin, r); rMax = Math.max(rMax, r);
-          xMin = Math.min(xMin, p.x); xMax = Math.max(xMax, p.x);
+        const cradle = castKind('cradle').find((m) => m.userData.bx === bx && m.userData.valve === valve);
+        const cap = castKind('cap').find((m) => m.userData.bx === bx && m.userData.valve === valve);
+        assert.ok(cradle, `cradle half of the ${bank} ${valve} tunnel at x ${bx} missing`);
+        assert.ok(cap, `cap half of the ${bank} ${valve} tunnel at x ${bx} missing`);
+        assert.ok(cap.userData.boltOn === true, `${cap.name} carries bore but is not marked boltOn: the crown half of a split tunnel is the part that comes off`);
+        assert.ok(cradle.userData.boltOn !== true, `${cradle.name} is marked boltOn: the cradle half is cast integral with the head`);
+
+        const inColumn = (m) => {
+          const bb = new THREE.Box3().setFromObject(m);
+          return bb.max.x >= bx - ST.tunnelHalf - EPS && bb.min.x <= bx + ST.tunnelHalf + EPS;
+        };
+        // 1. both halves are bored to one published radius, and only those two halves
+        //    machine that bore: a third part holding it is a bushing cast into the head.
+        const owners = [];
+        head.traverse((o) => {
+          if (!o.isMesh || o.userData.kind === 'shell' || !inColumn(o)) return;
+          const vs = verts(o);
+          const on = vs.filter((p) => Math.abs(radial(p) - ST.tunnelR) < 0.02);
+          const inside = vs.filter((p) => radial(p) < ST.tunnelR - 0.02);
+          assert.equal(inside.length, 0,
+            `${o.name} stands ${ST.tunnelR - Math.min(...vs.map(radial)).toFixed(4)} cm inside the ${ST.tunnelR} cm tunnel bore at ${bank} ${valve} x ${bx}: a column holding material inside its own bore is a bushing, not a bearing`);
+          if (on.length) owners.push({ name: o.name, kind: o.userData.kind, bore: Math.min(...on.map(radial)) });
+        });
+        const boreOwners = owners.filter((o) => ['cradle', 'cap'].includes(o.kind));
+        assert.equal(boreOwners.length, 2,
+          `${bank} ${valve} x ${bx}: ${boreOwners.length} part(s) machine the cam tunnel bore [${owners.map((o) => o.name).join(', ')}]. A split, line-bored tunnel is machined by two halves against one cutter: a cradle in the casting and a cap that comes off.`);
+        for (const o of boreOwners)
+          assert.ok(Math.abs(o.bore - ST.tunnelR) < EPS,
+            `${o.name} bores at ${o.bore.toFixed(6)} cm, the published tunnel line is ${ST.tunnelR} = journal ${ST.journalR} + film ${ST.oilFilm} + shell wall ${ST.shellWall} + machining allowance ${ST.boreClr}`);
+        assert.ok(Math.abs(boreOwners[0].bore - boreOwners[1].bore) < EPS,
+          `${bank} ${valve} x ${bx}: the two halves of one line bore stand at ${boreOwners[0].bore} and ${boreOwners[1].bore} cm apart - line-boring cuts both to one radius with the same cutter`);
+
+        // 2. the split: one plane through the cam axis, one half each side of it
+        for (const [m, side] of [[cradle, -1], [cap, 1]]) {
+          const off = verts(m).map((p) => (alongOf(v, bank, p) - camA) * side);
+          assert.ok(Math.max(...off) >= ST.tunnelR - 0.02,
+            `${m.name} does not reach ${ST.tunnelR} cm to its side of the split plane through the cam axis`);
+          assert.ok(Math.min(...off) > -EPS,
+            `${m.name} crosses the split plane through the cam axis by ${(-Math.min(...off)).toFixed(4)} cm to the other side: a part holding both sides is not a split and nothing lifts off`);
         }
-        assert.ok(Math.abs(rMin - ST.tunnelR) < EPS,
-          `boss bore r ${rMin} != the published tunnel line ${ST.tunnelR} = journal ${ST.journalR} + film ${ST.oilFilm} + shell wall ${ST.shellWall} + machining allowance ${ST.boreClr}`);
-        assert.ok(Math.abs(rMax - ST.castOdR) < EPS,
-          `boss face ${rMax} != the cast column OD ${ST.castOdR} = bore ${ST.tunnelR} + casting wall ${ST.castWall}`);
-        // What the bore then leaves between the machined wall and the journal is a
-        // consequence of the two clauses above and is reported, not asserted: a gap
-        // that is not the published shell room would already have failed one of them.
-        room.push({ bank, valve, bx, gap: rMin - jMax });
-        assert.ok(xMin <= bx - CAM.bearingHalf + EPS && xMax >= bx + CAM.bearingHalf - EPS,
-          `boss x ${xMin}..${xMax} does not cover bearing x ${bx}`);
-        // The fore bearing ends exactly at the first sprocket plane, so the boss
-        // face is the machined shoulder the sprocket locates against: the column
-        // may reach that plane, never pass it.
-        assert.ok(xMax <= BAND + EPS && xMin >= -BAND - EPS,
-          `boss x ${xMin}..${xMax} intrudes on the sprocket band (band ${-BAND}..${BAND})`);
-        const bbBoss = new THREE.Box3().setFromObject(boss);
-        assert.ok(webs.some((w) => bbBoss.intersectsBox(new THREE.Box3().setFromObject(w))),
-          `boss ${bank} ${valve} x ${bx} is not carried by a web`);
+        const cover = (m, centre) => {
+          // angular extent of the bore face this half actually machines, measured off
+          // the centre of its own published half-arc: 180 deg is one half of the circle
+          let mx = 0;
+          const d = (a) => { const x = Math.abs(a - centre) % 360; return Math.min(x, 360 - x); };
+          for (const p of verts(m)) {
+            const r = radial(p);
+            if (r > ST.tunnelR + 0.02) continue;
+            mx = Math.max(mx, d(azOf(p)));
+          }
+          return 2 * mx;
+        };
+        for (const [m, centre] of [[cradle, 180], [cap, 0]]) {
+          const arc = cover(m, centre);
+          assert.ok(arc >= 170 && arc <= 190,
+            `${m.name} carries ${arc.toFixed(1)} deg of the tunnel bore: one half of a split bore carries its own 180 degrees, no more - a wider half reaches past the split plane this row machines`);
+        }
+
+        // 3. the shells: the bearing surface is a replaceable shell whose outside face
+        //    IS the bore and whose inside face is the journal plus the published film
+        const halfs = ['cap', 'cradle'].map((h) => castKind('shell').find((m) => m.userData.bx === bx && m.userData.valve === valve && m.userData.half === h));
+        assert.ok(halfs.every(Boolean), `${bank} ${valve} x ${bx}: ${halfs.filter((s) => !s).length} of 2 shell halves missing`);
+        for (const sh of halfs) {
+          const vs = verts(sh);
+          const rMin = Math.min(...vs.map(radial)), rMax = Math.max(...vs.map(radial));
+          const xs = vs.map((p) => p.x);
+          const x0 = Math.min(...xs), x1 = Math.max(...xs);
+          assert.ok(Math.abs(rMin - ST.shellIdR) < EPS,
+            `${sh.name} inside face ${rMin} != journal ${ST.journalR} + oil film ${ST.oilFilm} = ${ST.shellIdR}: a bearing either floats on the published film or it is shaft on shell`);
+          assert.ok(Math.abs(rMax - ST.tunnelR) < EPS,
+            `${sh.name} outside face ${rMax} != the tunnel bore ${ST.tunnelR}: a pressed shell lines the bore it is pressed into - any less and it is loose in the head`);
+          assert.ok(x0 <= bx - CAM.bearingHalf + EPS && x1 >= bx + CAM.bearingHalf - EPS,
+            `${sh.name} spans x ${x0}..${x1}, short of the ${CAM.bearingHalf} cm published bearing width at x ${bx}`);
+          const shoulder = (ST.tunnelHalf - (x1 - x0) / 2);
+          assert.ok(Math.abs(shoulder - ST.tunnelStand) < EPS,
+            `${sh.name} ends ${x0.toFixed(3)}..${x1.toFixed(3)} inside a tunnel bored to x ${bx - ST.tunnelHalf}..${bx + ST.tunnelHalf}: ${shoulder.toFixed(3)} cm of axial shoulder each side, this row publishes ${ST.tunnelStand} - a pressed shell with no shoulder walks out of the bore`);
+        }
+
+        // 3b. the bore itself: the machined window both halves cut has to stand past
+        //     each end of the shell, or the pressed shell has nothing to locate against
+        for (const m of [cradle, cap]) {
+          const xs = verts(m).map((p) => p.x);
+          const a0 = Math.min(...xs), a1 = Math.max(...xs);
+          const w0 = Math.max(bx - ST.tunnelHalf, -BAND), w1 = Math.min(bx + ST.tunnelHalf, BAND);
+          assert.ok(a0 <= w0 + EPS && a1 >= w1 - EPS,
+            `${m.name} spans x ${a0.toFixed(3)}..${a1.toFixed(3)}: the machined tunnel window at x ${bx} is ${w0}..${w1}, ${ST.tunnelStand} cm past each end of the ${2 * CAM.bearingHalf} cm shell - bore the window to the shell width and a pressed shell has no axial shoulder to locate against`);
+        }
+
+        // 4. the column is carried, and nothing of it enters the chain plane
+        const webs = castKind('bossweb').filter(inColumn);
+        const bbC = new THREE.Box3().setFromObject(cradle);
+        assert.ok(webs.some((w) => bbC.intersectsBox(new THREE.Box3().setFromObject(w))),
+          `${cradle.name} is not carried by a column web: a cradle half holding a bearing load has to stand on cast material, not hang in the cover`);
+        for (const m of [cradle, cap, ...castKind('tab').filter(inColumn), ...halfs]) {
+          const bb = new THREE.Box3().setFromObject(m);
+          assert.ok(bb.min.x >= -BAND - EPS && bb.max.x <= BAND + EPS,
+            `${m.name} x ${bb.min.x}..${bb.max.x} intrudes on the cam sprocket band (+/-${BAND})`);
+        }
+        // 4b. the tab pair is exactly as wide along the cam axis as published, because
+        //     a lobe has to pass between the columns: a wider tab takes a lobe's room
+        const tabs = castKind('tab').filter((m) => m.userData.bx === bx && m.userData.valve === valve);
+        assert.equal(tabs.length, 4, `${bank} ${valve} x ${bx}: ${tabs.length} of 4 cap bolt tabs present`);
+        for (const tb of tabs) {
+          const bb = new THREE.Box3().setFromObject(tb);
+          const wide = bb.max.x - bb.min.x;
+          assert.ok(Math.abs(wide - 2 * ST.tabHalf) < EPS,
+            `${tb.name} is ${wide.toFixed(3)} cm wide along the cam axis, the published tab pair is ${2 * ST.tabHalf} cm: a cam laid into a split tunnel passes its ${H.camLobeWidth} cm wide lobes between the columns, so the tabs that hold the cap cannot grow along that axis`);
+          for (const s of B.stations)
+            assert.ok(Math.abs(s - bx) >= wide / 2 + H.camLobeWidth / 2 + 0.1,
+              `lobe station ${s} stands inside the drawn tab window of ${tb.name} (x ${bb.min.x.toFixed(2)}..${bb.max.x.toFixed(2)})`);
+        }
+
+        // 4c. the column outboard face: the published casting wall between the line bore
+        //     and the column face is what a web and a cover foot are cast onto
+        const od = Math.max(...verts(cradle).map(radial));
+        assert.ok(Math.abs(od - ST.castOdR) < EPS,
+          `${cradle.name} outer face stands ${od.toFixed(4)} cm off the cam line: this row publishes ${ST.castOdR} = the ${ST.tunnelR} cm line bore plus ${ST.castWall} cm of casting wall, and that face is what a column web and a cam cover foot are cast onto`);
+
+        rows.push(`${bank} ${valve} x${bx}: bore ${ST.tunnelR.toFixed(4)} held by ${boreOwners.map((o) => o.kind).join('+')}, shell ${ST.shellIdR}..${ST.tunnelR.toFixed(4)}, ${cover(cradle, 180).toFixed(1)}+${cover(cap, 0).toFixed(1)} deg of arc`);
       }
-      // lobes (at cylinder stations) never reach a boss bore (at bearing x)
-      for (const s of B.stations) {
-        for (const bx of CAM.bearings) {
-          assert.ok(Math.abs(s - bx) >= H.camLobeWidth / 2 + CAM.bearingHalf + 0.1,
-            `lobe station ${s} too close to bearing ${bx}`);
-        }
+      // 5. a lobe has to be laid into the tunnel between columns: nothing a shaft
+      //    carries stands in a column's tab window
+      for (const s of B.stations)
+        for (const bx of CAM.bearings)
+          assert.ok(Math.abs(s - bx) >= H.camLobeWidth / 2 + ST.tabHalf + 0.1,
+            `lobe station ${s} stands inside the tab window of bearing ${bx}: a cam laid into a split tunnel passes its ${H.camLobeWidth} cm wide lobes between the columns, and a tab pair ${ST.tabHalf} cm each side of a bearing centre leaves no room for one`);
+    }
+  }
+  // 6. the nose is why a tunnel here is split: the widest thing a camshaft carries
+  //    is measured on the drawn lobes, and it cannot pass a closed column bore
+  let nose = 0, noseAt = '';
+  for (const cyl of SPEC.cylinders) {
+    const v = bankVectors(cyl.bank);
+    const camA = camAlongA(cyl.bank);
+    for (const valve of valves) {
+      const oCam = camOutA(cyl.bank, valve);
+      const lb = vt.group.getObjectByName(`lobe-cyl${cyl.num}-${valve}`);
+      assert.ok(lb, `the drawn ${cyl.bank} cyl ${cyl.num} ${valve} cam lobe is missing: the nose this row splits a tunnel for has to exist`);
+      for (const p of verts(lb)) {
+        const r = Math.hypot(alongOf(v, cyl.bank, p) - camA, outOf(v, cyl.bank, p) - oCam);
+        if (r > nose) { nose = r; noseAt = lb.name; }
       }
     }
   }
-  const gaps = room.map((r) => r.gap);
-  console.log(
-    `bearing room audit: ${room.length} columns measured, the machined bore stands ${Math.min(...gaps).toFixed(4)}..${Math.max(...gaps).toFixed(4)} cm off the ` +
-      `drawn journal; this row publishes ${ST.metalToCam.toFixed(2)} cm there = ${ST.shellWallDrawn.toFixed(2)} cm of replaceable shell (OD ${ST.shellOdR} = the bore it is pressed into) ` +
-      `+ ${ST.runningClearance.toFixed(2)} cm of oil film the journal rides on; the ${ST.noseReach} cm lobe nose is ${ST.noseVsBore.toFixed(2)} cm wider than that bore, ` +
-      `so a column here cannot be a full 360 deg ring - ${ST.tabH} cm cap tabs stand ${ST.tabR.toFixed(2)} off the cam line, ${ST.noseClearsTab.toFixed(2)} cm clear of the sweep`
-  );
+  assert.ok(nose >= ST.noseReach - EPS,
+    `the widest drawn cam lobe (${noseAt}) stands ${nose.toFixed(4)} cm off its cam line, the machined profile publishes a ${ST.noseReach} cm nose = base ${SPEC.head.camBaseRadius} + max lift ${SPEC.valves.maxLift}: a lobe that never reaches its published nose is not the profile a tunnel was split for`);
+  assert.ok(nose - ST.tunnelR >= ST.noseVsBore - EPS,
+    `the ${nose.toFixed(4)} cm lobe nose at ${noseAt} clears the ${ST.tunnelR} cm line bore by ${(nose - ST.tunnelR).toFixed(4)} cm, this row publishes ${ST.noseVsBore}: a shaft cannot be slid axially through a column whose bore is narrower than the lobes it carries, so the crown half of every column has to come off`);
+
+  const journal = (() => {
+    let mx = 0;
+    for (const bank of ['L', 'R']) for (const valve of valves) {
+      const j = vt.group.getObjectByName(`camshaft-${bank}-${valve}`);
+      const bb = new THREE.Box3().setFromObject(j);
+      mx = Math.max(mx, Math.abs(bb.max.y - bb.min.y) / 2, Math.abs(bb.max.z - bb.min.z) / 2);
+    }
+    return mx;
+  })();
+  console.log(`split tunnel audit, 3 of ${rows.length}:\n  ${rows.slice(0, 3).join('\n  ')}`);
+  console.log(`the drawn journal stands ${journal.toFixed(4)} cm off its axis; a shell lines each half at ${ST.shellIdR}..${ST.tunnelR}, so the journal rides on ${ST.oilFilm} cm of film under ${ST.shellWallDrawn.toFixed(2)} cm of shell; the ${ST.noseReach} cm nose is ${ST.noseVsBore.toFixed(2)} cm wider than that bore, which is why the crown half is a cap; tab pairs stand ${ST.tabIn.toFixed(2)}..${ST.tabR.toFixed(2)} off the cam line, bolted at ${ST.boltOutRel.toFixed(2)}, ${ST.tabClearsLobe.toFixed(2)} cm clear of the nearest lobe edge`);
 });
 
 test('48 head bolts at deckBoltRadius stand on the rails and clear every bore', async () => {
