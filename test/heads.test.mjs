@@ -4,7 +4,8 @@
 // - machined spring seats exactly where the valvetrain springs actually sit
 // - cam-cover ceiling derived from spec constants, clearing every rotating lobe
 // - bucket bores that retain every bucket at every lift
-// - 36 cam bearing bosses on the cam axis line, 0.05 cm over every bearing
+// - 36 cam bearing columns on the cam axis line, bored to the published tunnel
+//   line (src/engine/bearings.js), holding the shell room off the journal
 // - 48 head bolts at deckBoltRadius, clear of the bores
 // - nothing pokes through the cover, nothing inside the sprocket band, every
 //   casting solid connected, static/dynamic piston clearances proven.
@@ -17,6 +18,7 @@ import {
 import {
   valveAxisDir, valveSeatPoint, camAxisPoint, pistonAlong, valveLift,
 } from '../src/engine/timing.js';
+import { bearingStack } from '../src/engine/bearings.js';
 
 const H = SPEC.head;
 const B = SPEC.block;
@@ -287,9 +289,11 @@ test('cam covers: top face exactly at HEAD_TOP_A, ceiling clears every rotating 
   }
 });
 
-test('36 cam bearing bosses ride exactly on the cam axis line, 0.05 cm over every bearing, carried by webs', async () => {
+test('36 cam bearing columns ride exactly on the cam axis line: bored to the published tunnel line, holding the shell room off the journal that IS the bearing surface, carried by webs', async () => {
   const { group } = await buildHeads();
   const vt = await buildValvetrain();
+  const ST = bearingStack(); // src/engine/bearings.js: the one published wall set
+  const room = [];
   for (const bank of ['L', 'R']) {
     const v = bankVectors(bank);
     const head = group.getObjectByName(`head-${bank}`);
@@ -305,26 +309,34 @@ test('36 cam bearing bosses ride exactly on the cam axis line, 0.05 cm over ever
       const oCam = camOutA(bank, valve);
       const ref = SPEC.cylinders.find((c) => c.bank === bank);
       const cap = camAxisPoint(ref, valve);
+      const radial = (p) => Math.hypot(alongOf(v, bank, p) - camA, outOf(v, bank, p) - oCam);
       for (const bx of CAM.bearings) {
-        const bearing = vt.group.getObjectByName(`bearing-${bank}-${valve}-${bx}`);
-        assert.ok(bearing, `bearing ${bank} ${valve} x ${bx} missing`);
+        // The bearing surface is the camshaft's own ground journal, not a collar
+        // turned up beside it: measured as the widest point of the drawn journal
+        // about this cam line.
+        const journal = vt.group.getObjectByName(`camshaft-${bank}-${valve}`);
+        assert.ok(journal, `camshaft ${bank} ${valve} missing at bearing ${bx}`);
+        let jMax = -Infinity;
+        for (const p of verts(journal)) jMax = Math.max(jMax, Math.hypot(p.y - cap.y, p.z - cap.z));
+        assert.ok(Math.abs(jMax - ST.journalR) < EPS,
+          `the drawn journal stands ${jMax} off the cam line, the published stack says ${ST.journalR}`);
         const match = bosses.filter((b) => b.userData.bx === bx && b.userData.valve === valve);
         assert.equal(match.length, 1, `boss for ${bank} ${valve} x ${bx}`);
         const boss = match[0];
-        let bMin = Infinity, bMax = -Infinity;
-        for (const p of verts(bearing)) {
-          const r = Math.hypot(p.y - cap.y, p.z - cap.z);
-          bMin = Math.min(bMin, r); bMax = Math.max(bMax, r);
-        }
-        assert.ok(Math.abs(bMax - CAM.bearingR) < EPS, `bearing OD ${bMax} != ${CAM.bearingR}`);
-        let rMin = Infinity, xMin = Infinity, xMax = -Infinity;
+        let rMin = Infinity, rMax = -Infinity, xMin = Infinity, xMax = -Infinity;
         for (const p of verts(boss)) {
-          rMin = Math.min(rMin, Math.hypot(alongOf(v, bank, p) - camA, outOf(v, bank, p) - oCam));
+          const r = radial(p);
+          rMin = Math.min(rMin, r); rMax = Math.max(rMax, r);
           xMin = Math.min(xMin, p.x); xMax = Math.max(xMax, p.x);
         }
-        assert.ok(Math.abs(rMin - (CAM.bearingR + H.bossClr)) < EPS,
-          `boss bore r ${rMin} != bearing ${CAM.bearingR} + clearance ${H.bossClr}`);
-        assert.ok(Math.abs(rMin - bMax - H.bossClr) < EPS, `running clearance ${rMin - bMax} != ${H.bossClr}`);
+        assert.ok(Math.abs(rMin - ST.tunnelR) < EPS,
+          `boss bore r ${rMin} != the published tunnel line ${ST.tunnelR} = journal ${ST.journalR} + film ${ST.oilFilm} + shell wall ${ST.shellWall} + machining allowance ${ST.boreClr}`);
+        assert.ok(Math.abs(rMax - ST.castOdR) < EPS,
+          `boss face ${rMax} != the cast column OD ${ST.castOdR} = bore ${ST.tunnelR} + casting wall ${ST.castWall}`);
+        // What the bore then leaves between the machined wall and the journal is a
+        // consequence of the two clauses above and is reported, not asserted: a gap
+        // that is not the published shell room would already have failed one of them.
+        room.push({ bank, valve, bx, gap: rMin - jMax });
         assert.ok(xMin <= bx - CAM.bearingHalf + EPS && xMax >= bx + CAM.bearingHalf - EPS,
           `boss x ${xMin}..${xMax} does not cover bearing x ${bx}`);
         // The fore bearing ends exactly at the first sprocket plane, so the boss
@@ -345,6 +357,13 @@ test('36 cam bearing bosses ride exactly on the cam axis line, 0.05 cm over ever
       }
     }
   }
+  const gaps = room.map((r) => r.gap);
+  console.log(
+    `bearing room audit: ${room.length} columns measured, the machined bore stands ${Math.min(...gaps).toFixed(4)}..${Math.max(...gaps).toFixed(4)} cm off the ` +
+      `drawn journal; this row publishes ${ST.metalToCam.toFixed(2)} cm there = ${ST.shellWallDrawn.toFixed(2)} cm of replaceable shell (OD ${ST.shellOdR} = the bore it is pressed into) ` +
+      `+ ${ST.runningClearance.toFixed(2)} cm of oil film the journal rides on; the ${ST.noseReach} cm lobe nose is ${ST.noseVsBore.toFixed(2)} cm wider than that bore, ` +
+      `so a column here cannot be a full 360 deg ring - ${ST.tabH} cm cap tabs stand ${ST.tabR.toFixed(2)} off the cam line, ${ST.noseClearsTab.toFixed(2)} cm clear of the sweep`
+  );
 });
 
 test('48 head bolts at deckBoltRadius stand on the rails and clear every bore', async () => {

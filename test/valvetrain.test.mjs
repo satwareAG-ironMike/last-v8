@@ -545,8 +545,6 @@ test(`nothing floats: continuous camshafts through ${SPEC.cam.bearings.length} b
       `${name}: axis not on camAxisBank line`);
     const j = cam.getObjectByName(`camshaft-${bank}-${valve}`);
     const jbb = new THREE.Box3().setFromObject(j);
-    assert.ok(jbb.min.x < SPEC.block.stations.at(-1) - SPEC.cam.bearingHalf && jbb.max.x > bands.at(-1) + CS.width,
-      `${name}: journal ${jbb.min.x}..${jbb.max.x} does not run from the aft bearing through the sprocket`);
     // A1-G7 derived for V12: what has to run through a bearing station is the
     // journal itself - the surface the head's shell rides on. Measured on the drawn
     // journal, not on a collar turned up beside it.
@@ -557,6 +555,8 @@ test(`nothing floats: continuous camshafts through ${SPEC.cam.bearings.length} b
     for (const bx of SPEC.cam.bearings)
       assert.ok(jbb.min.x <= bx - SPEC.cam.bearingHalf && jbb.max.x >= bx + SPEC.cam.bearingHalf,
         `${name}: the continuous journal ends ${jbb.min.x}..${jbb.max.x} and does not cover the ${SPEC.cam.bearingHalf} cm bearing width at station ${bx}: a shaft has to present its own bearing surface where the head bores it`);
+    assert.ok(jbb.min.x < SPEC.block.stations.at(-1) - SPEC.cam.bearingHalf && jbb.max.x > bands.at(-1) + CS.width,
+      `${name}: journal ${jbb.min.x}..${jbb.max.x} does not run from the aft bearing through the sprocket`);
     const sb = new THREE.Box3().setFromObject(cam.getObjectByName(`cam-sprocket-${bank}-${valve}`));
     assert.ok(sb.min.x > bands[i] - 0.06 && sb.max.x < bands[i] + CS.width + 0.06,
       `${name}: sprocket x ${sb.min.x}..${sb.max.x} not in band ${bands[i]}`);
