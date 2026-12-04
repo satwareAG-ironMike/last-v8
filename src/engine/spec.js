@@ -693,9 +693,11 @@ SPEC.cam.bearing = {
   oilAz: { cradle: [150, 210], cap: [60, 300] }, // 0 deg crown-ward, 180 deg deck-ward
   capBoltR: 0.24, // cap bolt hole machined through both cradle tabs
   capBoltAcrossR: 0.52, // cap bolt head across flats
-  capTabStand: 0.6, // the cradle tab stands this far proud of the boss face
-  capTabH: 1.9, // tab height across the split plane; a cap bolt is 2 x this
-  capTabInset: 0.15, // tab half width along the cam axis: shell width minus this
+  tunnelStand: 0.15, // the machined tunnel is bored this past each shell end: the axial shoulder a pressed shell locates against
+  capTabFuse: 0.2, // a tab pad is cast this far into the column OD band, so it is fused iron and not a pad resting on it
+  capBoltWall: 0.3, // tab metal between a cap bolt hole and the column OD face, and between it and the tab edge
+  capTabH: 1.9, // tab height along the bolt axis; a cap bolt clamps 2 x (this + tabInset)
+  capTabInset: 0.15, // machining inset: tab width off the shell width, and tab stand-off off the split plane
   wrenchClr: 0.35, // socket body outside the cap bolt head: the wall a cap bolt is turned under
   noseReach: SPEC.head.camBaseRadius + SPEC.valves.maxLift, // 2.80 > the 2.10 bore: the whole reason for the split
 };
