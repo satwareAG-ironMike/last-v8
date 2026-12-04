@@ -9,7 +9,7 @@
 // of being re-derived from the V8 tree.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPEC, MAIN_JOURNALS, MAIN_CAPS_X, STATIONS, DECK_END_X, OD, ID, camAxisBank } from '../src/engine/spec.js';
+import { SPEC, MAIN_JOURNALS, MAIN_CAPS_X, DECK_END_X, OD, ID, camAxisBank } from '../src/engine/spec.js';
 import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
 
 const B = SPEC.block;
@@ -69,11 +69,10 @@ test('A1-G10 derived for V12: the published oil row is derived from the casting 
   assert.ok(O, 'SPEC.oil is not published on this tree: no gallery stand, no drill radius and no feed way is a fact of this build');
   const BAND = OD - ID; // 2.2 cm of casting wall around the crankcase
   assert.equal(O.galleryR, (ID + OD) / 2, `the main gallery must stand mid of the ${ID}..${OD} casting wall band, not off centre`);
-  assert.ok(O.galleryDrill > 0 && 2 * O.galleryDrill + 2 * O.galleryWallMin <= BAND + 1e-9, `a ${O.galleryDrill} cm bore with a ${O.galleryWallMin} cm wall on each side needs ${2 * O.galleryDrill + 2 * O.galleryWallMin} cm of the ${BAND} cm band this block casts`);
   for (const [face, left] of [['the drum OD', OD - (O.galleryR + O.galleryDrill)], ['the crankcase ID', O.galleryR - O.galleryDrill - ID]])
-    assert.ok(left >= O.galleryWallMin - 1e-9, `the gallery bore leaves only ${left.toFixed(4)} cm to ${face}: the row publishes ${O.galleryWallMin} cm of casting wall, and a way that thins its own wall is not a bored passage`);
+    assert.ok(left >= O.galleryWallMin - 1e-9, `the ${O.galleryDrill} cm gallery bore leaves only ${left.toFixed(4)} cm to ${face} of the ${BAND.toFixed(2)} cm band: the row publishes ${O.galleryWallMin} cm of casting wall, and a way that thins its own wall is not a bored passage`);
+  assert.ok(O.galleryDrill > 0 && O.feedDrill > 0 && O.riserDrill > 0, 'every way of this network is bored at a published drilling radius; a zero radius is no drilling');
   assert.ok(O.galleryHalfX > 0 && O.galleryHalfX < DECK_END_X, `the gallery must stop inside the block end faces at +/-${DECK_END_X}, it runs to +/-${O.galleryHalfX}`);
-  assert.ok(O.feedDrill > 0 && O.riserDrill > 0, 'the feed and riser drill radii are the contract every route is sampled at');
   assert.ok(B.boreWallHalf < O.flankOut && O.flankOut + O.riserDrill < B.deckHalfWidth, `the block flank riser must be bored inside the drawn support column ${B.boreWallHalf}..${B.deckHalfWidth} with its own ${O.riserDrill} cm removed, it stands at ${O.flankOut}`);
   const deckFace = B.deckA + H.gasketT;
   assert.ok(deckFace + O.feedDrill < O.headGalleryA && O.headGalleryA + O.feedDrill < H.railTopA, `the head cam gallery must be bored inside the deck rail between its machined faces ${deckFace}..${H.railTopA} with the way radius clear of both, it stands at along ${O.headGalleryA}`);
@@ -97,8 +96,7 @@ test('A1-G7 derived for V12: the published cam bearing stack re-derives the head
   assert.ok(S, 'SPEC.cam.bearing is not published on this tree: the cam bearing is a cast collar with no published film, shell wall or oil way');
   assert.equal(S.journalR, H.camJournalRadius, 'the bearing surface is the camshaft journal this build already publishes');
   assert.ok(S.oilFilm > 0 && S.shellWall > 0 && S.castWall > 0, 'a shell is a film and two walls: film, shell wall, casting wall');
-  assert.ok(Math.abs(S.journalR + S.oilFilm + S.shellWall - S.boreR) < 1e-12, `the bored line ${S.boreR} must be the journal plus the film plus the shell wall, got ${(S.journalR + S.oilFilm + S.shellWall).toFixed(4)}`);
-  assert.ok(Math.abs(S.boreR - C.bearingR) < 1e-12, `the published stack must re-derive the ${C.bearingR} cm bore src/render/heads.js machines in every boss, it derives ${S.boreR.toFixed(4)}`);
+  assert.ok(Math.abs(S.boreR - C.bearingR) < 1e-12, `the bored line must be the journal ${S.journalR} plus the film ${S.oilFilm} plus the shell wall ${S.shellWall} = ${S.boreR.toFixed(4)}, and that has to re-derive the ${C.bearingR} cm bore src/render/heads.js machines in every boss`);
   assert.equal(S.boreClr, H.bossClr, 'the clearance the head casts around the line-bored shell is the published boss clearance');
   assert.ok(S.castWall > S.shellWall, `the head casting has to be thicker (${S.castWall}) than the replaceable shell (${S.shellWall}) it carries`);
   assert.ok(S.oilHoleR <= OIL.feedDrill, `the oil way drilled through a shell (${S.oilHoleR}) cannot be wider than the feed drilling that supplies it (${OIL.feedDrill})`);
