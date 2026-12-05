@@ -98,7 +98,9 @@ test('A1-G10 derived for V12: the oil system is published as a model - pump, pan
   // the pump it is fed by
   const orphans = all.filter((r) => !chainTo(oil, r, oil.pump.id));
   assert.equal(orphans.length, 0, `${orphans.length} route(s) do not walk back to the pump along their own from chain: ${orphans.slice(0, 4).map((r) => r.id).join(', ')}`);
-  const dryFeeds = all.filter((r) => r.group !== 'gallery' && !chainTo(oil, r, oil.gallery.id));
+  // a pump-side way is fed by the pickup, not by the gallery: the pump discharge is the one
+  // route whose supply is on the other side of the network
+  const dryFeeds = all.filter((r) => r.group !== 'gallery' && r.kind !== 'pump-discharge' && !chainTo(oil, r, oil.gallery.id));
   assert.equal(dryFeeds.length, 0, `${dryFeeds.length} feed(s) do not walk back to the main gallery: a way that reaches the pump around the gallery is not fed by it: ${dryFeeds.slice(0, 4).map((r) => r.id).join(', ')}`);
   const links = new Map();
   for (const r of all) links.set(r.group, (links.get(r.group) ?? 0) + 1);
