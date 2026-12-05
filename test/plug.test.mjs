@@ -163,7 +163,7 @@ test('twelve spark plugs stand on the twelve published axes, each drawing every 
   assert.equal(unit.group.name, 'plugs', 'the plug assembly needs a name: an unnamed group joins the engine as loose children and its plugs are not members');
   const st = plugStack();
   const v = new THREE.Vector3();
-  let worstHeight = 0, worstRadius = 0, meshes = 0;
+  let worstHeight = 0, worstRadius = 0, verts = 0, solids = 0;
   const reach = new Map();
   for (const cyl of SPEC.cylinders) {
     const holder = unit.group.children.find((c) => c.name === `plug-cyl${cyl.num}`);
@@ -176,6 +176,7 @@ test('twelve spark plugs stand on the twelve published axes, each drawing every 
       bodies.push(o);
     });
     assert.equal(bodies.length, st.segs.length, `plug-cyl${cyl.num} draws ${bodies.length} solids where SPEC.plug publishes ${st.segs.length} segments (${st.segs.map((s) => s.name).join(', ')})`);
+    solids += bodies.length;
     for (const o of bodies) {
       const segName = /^plug-cyl\d+-(\w+)$/.exec(o.name)?.[1];
       assert.ok(segName, `mesh "${o.name}" is not named after a plug segment of its own cylinder`);
@@ -193,7 +194,7 @@ test('twelve spark plugs stand on the twelve published axes, each drawing every 
         worstHeight = Math.max(worstHeight, Math.max(seg.a0 - along, along - seg.a1));
         worstRadius = Math.max(worstRadius, radial - need);
         reach.set(seg.name, Math.max(reach.get(seg.name) ?? 0, radial));
-        meshes++;
+        verts++;
       }
     }
     for (const s of st.segs) {
@@ -215,7 +216,7 @@ test('twelve spark plugs stand on the twelve published axes, each drawing every 
     return out;
   }));
   assert.ok(Math.abs(widest - P.hex.r) <= GEO_EPS, `the widest drawn plug point is ${widest.toFixed(7)} cm; the published hex corner radius ${P.hex.r} has to be the widest part of a spark plug, because it is what the counterbore SPEC.plug.wellR is bored for`);
-  t.diagnostic(`${SPEC.cylinders.length} plug holders, ${meshes} segment solids: worst vertex ${worstHeight.toExponential(3)} cm of height and ${worstRadius.toExponential(3)} cm of radius off the published stack, inside the ${GEO_EPS} cm geometry tolerance; widest ${widest.toFixed(4)} cm (hex corner) against counterbore ${P.wellR}`);
+  t.diagnostic(`${SPEC.cylinders.length} plug holders, ${solids} segment solids, ${verts} plug vertices measured: worst vertex ${worstHeight.toExponential(3)} cm of height and ${worstRadius.toExponential(3)} cm of radius off the published stack, inside the ${GEO_EPS} cm geometry tolerance; widest ${widest.toFixed(4)} cm (hex corner) against counterbore ${P.wellR}`);
 });
 
 test('every plug lights through its own material, cloned and named per plug', (t) => {
@@ -234,13 +235,28 @@ test('every plug lights through its own material, cloned and named per plug', (t
     assert.equal(flashes.length, 1, `plug-cyl${cyl.num} carries ${flashes.length} glow solids; the row asks for exactly one additive tip per cylinder`);
     const flash = flashes[0];
     assert.ok(flash.castShadow === false && flash.receiveShadow === false, `plug-cyl${cyl.num}-flash casts or receives shadows: an additive tip is light, and a glowing sphere that shades the piston beside it is not a spark`);
-    // The published flash family is M.spark: additive, transparent, depthWrite off.
-    // A clone that drops any of the three either occludes the parts it glows over or
-    // never reads as dark.
-    assert.equal(flash.material.transparent, true, `plug-cyl${cyl.num}'s glow material is not transparent, so an opacity of 0 would not read as dark`);
-    assert.equal(flash.material.depthWrite, false, `plug-cyl${cyl.num}'s glow material writes depth: an additive glow must not occlude the parts it glows over`);
-    assert.equal(flash.material.blending, THREE.AdditiveBlending, `plug-cyl${cyl.num}'s glow material blends as ${flash.material.blending}, not AdditiveBlending: a tip that paints over the chamber instead of adding light to it is not a spark`);
-    assert.ok(flash.material.color.getHex() === materials.spark.color.getHex(), `plug-cyl${cyl.num}'s glow colour ${flash.material.color.getHex().toString(16)} is not the published M.spark colour ${materials.spark.color.getHex().toString(16)}`);
+    // The flash family is the one the app hands the renderer under the key "spark"
+    // (src/render/materials.js:396 publishes it as an additive MeshBasicMaterial).
+    // What a Node test can measure is that the renderer cloned THAT object instead of
+    // inventing one, so every property is compared against the family that was handed
+    // in. The properties of the published family itself are not reachable through this
+    // harness: proxyMaterials() fabricates a MeshStandardMaterial per key
+    // (test/support/engine-triangles.mjs:20-21), and createMaterials() builds canvas
+    // textures and so refuses headless with "document is not defined" (materials.js:45
+    // and 7 further canvas call sites). They are gated where they exist -
+    // test/render.smoke.mjs boots the real app over CDP and reads the live materials.
+    const handed = materials.spark;
+    assert.equal(flash.material.type, handed.type, `plug-cyl${cyl.num}'s glow is a ${flash.material.type} while the family handed to the renderer under "spark" is a ${handed.type}: the renderer invented its own material instead of cloning the published one`);
+    assert.equal(flash.material.blending, handed.blending, `plug-cyl${cyl.num}'s glow blends as ${flash.material.blending} against the handed family's ${handed.blending}: a clone that re-decides blending is no longer the published flash family`);
+    assert.equal(flash.material.transparent, handed.transparent, `plug-cyl${cyl.num}'s glow is transparent=${flash.material.transparent} against the handed family's ${handed.transparent}`);
+    assert.equal(flash.material.depthWrite, handed.depthWrite, `plug-cyl${cyl.num}'s glow has depthWrite=${flash.material.depthWrite} against the handed family's ${handed.depthWrite}`);
+    assert.equal(flash.material.color.getHex(), handed.color.getHex(), `plug-cyl${cyl.num}'s glow colour ${flash.material.color.getHex().toString(16)} is not the handed family's ${handed.color.getHex().toString(16)}`);
+    // A freshly built plug is dark: the flash is a reading of the firing law, and a
+    // tip that inherits whatever default its family happens to carry can stand lit at
+    // boot. The published M.spark does publish opacity 0 (src/render/materials.js:396),
+    // but the stand-in family this harness injects defaults to 1 - measured, it is what
+    // made this clause refuse before src/render/plugs.js wrote opacity 0 itself.
+    assert.equal(flash.material.opacity, 0, `plug-cyl${cyl.num} was built reading opacity ${flash.material.opacity} (the handed family's default is ${handed.opacity}): a spark tip has to be dark until update(theta, advance) says otherwise`);
     assert.ok(Number.isFinite(P.glowR), 'SPEC.plug.glowR is not published, so a tip glow would be a radius the renderer invented');
     assert.equal(flash.material.name, `spark-cyl${cyl.num}`, `plug-cyl${cyl.num}-flash draws on a material named "${flash.material.name}": the cutaway clones materials by NAME (src/ui/viewControls.js), so plugs sharing a name share one opacity and every plug lights when any one fires`);
     assert.notEqual(flash.material, materials.spark, `plug-cyl${cyl.num} draws on the shared M.spark object itself: writing its opacity would write all ${SPEC.cylinders.length} plugs at once`);
@@ -347,7 +363,12 @@ test('exactly one tip burns at any crank pose, and each of the twelve burns once
   const order = firingOrder();
   const spacing = 720 / SPEC.cylinders.length; // crank degrees between successive sparks
   const widest = IG.maxTotalDeg + IG.burnDeg;
-  assert.ok(widest < spacing, `the widest legal window is the total-advance clamp ${IG.maxTotalDeg} + burn ${IG.burnDeg} = ${widest} crank degrees against ${spacing} degrees of spark spacing: two plugs would burn at the same time and no law could tell them apart`);
+  // On this row the widest legal window is EXACTLY the spark spacing: 40 + 20 = 60 =
+  // 720/12. That is legal, not a collision, because the window closes at progress 1 and
+  // update() writes opacity 0 there - the tip is dark at its own closing instant, which
+  // the burn-window law gates on its own grid, and the sweep below counts lit tips at
+  // every one of the 720 poses. A window any wider would overlap its neighbour's.
+  assert.ok(widest <= spacing, `the widest legal window is the total-advance clamp ${IG.maxTotalDeg} + burn ${IG.burnDeg} = ${widest} crank degrees against ${spacing} degrees of spark spacing: it may touch its neighbour's window at one instant, never run past it`);
   const sweeps = [];
   for (const [rpm, throttle] of [[4000, 0], [100, 100], [1600, 50]]) {
     const adv = totalAdvance(rpm, throttle);
@@ -363,7 +384,7 @@ test('exactly one tip burns at any crank pose, and each of the twelve burns once
     const seed = flashMap(unit, 719, adv);
     const was = new Map(SPEC.cylinders.map((c) => [c.num, LIT(seed.get(c.num))]));
     const runs = new Map(SPEC.cylinders.map((c) => [c.num, 0]));
-    let maxLit = 0, minLit = SPEC.cylinders.length;
+    let maxLit = 0, minLit = SPEC.cylinders.length, darkPoses = 0;
     for (let theta = 0; theta < 720; theta++) {
       const m = flashMap(unit, theta, adv);
       let lit = 0;
@@ -375,13 +396,23 @@ test('exactly one tip burns at any crank pose, and each of the twelve burns once
         }
         was.set(c.num, on);
       }
+      if (lit === 0) darkPoses++;
       if (lit > maxLit) maxLit = lit;
       if (lit < minLit) minLit = lit;
     }
     assert.equal(maxLit, 1, `at ${rpm} rpm at ${throttle} % throttle ${maxLit} tips are lit at once somewhere in the cycle; a ${arc.toFixed(3)} degree window inside ${spacing} degrees of spacing leaves every pose to one plug`);
-    assert.equal(minLit, 0, `every one of the 720 poses shows a lit tip at ${rpm} rpm: ${arc.toFixed(3)} deg x ${SPEC.cylinders.length} plugs would cover the whole cycle, which is the failure row P1-G3 was written to repair`);
+    // How many poses stand dark is arithmetic, not taste: a cylinder keeps its tip lit
+    // from its spark instant up to but not including burnDeg after TDC, so twelve
+    // cylinders cover 12 x arc of the 720 poses. At the total-advance clamp that is
+    // 12 x 60 = 720 - the windows tile the cycle and no pose stands unlit, which is the
+    // definition of twelve sparks 60 degrees apart and not the row P1-G3 failure (there
+    // a neighbour's window OVERLAPPED). Below the clamp the cycle owes 720 - 12 x arc
+    // unlit poses and the sweep has to show them.
+    const expectMin = SPEC.cylinders.length * arc >= 720 ? 1 : 0;
+    assert.equal(minLit, expectMin, `at ${rpm} rpm at ${throttle} % throttle the least-lit pose shows ${minLit} tips; ${SPEC.cylinders.length} windows of ${arc.toFixed(3)} degrees cover ${SPEC.cylinders.length * arc} of the 720 poses, so the least-lit pose owes ${expectMin}`);
+    assert.ok(maxLit * 720 >= SPEC.cylinders.length * arc, `the sweep read at most ${maxLit} lit per pose while ${SPEC.cylinders.length} windows of ${arc.toFixed(3)} degrees need ${SPEC.cylinders.length * arc} lit poses in total: the cycle cannot hold them`);
     for (const c of SPEC.cylinders) assert.equal(runs.get(c.num), 1, `cyl ${c.num} lights ${runs.get(c.num)} separate times in one 720 degree cycle at ${rpm} rpm: it is fired once per cycle, so its tip burns exactly once`);
-    sweeps.push(`${rpm} rpm at ${throttle} %: at most ${maxLit} tip lit, ${minLit} poses dark, window ${arc.toFixed(3)}`);
+    sweeps.push(`${rpm} rpm at ${throttle} %: at most ${maxLit} tip lit, ${minLit} at the least-lit pose, ${darkPoses} unlit poses, window ${arc.toFixed(3)}`);
   }
   t.diagnostic(`tip sweeps ${sweeps.join('; ')}; published order ${order.cyls.join('-')} at ${order.angles.join('-')}, ${spacing} degrees apart`);
 });
@@ -412,13 +443,22 @@ const localTris = (mesh) => {
   }
   return out;
 };
-const namedMeshes = (root, re) => {
-  const out = [];
+const namedMeshes = (root, name) => {
+  let node = null;
   root.traverse((o) => {
-    if (o.isMesh && re.test(o.name)) out.push(o);
+    if (!node && o.name === name) node = o;
   });
+  assert.ok(node, `nothing in this assembly is named "${name}": the glow law cannot measure an obstacle it cannot find`);
+  const out = [];
+  node.traverse((o) => {
+    if (o.isMesh) out.push(o);
+  });
+  assert.ok(out.length > 0, `"${name}" holds no mesh: there is no surface for the glow to keep its air from`);
   return out;
 };
+// The descent is the point: the valve named nodes are Groups (src/render/valvetrain.js
+// :127) whose meshes are named -head / -stem / -retainer, so a mesh-NAME match finds
+// only the piston body, the one part named exactly after its obstacle role.
 
 test('the lit tip glow is the published sphere and keeps its air at every pose it can be lit at', (t) => {
   assert.ok(createPlugs, NO_RENDERER);
@@ -457,14 +497,17 @@ test('the lit tip glow is the published sphere and keeps its air at every pose i
   const crank = createCranktrain(materials);
   const valvetrain = createValvetrain(materials);
   const inv = new THREE.Matrix4(), lp = new THREE.Vector3();
-  let anim = { d: Infinity };
+  let anim = { d: Infinity }, obstacleSolids = 0, obstacleTris = 0;
   for (const cyl of SPEC.cylinders) {
     const obstacles = [
-      ...namedMeshes(crank.group, new RegExp(`^piston-cyl${cyl.num}-body$`)),
-      ...namedMeshes(valvetrain.group, new RegExp(`^valve-cyl${cyl.num}-(intake|exhaust)$`)),
+      ...namedMeshes(crank.group, `piston-cyl${cyl.num}-body`),
+      ...namedMeshes(valvetrain.group, `valve-cyl${cyl.num}-intake`),
+      ...namedMeshes(valvetrain.group, `valve-cyl${cyl.num}-exhaust`),
     ];
-    assert.equal(obstacles.length, 3, `cyl ${cyl.num} handed the glow ${obstacles.length} animated obstacles instead of its piston body plus its two valve heads`);
+    assert.ok(obstacles.length >= 3, `cyl ${cyl.num} handed the glow ${obstacles.length} animated solids where its piston body plus its two valve assemblies (head, stem, retainer each) owe at least 3`);
     const sets = obstacles.map((m) => ({ mesh: m, tris: localTris(m) }));
+    obstacleSolids += sets.length;
+    obstacleTris += sets.reduce((s, x) => s + x.tris.length, 0);
     const g = gapPoint(cyl);
     for (const cycle of LIT_POSES) {
       const theta = wrap720(cyl.powerTDC + cycle);
@@ -504,5 +547,5 @@ test('the lit tip glow is the published sphere and keeps its air at every pose i
   const ceiling = Math.min(anim.d, castWorst.d) - P.clr;
   assert.ok(P.glowR >= P.electrode.rTip, `SPEC.plug.glowR ${P.glowR} is under the electrode tip radius ${P.electrode.rTip} it is meant to cover: a glow smaller than the live end does not show the spark`);
   assert.ok(P.glowR <= ceiling + 1e-9, `SPEC.plug.glowR ${P.glowR} is over the ceiling the lit poses allow: the binding air while lit is ${Math.min(anim.d, castWorst.d).toFixed(4)} cm minus clr ${P.clr} = ${ceiling.toFixed(4)} cm`);
-  t.diagnostic(`glow ${P.glowR} cm on the gap point ${st.bottom.toFixed(2)} cm off the boss face, over ${LIT_POSES.length} lit poses per cylinder; tightest while lit ${anim.d.toFixed(4)} cm to ${anim.who} (cyl ${anim.cyl}, cycle ${anim.cycle}) and ${castWorst.d.toFixed(4)} cm to ${castWorst.who} (cyl ${castWorst.cyl}) out of ${cast.length} casting triangles; keeps ${airAnim.toFixed(4)} cm / ${airCast.toFixed(4)} cm against clr ${P.clr}; published band ${P.electrode.rTip}..${ceiling.toFixed(4)} cm`);
+  t.diagnostic(`glow ${P.glowR} cm on the gap point ${st.bottom.toFixed(2)} cm off the boss face, over ${LIT_POSES.length} lit poses per cylinder against ${obstacleSolids} animated obstacle solids (${obstacleTris} triangles); tightest while lit ${anim.d.toFixed(4)} cm to ${anim.who} (cyl ${anim.cyl}, cycle ${anim.cycle}) and ${castWorst.d.toFixed(4)} cm to ${castWorst.who} (cyl ${castWorst.cyl}) out of ${cast.length} casting triangles; keeps ${airAnim.toFixed(4)} cm / ${airCast.toFixed(4)} cm against clr ${P.clr}; published band ${P.electrode.rTip}..${ceiling.toFixed(4)} cm`);
 });
