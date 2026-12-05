@@ -160,6 +160,11 @@ export function explodeRules() {
     rule(/^rod-cyl\d+$/, (n) => `bank-${partBank(n)}`, 1),
     rule(/^piston-cyl\d+$/, (n) => `bank-${partBank(n)}`, 2),
     rule(/^gasket-[LR]$/, (n) => `bank-${partBank(n)}`, 3),
+    // A spark plug is threaded into the head casting through the bored plug boss
+    // (issue #119), so it leaves with that head: same family, same stage. Siblings of
+    // one level get one distance from explodeOffsets(), which is what makes the plug
+    // and its head travel together - measured in test/view.test.mjs.
+    rule(/^plug-cyl\d+$/, (n) => `bank-${partBank(n)}`, 4),
     rule(/^head-[LR]$/, (n) => `bank-${partBank(n)}`, 4),
     rule(/^valve-cyl\d+-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 5),
     rule(/^spring-cyl\d+-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 6),
@@ -328,10 +333,10 @@ export function mountClearLift(box, shift, mount, at = 0, clearance = SPEC.stand
 // --------------------------------------------------------------- inspection ---
 /** Human-readable identity of a pickable part, read from its name. */
 export function partLabel(name) {
-  const perCyl = /^(piston|rod|valve|spring|bucket)-cyl(\d+)(?:-(intake|exhaust))?$/.exec(name);
+  const perCyl = /^(piston|rod|valve|spring|bucket|plug)-cyl(\d+)(?:-(intake|exhaust))?$/.exec(name);
   if (perCyl) {
     const c = SPEC.cylinders.find((k) => k.num === Number(perCyl[2]));
-    const what = { piston: 'Piston', rod: 'Connecting rod', valve: 'Valve', spring: 'Valve spring', bucket: 'Spring bucket (tappet)' }[perCyl[1]];
+    const what = { piston: 'Piston', rod: 'Connecting rod', valve: 'Valve', spring: 'Valve spring', bucket: 'Spring bucket (tappet)', plug: 'Spark plug' }[perCyl[1]];
     const side = perCyl[3] ? ` ${perCyl[3]}` : '';
     const station = c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank, fire ${c.powerTDC}\u00b0` : '';
     return `${what} - cylinder ${perCyl[2]}${side} - ${station}`;
