@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import { SPEC } from '../src/engine/spec.js';
+import { oilModel } from '../src/engine/oil.js';
 import { bboxRadius, cutawaySpecs, explodeDirection, explodeOffsets, explodeRuleFor, explodeRules, explodeSpecs, framingRange, mountClearLift, partLabel, partBank } from '../src/engine/view.js';
 import { clampFocus, createCameraRig } from '../src/ui/cameraRig.js';
 import { buildMembers, createViewControls, measureExtent, mountHardware } from '../src/ui/viewControls.js';
@@ -40,7 +41,7 @@ function buildWorld() {
   const units = engineUnits(materials);
   const engine = units.block;
   engine.name = 'v12-block';
-  engine.add(units.cranktrain, units.valvetrain, units.heads, units.manifolds);
+  engine.add(units.cranktrain, units.valvetrain, units.heads, units.manifolds, units.oil);
   engine.updateMatrixWorld(true);
   const scene = new THREE.Scene();
   scene.add(engine);
@@ -239,6 +240,66 @@ test('explode table: every rule lands on real parts, and no part is moved twice'
   assert.ok(SPEC.crank.pinAz.every((a) => partLabel('crank').includes(String(a))), partLabel('crank'));
   assert.ok(partLabel('headers-L').includes(`${SPEC.block.stations.length} into 1`), partLabel('headers-L'));
   assert.ok(partLabel('piston-cyl3').includes('cylinder 3'));
+});
+
+// ========================= 3b. the drawn oil network in the menu and the teardown chain ===
+// A1-G10 (issue #8) asks for an *inspectable* oil system; issue #125 slice 2H draws it.
+// test/oil.test.mjs proves the drawn solid stands on the published centrelines at the
+// published radius; this proves the network reaches the user: every route the model publishes
+// is a member of the engine, an entry of the inspection menu whose label is a human sentence
+// naming that route's own published drilling, and either a level in the teardown chain of the
+// part it belongs to or a deliberate void in the reference casting.
+// Why the clause has this shape: viewControls drops a member whose partLabel is its own name,
+// so a renderer naming a way one thing and view.js another removes it from the menu with no
+// failing assert anywhere. That is not hypothetical: while the drawing was being wired the
+// probe measured 12 of the 82 drawn ways - every oil-flank-* riser - missing from the menu
+// because partLabel did not know the published flank ids, and no existing law noticed. That
+// first run was re-recorded under the same file name, so its numbers are not citable; the drop
+// is re-measured citably by the negative control (tmp/controls-2h-oilview.mjs, record
+// tmp/v12-6o-controls-oilview.out, output-sha256
+// 869b6a894a3e1774935175cc94b6bb8d59ad82c258644f1d134fb4277f964770): deleting the flank label
+// branch makes this clause name all 12, and the same driver fires the drawing law by renaming a
+// mesh away from its route id, the teardown chain by giving a head-bored way another stage, and
+// the pump clause by widening the pump body into the crankcase wall.
+test('oil network: every published drilling is a member, a labelled menu entry, and a teardown level or a casting void', (t) => {
+  const net = oilModel();
+  const ways = [net.gallery, net.pickup, net.pump, ...net.sumpFeeds, ...net.mainFeeds,
+    ...net.flankRisers, ...net.headGalleries, ...net.crossovers, ...net.camFeeds, ...net.rodFeeds];
+  const menu = new Map(view.inspectables().map((e) => [e.name, e]));
+  // How a way reaches the user, derived from the part it is bored in / bolted to - no stage
+  // number is typed here: the host part's own level in the table is the answer.
+  const hostOf = (r) => {
+    if (r.kind === 'rod-feed') return `rod-cyl${/cyl(\d+)$/.exec(r.id)[1]}`; // the big end it feeds
+    if (r.kind === 'head-gallery' || r.kind === 'crossover' || r.kind === 'cam-feed') return `head-${partBank(r.id)}`; // bored in that head
+    if (r.kind === 'pump' || r.kind === 'pickup') return 'oil-pan'; // bolted hardware of the sump
+    return 'crankcase'; // gallery, sump drains, main feeds, flank risers: bored in the casting
+  };
+  const problems = [];
+  let travelled = 0, inCasting = 0;
+  for (const r of ways) {
+    if (!view.members.has(r.id)) { problems.push(`${r.id}: the model publishes this way and the drawn tree has no member named for it`); continue; }
+    const e = menu.get(r.id);
+    if (!e) { problems.push(`${r.id}: a drawn way with no inspection menu entry (viewControls drops a member whose partLabel is its own id)`); continue; }
+    if (!e.label || e.label === r.id) { problems.push(`${r.id}: the menu entry is the bare route id, not a human label`); continue; }
+    if (r.drillR > 0 && !e.label.includes(String(r.drillR)))
+      problems.push(`${r.id}: the label "${e.label}" does not name the ${r.drillR} cm drilling the route publishes, so it can go stale beside it`);
+    const host = hostOf(r);
+    const hh = view.offsets.get(host);
+    const me = view.offsets.get(r.id);
+    if (!hh) {
+      // the host itself stays with the datum, so a way bored in it must not be pulled away
+      if (me) problems.push(`${r.id}: it travels at family ${me.family} stage ${me.stage} while "${host}", the metal it is bored in, stays put`);
+      else inCasting += 1;
+      continue;
+    }
+    if (!me) { problems.push(`${r.id}: "${host}" is a level of the teardown chain and this way bored in / bolted to it is not`); continue; }
+    if (me.family !== hh.family || me.stage !== hh.stage)
+      problems.push(`${r.id}: it travels at family ${me.family} stage ${me.stage} while ${host}, the part it belongs to, travels at ${hh.family} stage ${hh.stage}`);
+    travelled += 1;
+  }
+  assert.equal(problems.length, 0, `${problems.length} published oil way(s) do not reach the user:\n  ${problems.slice(0, 8).join('\n  ')}`);
+  assert.equal(travelled + inCasting, ways.length, `only ${travelled + inCasting} of ${ways.length} published ways were classified`);
+  t.diagnostic(`oil wiring audit: ${ways.length} published ways (${travelled} travel with the part they belong to, ${inCasting} stay as voids in the reference casting), ${menu.size} menu entries`);
 });
 
 // ============================================ 4. the chain law, live measured ===

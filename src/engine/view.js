@@ -26,6 +26,7 @@
 import { SPEC, bankOut, bankUp } from './spec.js';
 
 const V = SPEC.view;
+const OIL = SPEC.oil;
 
 // ---------------------------------------------------------------- vectors ----
 // Plain arrays: cm, world frame (X = crank axis, Z up). Same convention as
@@ -122,8 +123,9 @@ const rule = (re, family, stage) => ({ re, family, stage });
  * outboard when the stack is pulled apart:
  *
  *   bank-L / bank-R (up the bore axis of that bank):
- *          connecting rod -> piston -> head gasket -> head casting -> valves ->
- *          valve springs -> spring buckets (tappets) -> cam covers.
+ *          connecting rod (+ its oil feed) -> piston -> head gasket -> head casting
+ *          (+ every drilling bored in that head) -> valves -> valve springs ->
+ *          spring buckets (tappets) -> cam covers.
  *          ONE chain per bank, not two: the bores and the head sit on the same
  *          axis, so a piston pulled up its bore must clear the head that covers
  *          that bore. Splitting them into two chains lets a piston overtake the
@@ -141,8 +143,10 @@ const rule = (re, family, stage) => ({ re, family, stage });
  * Parts deliberately NOT in the table, i.e. they stay with the reference casting
  * because they have no service interface in this model: crankcase, end-of-block
  * webs and support columns, cylinder liners (press-fit in the bore tunnel), the
- * main bearing necks/shells of the case itself (main-neck-*), and the pan rails,
- * which are cast integral with the block.
+ * main bearing necks/shells of the case itself (main-neck-*), the pan rails, which
+ * are cast integral with the block, and the oil drillings bored in the casting
+ * (oil-gallery, oil-sump-*, oil-main-*, oil-flank-*): a hole cannot be separated
+ * from the metal it is bored in.
  */
 export function explodeRules() {
   return [
@@ -183,6 +187,16 @@ export function explodeRules() {
 
     rule(/^head-bolts$/, 'top', 2),
     rule(/^intake-[LR]$/, 'top', 3),
+
+    // Oil drillings (issue #125 slice 2H). A way travels with the part it is bored in and
+    // with the bearing it feeds: every drilling bored in a head - its own gallery, the
+    // crossover to the other cam line, the riser up to each cam bearing - leaves with that
+    // head at the head's stage; a rod feed leaves with the rod whose big end it feeds; the
+    // pump and its pickup unbolt off the sump and travel with the pan. Ways bored in the
+    // reference casting get no rule, exactly like the liners and webs above.
+    rule(/^oil-(head|cross|cam)-/, (n) => `bank-${partBank(n)}`, 4),
+    rule(/^oil-rod-cyl\d+$/, (n) => `bank-${partBank(n)}`, 1),
+    rule(/^oil-(pump|pickup)$/, 'down', 5),
   ];
 }
 
@@ -353,6 +367,40 @@ export function partLabel(name) {
   if (/^end-disc-/.test(name)) return `Block end disc (${name.slice(9)}) - the face the stand locates on`;
   if (name === 'oil-pan') return 'Oil pan (cast steel, on the pan rails)';
   if (name === 'pan-plug') return 'Oil drain plug';
+  // The oil network (issue #125 slice 2H). Every label is generated from the published row
+  // and the route id, so a drilling that moves or a radius that changes cannot leave a menu
+  // entry naming a number the model no longer publishes.
+  if (name === 'oil-gallery')
+    return `Main oil gallery (${OIL.galleryDrill} cm drilling in a ${OIL.galleryR} cm wall band, ${OIL.galleryHalfX} cm each side of centre, leaving ${OIL.galleryWallMin} cm of wall)`;
+  if (name === 'oil-pump')
+    return `Oil pump (at ${OIL.pumpClr} cm off the sump floor, discharging into the ${OIL.galleryDrill} cm gallery)`;
+  if (name === 'oil-pickup')
+    return `Pan oil pickup (screen ${OIL.pickupClr} cm above the sump floor, feeding the pump)`;
+  const sump = /^oil-sump-x(-?[\d.]+)$/.exec(name);
+  if (sump)
+    return Number(sump[1]) === OIL.pickupX
+      ? `Pump discharge into the gallery (x ${sump[1]}, ${OIL.feedDrill} cm drilling)`
+      : `Sump drain into the gallery (x ${sump[1]}, ${OIL.feedDrill} cm drilling)`;
+  const mainFeed = /^oil-main-x(-?[\d.]+)$/.exec(name);
+  if (mainFeed)
+    return `Main bearing oil feed - station ${mainFeed[1]} (${OIL.feedDrill} cm drilling to the ${OIL.mainShellR} cm shell stand)`;
+  const flank = /^oil-flank-([LR])-(-?[\d.]+)$/.exec(name);
+  if (flank)
+    return `Block flank oil riser - ${flank[1] === 'L' ? 'left' : 'right'} bank, station ${flank[2]} (${OIL.riserDrill} cm riser up the ${OIL.flankOut} cm flank band to the head gallery)`;
+  const headGal = /^oil-head-([LR])-(intake|exhaust)$/.exec(name);
+  if (headGal)
+    return `Head cam oil gallery - ${headGal[1] === 'L' ? 'left' : 'right'} bank ${headGal[2]} (${OIL.feedDrill} cm drilling in the head at along ${OIL.headGalleryA}, out ${OIL.headGalleryOut})`;
+  const cross = /^oil-cross-([LR])-(fore|aft)$/.exec(name);
+  if (cross)
+    return `Cam gallery crossover - ${cross[1] === 'L' ? 'left' : 'right'} bank ${cross[2]} (${OIL.feedDrill} cm drilling at x ${OIL.crossoverX}, feeding the ${SPEC.cam.bearings.length} bearing stations of that line)`;
+  const camFeed = /^oil-cam-([LR])-(intake|exhaust)-x(-?[\d.]+)$/.exec(name);
+  if (camFeed)
+    return `Cam bearing oil riser - ${camFeed[1] === 'L' ? 'left' : 'right'} bank ${camFeed[2]} cam, station ${camFeed[3]} (${OIL.feedDrill} cm riser to the shell at ${SPEC.cam.bearing.boreR} cm bore, ${SPEC.cam.bearing.oilHoleR} cm oil hole)`;
+  const rodFeed = /^oil-rod-cyl(\d+)$/.exec(name);
+  if (rodFeed) {
+    const c = SPEC.cylinders.find((k) => k.num === Number(rodFeed[1]));
+    return `Rod bearing oil feed - cylinder ${rodFeed[1]} - ${c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank` : ''} (${OIL.feedDrill} cm drilling through the crank to the ${SPEC.rod.bigEndRadius} cm big end)`;
+  }
   if (/^liner-cyl/.test(name)) return `Cylinder liner - cylinder ${name.slice(9)}`;
   if (/^column-/.test(name)) return `Bank support column (${name})`;
   if (/^web-/.test(name)) return `Block web (${name})`;
