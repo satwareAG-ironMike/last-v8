@@ -21,7 +21,13 @@ import { SPEC, bankPoint, bankUp, PLUG_BOSS_A, wrap720 } from '../src/engine/spe
 import { firingProgress, firingOrder } from '../src/engine/timing.js';
 import { totalAdvance, sparkAngle } from '../src/engine/ignition.js';
 import { plugStack, segRadius, stackSamples } from '../src/engine/plug.js';
-import { engineUnits, engineTriangles, triDistance, proxyMaterials } from './support/engine-triangles.mjs';
+import { createBlock } from '../src/render/block.js';
+import { createCranktrain } from '../src/render/cranktrain.js';
+import { createValvetrain } from '../src/render/valvetrain.js';
+import { createHeads } from '../src/render/heads.js';
+import { createManifolds } from '../src/render/manifolds.js';
+import { engineUnits, engineTriangles, triDistance, distToTriangle, proxyMaterials } from './support/engine-triangles.mjs';
+import { trisOf, regionTris } from './support/ray-triangles.mjs';
 
 const P = SPEC.plug;
 const H = SPEC.head;
@@ -371,4 +377,125 @@ test('exactly one tip burns at any crank pose, and each of the twelve burns once
     sweeps.push(`${rpm} rpm at ${throttle} %: at most ${maxLit} tip lit, ${minLit} poses dark, window ${arc.toFixed(3)}`);
   }
   t.diagnostic(`tip sweeps ${sweeps.join('; ')}; published order ${order.cyls.join('-')} at ${order.angles.join('-')}, ${spacing} degrees apart`);
+});
+
+// ---- the air the lit glow has while it is lit ---------------------------------------
+// A glow only exists inside a burn window, so the poses that bind are the union of
+// every window the advance law can deliver: cycle 720-maxTotalDeg..720 plus
+// 0..burnDeg. That is V12's own row (base 14, burn 20, clamp 40), not the V8's.
+const LIT_POSES = [];
+for (let c = 720 - IG.maxTotalDeg; c < 720; c += 0.25) LIT_POSES.push(c);
+for (let c = 0; c <= IG.burnDeg; c += 0.25) LIT_POSES.push(c);
+
+const gapPoint = (cyl) => {
+  const p = bankPoint(cyl.bank, plugStack().bottom, 0, B.stations[cyl.station]);
+  return new THREE.Vector3(p.x, p.y, p.z);
+};
+/** Triangle records in a mesh's OWN space, plane form precomputed once. */
+const localTris = (mesh) => {
+  const geo = mesh.geometry, pos = geo.attributes.position, ix = geo.index, out = [];
+  const at = (k) => new THREE.Vector3().fromBufferAttribute(pos, k);
+  const n = ix ? ix.count : pos.count;
+  for (let j = 0; j < n; j += 3) {
+    const a = at(ix ? ix.getX(j) : j), b = at(ix ? ix.getX(j + 1) : j + 1), c = at(ix ? ix.getX(j + 2) : j + 2);
+    const nn = b.clone().sub(a).cross(c.clone().sub(a));
+    const len2 = nn.lengthSq();
+    if (len2 < 1e-12) continue; // degenerate: no surface to measure against
+    out.push({ a, b, c, n: nn, len2, d0: nn.dot(a), label: mesh.name });
+  }
+  return out;
+};
+const namedMeshes = (root, re) => {
+  const out = [];
+  root.traverse((o) => {
+    if (o.isMesh && re.test(o.name)) out.push(o);
+  });
+  return out;
+};
+
+test('the lit tip glow is the published sphere and keeps its air at every pose it can be lit at', (t) => {
+  assert.ok(createPlugs, NO_RENDERER);
+  const materials = proxyMaterials();
+  const unit = createPlugs(materials);
+  assert.ok(Number.isFinite(P.glowR), 'SPEC.plug.glowR is not published: a clearance law needs a published radius, not a renderer literal');
+  const st = plugStack();
+  // 1. the drawn glow really is the published sphere on the spark gap
+  const glow1 = (() => {
+    const holder = unit.group.children.find((c) => c.name === 'plug-cyl1');
+    assert.ok(holder, 'no plug-cyl1 holder in the plug assembly');
+    let out = null;
+    holder.traverse((o) => {
+      if (o.isMesh && o.userData.kind === 'spark glow') out = out ?? o;
+    });
+    return out;
+  })();
+  assert.ok(glow1, 'no spark glow solid on cyl 1: the additive tip row A2-G3 asks for is still undrawn');
+  glow1.updateWorldMatrix(true, false);
+  const c1 = SPEC.cylinders.find((c) => c.num === 1);
+  const centre = gapPoint(c1);
+  const gp = glow1.geometry.attributes.position;
+  assert.ok(gp.count >= 40, `the glow mesh carries ${gp.count} vertices: a tip glow is a real surface or it is a sprite, and only a surface can be measured`);
+  const v = new THREE.Vector3();
+  let near = Infinity, far = -Infinity;
+  for (let i = 0; i < gp.count; i++) {
+    const d = v.fromBufferAttribute(gp, i).applyMatrix4(glow1.matrixWorld).distanceTo(centre);
+    if (d < near) near = d;
+    if (d > far) far = d;
+  }
+  assert.ok(Math.abs(near - P.glowR) <= GEO_EPS && Math.abs(far - P.glowR) <= GEO_EPS, `the drawn glow stands ${near.toFixed(9)}..${far.toFixed(9)} cm from cyl 1's spark gap at the stack bottom ${st.bottom.toFixed(2)} cm off the boss face, where SPEC.plug.glowR publishes ${P.glowR} cm`);
+  // 2. the animated neighbours: its own piston body and its two valve heads, at every
+  //    lit pose. Triangles stay in the mesh's own space and the probe is carried in,
+  //    because a rigid transform preserves distance and the plane forms then cost
+  //    nothing per pose.
+  const crank = createCranktrain(materials);
+  const valvetrain = createValvetrain(materials);
+  const inv = new THREE.Matrix4(), lp = new THREE.Vector3();
+  let anim = { d: Infinity };
+  for (const cyl of SPEC.cylinders) {
+    const obstacles = [
+      ...namedMeshes(crank.group, new RegExp(`^piston-cyl${cyl.num}-body$`)),
+      ...namedMeshes(valvetrain.group, new RegExp(`^valve-cyl${cyl.num}-(intake|exhaust)$`)),
+    ];
+    assert.equal(obstacles.length, 3, `cyl ${cyl.num} handed the glow ${obstacles.length} animated obstacles instead of its piston body plus its two valve heads`);
+    const sets = obstacles.map((m) => ({ mesh: m, tris: localTris(m) }));
+    const g = gapPoint(cyl);
+    for (const cycle of LIT_POSES) {
+      const theta = wrap720(cyl.powerTDC + cycle);
+      crank.update(theta); // the assemblies pose their parts exactly as src/main.js drives them
+      valvetrain.update(theta);
+      for (const { mesh, tris } of sets) {
+        mesh.updateWorldMatrix(true, false);
+        inv.copy(mesh.matrixWorld).invert();
+        lp.copy(g).applyMatrix4(inv);
+        for (const tr of tris) {
+          const d = distToTriangle(tr, lp);
+          if (d < anim.d) anim = { d, cycle: +cycle.toFixed(2), who: tr.label, cyl: cyl.num };
+        }
+      }
+    }
+  }
+  // 3. the static castings the plug is screwed into and stands beside: block, heads,
+  //    pipework. The plug's own triangles are never among them - a part measured
+  //    against itself always reads zero.
+  const cast = trisOf([createBlock(materials), createHeads(materials).group, createManifolds(materials).group]);
+  assert.ok(cast.length > 20000, `the casting-only shell holds ${cast.length} triangles: the law would measure nothing`);
+  let castWorst = { d: Infinity };
+  const pad = P.glowR + P.clr + 1;
+  for (const cyl of SPEC.cylinders) {
+    const g = gapPoint(cyl);
+    const cands = regionTris(cast, [g.x - pad, g.y - pad, g.z - pad], [g.x + pad, g.y + pad, g.z + pad]).map((tr) => ({ a: tr.a, b: tr.b, c: tr.c, n: tr.nrm, len2: tr.nrm.lengthSq(), d0: tr.nrm.dot(tr.a), label: tr.label }));
+    for (const tr of cands) {
+      const d = distToTriangle(tr, g);
+      if (d < castWorst.d) castWorst = { d, who: tr.label, cyl: cyl.num };
+    }
+  }
+  assert.ok(anim.who && castWorst.who, 'the glow sweep found no obstacle at all: it measured an empty obstacle set');
+  const airAnim = anim.d - P.glowR;
+  const airCast = castWorst.d - P.glowR;
+  assert.ok(airAnim >= P.clr - 1e-9, `cyl ${anim.cyl}'s glow stands ${anim.d.toFixed(4)} cm from ${anim.who} at cycle ${anim.cycle} while it is lit: a sphere of radius ${P.glowR} leaves ${airAnim.toFixed(4)} cm and SPEC.plug.clr publishes ${P.clr}`);
+  assert.ok(airCast >= P.clr - 1e-9, `cyl ${castWorst.cyl}'s glow stands ${castWorst.d.toFixed(4)} cm from the casting part ${castWorst.who}: a sphere of radius ${P.glowR} leaves ${airCast.toFixed(4)} cm against ${P.clr}`);
+  const ceiling = Math.min(anim.d, castWorst.d) - P.clr;
+  assert.ok(P.glowR >= P.electrode.rTip, `SPEC.plug.glowR ${P.glowR} is under the electrode tip radius ${P.electrode.rTip} it is meant to cover: a glow smaller than the live end does not show the spark`);
+  assert.ok(P.glowR <= ceiling + 1e-9, `SPEC.plug.glowR ${P.glowR} is over the ceiling the lit poses allow: the binding air while lit is ${Math.min(anim.d, castWorst.d).toFixed(4)} cm minus clr ${P.clr} = ${ceiling.toFixed(4)} cm`);
+  t.diagnostic(`glow ${P.glowR} cm on the gap point ${st.bottom.toFixed(2)} cm off the boss face, over ${LIT_POSES.length} lit poses per cylinder; tightest while lit ${anim.d.toFixed(4)} cm to ${anim.who} (cyl ${anim.cyl}, cycle ${anim.cycle}) and ${castWorst.d.toFixed(4)} cm to ${castWorst.who} (cyl ${castWorst.cyl}) out of ${cast.length} casting triangles; keeps ${airAnim.toFixed(4)} cm / ${airCast.toFixed(4)} cm against clr ${P.clr}; published band ${P.electrode.rTip}..${ceiling.toFixed(4)} cm`);
 });
