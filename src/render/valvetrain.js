@@ -86,9 +86,17 @@ function buildCam(bank, valve, bandIndex, materials) {
     return m;
   };
 
-  put(`camshaft-${bank}-${valve}`, latheX(solidX(H.camJournalRadius, CAM.journalAft, CAM.journalFore), 40), materials.camShaft, 'camshaft');
-  for (const bx of CAM.bearings)
-    put(`bearing-${bank}-${valve}-${bx}`, latheX(solidX(CAM.bearingR, bx - CAM.bearingHalf, bx + CAM.bearingHalf), 32), materials.camShaft, 'cam bearing journal');
+  // A1-G7 derived for V12 (issue #125): this shaft carries NO bearing collar. The
+  // continuous 1.75 journal is the bearing surface at all 9 published stations - the
+  // head's split tunnel carries a replaceable shell bored around it (src/render/heads.js,
+  // radii from src/engine/bearings.js). A collar turned up to the 2.05 line bore fills
+  // the tunnel exactly and presses onto the 1.79 shell bore: measured on the v8 build it
+  // stood 0.000 cm from the drawn shell, i.e. shaft on shell with no 0.04 cm film
+  // (647db5d test/valvetrain.test.mjs:122-131).
+  const journal = put(`camshaft-${bank}-${valve}`, latheX(solidX(H.camJournalRadius, CAM.journalAft, CAM.journalFore), 40), materials.camShaft, 'camshaft');
+  journal.userData.bearings = CAM.bearings;
+  journal.userData.bearingHalf = CAM.bearingHalf;
+  journal.userData.shellIdR = H.camJournalRadius + SPEC.cam.bearing.oilFilm;
 
   for (const cyl of SPEC.cylinders.filter((c) => c.bank === bank)) {
     const idx = lobeIndexAngle(cyl, valve);

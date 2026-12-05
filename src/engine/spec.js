@@ -658,3 +658,103 @@ export const panRailPlane = () => SPEC.block.panRailZ;
 /** |x| of the fore/aft end-disc flat faces the locator jaws clamp against. */
 export const endDiscFaceX = () =>
   SPEC.block.stations[0] + SPEC.block.pitch / 2 + SPEC.block.slabFront;
+
+// ---- the cam bearing stack (issue #125; row A1-G7 in its V12 form) -----------
+/**
+ * The camshaft journal is the bearing surface, so this row publishes walls only:
+ * journalR -> +oilFilm -> the shell's inside face -> +shellWall -> the line-bored
+ * head bore -> +castWall -> the boss face src/render/heads.js casts. `boreR` is the
+ * 2.05 SPEC.cam.bearingR this tree already machines in every head boss, re-derived
+ * from the journal plus the two walls, so the running clearance is a film under a
+ * replaceable shell and never a number typed between shaft and casting.
+ *
+ * Why a shell under a split cap and not the full 360 deg collar this build draws at
+ * all 4 x 9 stations: the published lobe nose reaches camBaseRadius 1.60 +
+ * SPEC.valves.maxLift 1.20 = 2.80, which is 0.70 cm wider than the 2.10 bore, so no
+ * shaft can be pushed through a collar at that station. The V8 measured the same
+ * fact and closed its row A1-G7 on exactly this stack (647db5d
+ * test/valvetrain.test.mjs:122-131); the nose is re-measured here on this tree's own
+ * lobe profile, and src/engine/bearings.js derives every radius from these walls.
+ */
+const BRG_JOURNAL_R = SPEC.head.camJournalRadius; // 1.75: the continuous journal all four sprockets are bored onto
+const BRG_FILM = 0.04; // hydrodynamic film the journal rides on
+const BRG_SHELL_WALL = 0.26; // replaceable shell: 1.79 inside, 2.05 outside against the bore
+/**
+ * Where the published cam riser arrives off its own cam line: `OIL_CAM_FEED_OUT`
+ * outboard of the cam line, at along `OIL_CAM_FEED_A` on the machined 2.10 bore face. The
+ * oil row publishes the same two stands (SPEC.oil.camFeedOutOff / camFeedTopA), so the
+ * bearing row and the oil row read one measurement: src/engine/bearings.js turns this
+ * arrival into the azimuth each shell half is drilled at.
+ */
+const OIL_CAM_FEED_OUT = 0.9; // measured: inside the drawn column, 1.62 cm clear of the nearest drawn fastener
+const OIL_CAM_FEED_A = camAxisBank('L', 'intake')[0] - (BRG_JOURNAL_R + BRG_FILM + BRG_SHELL_WALL + SPEC.head.bossClr + 0.3); // 33.1945
+SPEC.cam.bearing = {
+  journalR: BRG_JOURNAL_R,
+  oilFilm: BRG_FILM,
+  shellWall: BRG_SHELL_WALL,
+  boreR: BRG_JOURNAL_R + BRG_FILM + BRG_SHELL_WALL, // 2.05 = SPEC.cam.bearingR, pinned by test/oil.test.mjs
+  boreClr: SPEC.head.bossClr, // 0.05: the head casts a 2.10 bore around the line-bored shell
+  castWall: 0.75, // head casting between the 2.10 bore and the 2.85 boss face
+  half: SPEC.cam.bearingHalf, // 1.1 shell width along the cam axis
+  bandHalf: 0.55, // each shell half is bored full width at its end bands; the oil way is drilled in the middle band
+  oilHoleR: 0.1, // radial oil way drilled through every shell: no wider than SPEC.oil.feedDrill
+  oilBandDeg: 13, // azimuth the drilled band covers around the published oil azimuth
+  oilFeed: { outOff: OIL_CAM_FEED_OUT, topA: OIL_CAM_FEED_A }, // where a cam riser arrives off its own cam line; src/engine/bearings.js camOilAz() derives the drilled azimuth of each shell half from it (0 deg crown-ward, 180 deg deck-ward)
+  capBoltR: 0.24, // cap bolt hole machined through both cradle tabs
+  capBoltAcrossR: 0.52, // cap bolt head across flats
+  tunnelStand: 0.15, // the machined tunnel is bored this past each shell end: the axial shoulder a pressed shell locates against
+  capTabFuse: 0.2, // a tab pad is cast this far into the column OD band, so it is fused iron and not a pad resting on it
+  capBoltWall: 0.3, // tab metal between a cap bolt hole and the column OD face, and between it and the tab edge
+  capTabH: 1.9, // tab height along the bolt axis; a cap bolt clamps 2 x (this + tabInset)
+  capTabInset: 0.15, // machining inset: tab width off the shell width, and tab stand-off off the split plane
+  wrenchClr: 0.35, // socket body outside the cap bolt head: the wall a cap bolt is turned under
+  noseReach: SPEC.head.camBaseRadius + SPEC.valves.maxLift, // 2.80 > the 2.10 bore: the whole reason for the split
+};
+
+// ---- the oil system's published contract (issue #125; row A1-G10 in V12 form) --
+/**
+ * Every stand below is a measured stand, not a typed one. test/support/oil-iron.mjs
+ * describes each drawn casting solid once from these same published values, warrant()
+ * proves that map against the drawn tree (289 analytic solids, 1430 drawn meshes, 217
+ * warranted, worst bbox delta 0.129 cm), and each way was then sampled along its own
+ * axis at its own drilling radius against the union of the casting plus the volumes no
+ * drilling may enter (the 7 main shells, the 12 press-fit liners, and every drawn
+ * fastener instance the head and manifold bolt rows index). Record:
+ * tmp/v12-4m-published.out output-sha256
+ * 5e2451285d93c84a63e2b5abfb1d7b30f2208f0ffb0bc6bd29086a3f01d141ac - 2113 published
+ * drilling samples, every one inside casting iron, nearest liner 0.72, nearest drawn
+ * fastener 0.83, worst iron ball on any way 0.30.
+ *
+ * What those samples rejected, and what this row therefore does not publish: an inboard
+ * flank riser (30 of 32 samples clear, then the opposite bank's press-fit liner sits
+ * 0.00 cm off the drill from along 9.50 up), a head gallery at the rail top 26.30 or
+ * above (120 breaches of the drawn head bolts, nearest 0.00), the same gallery 0.60
+ * lower at 24.40 (iron only 0.20 around the way), and a gallery segmented between
+ * adjacent head bolts (11..13 samples per segment, worst ball 0.20). The inboard head
+ * rail is fed only through the fore/aft crossovers.
+ */
+const OIL_WALL_MIN = 0.6; // least casting wall a bored way leaves to the face it opens onto
+SPEC.oil = {
+  // the main gallery: one bore along x, mid of the casting wall band around the crankcase
+  galleryR: (ID + OD) / 2, // 10.50 = mid of the 9.40..11.60 band; 321/321 samples hold it
+  galleryWallMin: OIL_WALL_MIN, // 0.60 cm of wall left to the drum OD and to the crankcase ID
+  galleryDrill: 0.5, // 321/321 samples hold it in the 2.20 cm band this block casts
+  galleryHalfX: DECK_END_X - 1, // 32.00: the gallery stops 1.0 inside each block end face
+  // the radial feed ways, every one bored at its published drill radius
+  feedDrill: 0.3,
+  riserDrill: 0.25,
+  mainShellR: SPEC.crank.mainRadius + 0.05 + 0.7, // 3.45: the bore src/render/block.js machines for a main shell
+  mainStandOff: 0.3, // = feedDrill: the feed cap face stands on that shell, opening onto the journal
+  flankOut: (SPEC.block.boreWallHalf + SPEC.block.deckHalfWidth) / 2, // 6.175: mid of the drawn support-column band
+  headGalleryA: SPEC.block.deckA + SPEC.head.gasketT + 0.75, // 25.00: 0.75 into the head deck face, 0.83 clear of every drawn head bolt
+  headGalleryOut: (SPEC.head.gasketId + SPEC.head.gasketOd) / 2, // 6.25: mid of the clamping band the rails are machined in
+  camFeedOutOff: OIL_CAM_FEED_OUT, // |out| a cam riser stands off its own cam line: inside the drawn column, 1.62 clear of the nearest drawn fastener
+  camFeedTopA: OIL_CAM_FEED_A, // 33.1945: the riser cap lands on the machined 2.10 cam bore; SPEC.cam.bearing.oilFeed is the same stand, and it is where each shell's oil way is drilled
+  crossoverX: DECK_END_X - 0.5, // 32.50: through the fore/aft port bulkhead, 0.90 clear of a liner
+  // the sump: pickup and pump stand in pan air, their discharge is bored into the drum
+  panDepth: 3, // src/render/block.js:137 draws the oil pan from its floor up to the pan-rail face
+  pickupX: 18,
+  pickupClr: 0.7, // the pickup screen hangs this far above the drawn pan floor
+  pumpClr: 1.6, // the pump body stands this far off the floor, 1.40 below the 11.60 drum OD
+  sumpDischargeXs: [0, 12, 18, 24], // bored radially in from the 11.60 drum OD to the gallery: 4/4 hold 0.3
+};

@@ -10,6 +10,7 @@ import { createCranktrain } from './render/cranktrain.js';
 import { createValvetrain } from './render/valvetrain.js';
 import { createHeads } from './render/heads.js';
 import { createManifolds } from './render/manifolds.js';
+import { createOil } from './render/oil.js';
 import { createDrive } from './render/drive.js';
 import { createStand } from './render/stand.js';
 import { createEngineState } from './engine/animation.js';
@@ -88,6 +89,10 @@ const heads = createHeads(materials);
 engine.add(heads.group);
 const manifolds = createManifolds(materials);
 engine.add(manifolds.group);
+// The oil network is drawn from the routes src/engine/oil.js publishes: one solid per
+// drilling, so the ways the laws measure are the ways the inspector shows.
+const oil = createOil(materials);
+engine.add(oil.group);
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
 // poses both: src/engine/drive.js is the only source of either path.
 const drive = createDrive(materials);

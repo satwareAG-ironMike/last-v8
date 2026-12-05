@@ -304,12 +304,18 @@ test('valvetrain build: 4 camshafts, 24 lobes, 24 buckets with shims, 24 valves 
   assert.equal(count(group, 'valve-cyl'), 2 * N * 4, 'valve group + head + stem + retainer per valve');
   assert.equal(count(group, 'spring-cyl'), 2 * N);
   assert.equal(count(group, 'camshaft-'), 4);
-  assert.equal(count(group, 'bearing-'), 4 * SPEC.cam.bearings.length, `${SPEC.cam.bearings.length} bearing journals per camshaft`);
+  // A1-G7 derived for V12: the camshaft journal IS the bearing surface, so the drawn
+  // train carries no collar. The v8 build measured its 2.05 collars against the drawn
+  // shells and they stood 0.000 cm from the bearing - a collar turned up to the line
+  // bore fills the tunnel exactly and presses onto the 1.79 shell bore, i.e. shaft on
+  // shell with no oil film (647db5d test/valvetrain.test.mjs:122-131).
+  assert.equal(count(group, 'bearing-'), 0,
+    `the ${H.camJournalRadius} cm continuous journal is the bearing surface at all ${SPEC.cam.bearings.length} stations x 4 shafts: a collar turned up to the ${SPEC.cam.bearingR} line bore leaves no ${SPEC.cam.bearing.oilFilm} cm film to ride on`);
   assert.equal(count(group, 'cam-sprocket-'), 4);
   let meshes = 0;
   group.traverse((o) => { if (o.isMesh) meshes += 1; });
-  const want = 4 * (2 + SPEC.cam.bearings.length + perBank) + 2 * N * 3 + 2 * N * 3 + 2 * N;
-  assert.equal(meshes, want, `${want} solids expected (camshaft+bearings+sprocket+lobes per cam + 3 bucket + 3 valve + 1 spring per valve), got ${meshes}`);
+  const want = 4 * (2 + perBank) + 2 * N * 3 + 2 * N * 3 + 2 * N;
+  assert.equal(meshes, want, `${want} solids expected (camshaft + sprocket + lobes per cam and NO bearing collar - the journal is the bearing surface - plus 3 bucket + 3 valve + 1 spring per valve), got ${meshes}`);
 });
 
 // ---- cam phasing -------------------------------------------------------------
@@ -539,14 +545,18 @@ test(`nothing floats: continuous camshafts through ${SPEC.cam.bearings.length} b
       `${name}: axis not on camAxisBank line`);
     const j = cam.getObjectByName(`camshaft-${bank}-${valve}`);
     const jbb = new THREE.Box3().setFromObject(j);
+    // A1-G7 derived for V12: what has to run through a bearing station is the
+    // journal itself - the surface the head's shell rides on. Measured on the drawn
+    // journal, not on a collar turned up beside it.
+    const jr = Math.max(Math.abs(jbb.max.y - capPt.y), Math.abs(jbb.min.y - capPt.y),
+      Math.abs(jbb.max.z - capPt.z), Math.abs(jbb.min.z - capPt.z));
+    assert.ok(Math.abs(jr - H.camJournalRadius) < EPS,
+      `${name}: the drawn journal stands ${jr} cm off its axis, this tree publishes camJournalRadius ${H.camJournalRadius} - that surface is what every bearing station has to carry`);
+    for (const bx of SPEC.cam.bearings)
+      assert.ok(jbb.min.x <= bx - SPEC.cam.bearingHalf && jbb.max.x >= bx + SPEC.cam.bearingHalf,
+        `${name}: the continuous journal ends ${jbb.min.x}..${jbb.max.x} and does not cover the ${SPEC.cam.bearingHalf} cm bearing width at station ${bx}: a shaft has to present its own bearing surface where the head bores it`);
     assert.ok(jbb.min.x < SPEC.block.stations.at(-1) - SPEC.cam.bearingHalf && jbb.max.x > bands.at(-1) + CS.width,
       `${name}: journal ${jbb.min.x}..${jbb.max.x} does not run from the aft bearing through the sprocket`);
-    for (const bx of SPEC.cam.bearings) {
-      const brg = cam.getObjectByName(`bearing-${bank}-${valve}-${bx}`);
-      assert.ok(brg, `${name}: bearing at x=${bx} missing`);
-      const bb = new THREE.Box3().setFromObject(brg);
-      assert.ok(Math.abs((bb.min.x + bb.max.x) / 2 - bx) < 0.06, `${name}: bearing at ${bb.min.x}..${bb.max.x} != ${bx}`);
-    }
     const sb = new THREE.Box3().setFromObject(cam.getObjectByName(`cam-sprocket-${bank}-${valve}`));
     assert.ok(sb.min.x > bands[i] - 0.06 && sb.max.x < bands[i] + CS.width + 0.06,
       `${name}: sprocket x ${sb.min.x}..${sb.max.x} not in band ${bands[i]}`);
@@ -554,7 +564,7 @@ test(`nothing floats: continuous camshafts through ${SPEC.cam.bearings.length} b
       Math.abs(sb.max.z - capPt.z), Math.abs(sb.min.z - capPt.z));
     assert.ok(maxR <= CS.pitchR + CS.toothH + 0.2, `${name}: sprocket radial envelope ${maxR}`);
     assert.ok(maxR >= CS.pitchR + CS.toothH * 0.4, `${name}: sprocket teeth too small`);
-    assert.equal(count(cam, 'bearing-'), SPEC.cam.bearings.length, `${name}: bearing journals expected`);
+    assert.equal(count(cam, 'bearing-'), 0, `${name}: no bearing collar on the shaft - the journal is the bearing surface`);
   }
 });
 
