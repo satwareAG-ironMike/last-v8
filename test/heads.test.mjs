@@ -340,9 +340,13 @@ test('36 cam bearing columns are a split, line-bored tunnel on the cam axis: a c
           if (!o.isMesh || o.userData.kind === 'shell' || !inColumn(o)) return;
           const vs = verts(o);
           const on = vs.filter((p) => Math.abs(radial(p) - ST.tunnelR) < 0.02);
-          const inside = vs.filter((p) => radial(p) < ST.tunnelR - 0.02);
+          // Iron inside the bore radius is forbidden over the bearing width proper. The one
+          // place a column may carry iron deeper than its own bore is the axial clamp band
+          // at each window end, and that band is measured at the journal bore by the clamp
+          // law below - never over the width a shell actually runs on.
+          const inside = vs.filter((p) => radial(p) < ST.tunnelR - 0.02 && Math.abs(p.x - bx) <= CAM.bearingHalf);
           assert.equal(inside.length, 0,
-            `${o.name} stands ${ST.tunnelR - Math.min(...vs.map(radial)).toFixed(4)} cm inside the ${ST.tunnelR} cm tunnel bore at ${bank} ${valve} x ${bx}: a column holding material inside its own bore is a bushing, not a bearing`);
+            `${o.name} stands ${(ST.tunnelR - Math.min(...inside.map(radial))).toFixed(4)} cm inside the ${ST.tunnelR} cm tunnel bore within the ${2 * CAM.bearingHalf} cm bearing width at ${bank} ${valve} x ${bx}: a column holding material at its own bore radius over the bearing width is a bushing, not a bearing`);
           if (on.length) owners.push({ name: o.name, kind: o.userData.kind, bore: Math.min(...on.map(radial)) });
         });
         const boreOwners = owners.filter((o) => ['cradle', 'cap'].includes(o.kind));
@@ -482,6 +486,151 @@ test('36 cam bearing columns are a split, line-bored tunnel on the cam axis: a c
   })();
   console.log(`split tunnel audit, 3 of ${rows.length}:\n  ${rows.slice(0, 3).join('\n  ')}`);
   console.log(`the drawn journal stands ${journal.toFixed(4)} cm off its axis; a shell lines each half at ${ST.shellIdR}..${ST.tunnelR}, so the journal rides on ${ST.oilFilm} cm of film under ${ST.shellWallDrawn.toFixed(2)} cm of shell; the ${ST.noseReach} cm nose is ${ST.noseVsBore.toFixed(2)} cm wider than that bore, which is why the crown half is a cap; tab pairs stand ${ST.tabIn.toFixed(2)}..${ST.tabR.toFixed(2)} off the cam line, bolted at ${ST.boltOutRel.toFixed(2)}, ${ST.tabClearsLobe.toFixed(2)} cm clear of the nearest lobe edge`);
+});
+
+/**
+ * H2e (issue #125): every tunnel window has to close against cast iron at both ends. A
+ * 2.20 cm shell lying in a 2.50 cm window bored straight through walks out of the head as
+ * soon as the cam turns; the bearing row already publishes `tunnelStand` as the stand each
+ * shell end gets and names it "the axial shoulder a pressed shell locates against", and
+ * this is the law that makes good on the word.
+ *
+ * The clamp is a step in the bore and not another part: the window is bored at the tunnel
+ * line over the bearing width and the last `endClamp` of it at the shell's own inside face
+ * (journal 1.75 + film 0.04 = 1.79), so the shoulder backs the whole shell wall, the
+ * journal stands its published film clear of the face, and the shoulder hole is never the
+ * bearing bore. Iron at the bore radius *inside* the bearing width stays forbidden - the
+ * clause in the law above measures that; this one measures what may stand in the stand.
+ *
+ * Everything below is measured off the drawn halves: the depth of each end face, the plane
+ * the shoulder stands in, the width of the clamp band, the play left between shoulder and
+ * shell end, and the room between the band and what this tree draws beside it - the cam
+ * chain band, the four sprockets, the lobes, the journal.
+ */
+test('36 cam tunnels close at both ends against a cast clamp face: each shell is trapped between two shoulders, every shoulder clear of the cam drive and of every lobe', async () => {
+  const { group } = await buildHeads();
+  const vt = await buildValvetrain();
+  const ST = bearingStack();
+  const br = SPEC.cam.bearing;
+  const FACE_R = ST.shellIdR; // 1.79 = journal + film: the radius a shoulder hole is machined at
+  const CLAMP = br.endClamp, CLR = br.endClr;
+  const BAND_X = SPEC.crank.sprocket.x0; // 39.8: the plane the first cam chain band stands in
+  const CH = SPEC.chain;
+  assert.ok(Math.abs(CLAMP + CLR - br.tunnelStand) < 1e-9,
+    `the row publishes a ${CLAMP} cm clamp band plus ${CLR} cm of axial play = ${CLAMP + CLR} cm, its own tunnelStand is ${br.tunnelStand} cm: the stand every window gives each shell end is exactly what a clamp band and the play it leaves add up to, so a change here has to be a decision about the stand and not about one number in it`);
+  const noClamp = [], faceDeep = [], bandWide = [], noPlay = [], bushing = [], driveIntrudes = [], shaftPressed = [], lobeIntrudes = [];
+  const rows = [];
+
+  // the drawn cam drive this engine builds: four sprockets on the four cam lines
+  const sprockets = [];
+  for (const b of ['L', 'R']) for (const valve of valves) {
+    const sp = vt.group.getObjectByName(`cam-sprocket-${b}-${valve}`);
+    if (sp) sprockets.push({ name: sp.name, bb: new THREE.Box3().setFromObject(sp) });
+  }
+  const bandFore = SPEC.cam.sprocket.bands[0]; // 39.8: the published chain band's own inner face
+
+  for (const bank of ['L', 'R']) {
+    const v = bankVectors(bank);
+    const head = group.getObjectByName(`head-${bank}`);
+    const castKind = (kind) => {
+      const out = [];
+      head.traverse((o) => { if (o.isMesh && o.userData.kind === kind) out.push(o); });
+      return out;
+    };
+    for (const valve of valves) {
+      const camA = camAlongA(bank), oCam = camOutA(bank, valve);
+      const radial = (p) => Math.hypot(alongOf(v, bank, p) - camA, outOf(v, bank, p) - oCam);
+      const lobes = [];
+      for (const cyl of SPEC.cylinders.filter((c) => c.bank === bank)) {
+        const lb = vt.group.getObjectByName(`lobe-cyl${cyl.num}-${valve}`);
+        if (lb) lobes.push({ name: lb.name, bb: new THREE.Box3().setFromObject(lb) });
+      }
+      const shaft = vt.group.getObjectByName(`camshaft-${bank}-${valve}`);
+      assert.ok(shaft, `the drawn ${bank} ${valve} camshaft is missing: a clamp shoulder is machined around a journal that has to exist`);
+      const journalR = Math.max(...verts(shaft).map((p) => radial(p)));
+
+      for (const bx of CAM.bearings) {
+        const w0 = bx - ST.tunnelHalf, w1 = bx + ST.tunnelHalf;
+        const halves = ['cradle', 'cap'].map((kind) => castKind(kind).find((m) => m.userData.bx === bx && m.userData.valve === valve));
+        assert.ok(halves.every(Boolean), `${bank} ${valve} x ${bx}: ${halves.filter((m) => !m).length} of 2 tunnel halves missing`);
+        const shells = castKind('shell').filter((m) => m.userData.bx === bx && m.userData.valve === valve);
+        const shellX = shells.flatMap(verts).map((p) => p.x);
+        const shellAft = Math.min(...shellX), shellFore = Math.max(...shellX);
+
+        for (const [kind, m] of [['cradle', halves[0]], ['cap', halves[1]]]) {
+          const vs = verts(m);
+          // the bearing width proper stays bushing-free: no iron at the bore radius here
+          for (const p of vs)
+            if (radial(p) < ST.tunnelR - 0.02 && Math.abs(p.x - bx) <= CAM.bearingHalf)
+              bushing.push(`${m.name} stands ${radial(p).toFixed(4)} cm off the cam line at x ${p.x.toFixed(3)}, inside the ${2 * CAM.bearingHalf} cm bearing width of ${bank} ${valve} x ${bx}: iron at the ${ST.tunnelR} cm bore radius over the bearing width is a bushing cast into the head, and no clamp band may grow into it`);
+
+          for (const [tag, wOut, dir] of [['fore', w1, 1], ['aft', w0, -1]]) {
+            // The shoulder is the step this half's iron makes inward of its window end:
+            // drawn iron standing inside the bore radius, searched inward from the end
+            // over three times the stand the row gives a shell end.
+            const pad = 3 * br.tunnelStand;
+            const deep = vs.filter((p) => radial(p) < ST.tunnelR - 0.02 && (dir > 0
+              ? (p.x < wOut - EPS && p.x > wOut - pad)
+              : (p.x > wOut + EPS && p.x < wOut + pad)));
+            const face = vs.filter((p) => Math.abs(p.x - wOut) < 1e-4);
+            const faceR = face.length ? Math.min(...face.map(radial)) : NaN;
+            if (!deep.length) {
+              noClamp.push(`${m.name} ${tag} end at x ${wOut.toFixed(2)}: nothing stands inside the ${ST.tunnelR} cm bore within ${pad.toFixed(2)} cm inward of it; its end face reaches only ${faceR.toFixed(4)} cm off the cam line while the shell it holds spans ${ST.shellIdR}..${ST.tunnelR.toFixed(4)} - a pressed shell in a ${2 * ST.tunnelHalf} cm window bored straight through has no axial shoulder and walks out of the head`);
+              continue;
+            }
+            const shoulder = dir > 0 ? Math.max(...deep.map((p) => p.x)) : Math.min(...deep.map((p) => p.x));
+            const bandW = Math.abs(wOut - shoulder);
+            const ironR = Math.min(...deep.map(radial));
+            if (Math.abs(ironR - FACE_R) > 1e-3)
+              faceDeep.push(`${m.name} ${tag}: its shoulder hole is machined at ${ironR.toFixed(4)} cm off the cam line, the shell's own inside face is ${FACE_R} = journal ${ST.journalR} + film ${ST.oilFilm}: bored at the bore line and the shoulder presses on nothing, bored deeper and it presses on the journal`);
+            if (Math.abs(bandW - CLAMP) > 1e-3)
+              bandWide.push(`${m.name} ${tag}: the clamp band measures ${bandW.toFixed(4)} cm along the cam axis, the row publishes ${CLAMP}`);
+            const play = dir > 0 ? shoulder - shellFore : shellAft - shoulder;
+            if (Math.abs(play - CLR) > 1e-3)
+              noPlay.push(`${m.name} ${tag}: the shoulder face at x ${shoulder.toFixed(4)} leaves the shell end (${(dir > 0 ? shellFore : shellAft).toFixed(4)}) ${play.toFixed(4)} cm of axial play, the row publishes ${CLR}`);
+            for (const p of deep)
+              if (Math.abs(p.x) > bandFore - CH.bandClr + EPS)
+                driveIntrudes.push(`${m.name} ${tag}: clamp iron at x ${p.x.toFixed(4)} reaches the cam chain band (it starts at x ${bandFore}, ${CH.bandClr} of band clearance), so the column would be cast into the drive it has to clear`);
+            for (const sp of sprockets)
+              if (sp.bb.min.x <= wOut + CLR && sp.bb.max.x >= shoulder - CLR)
+                driveIntrudes.push(`${sp.name} (x ${sp.bb.min.x.toFixed(3)}..${sp.bb.max.x.toFixed(3)}) stands inside the clamp band of ${m.name} ${tag} (shoulder x ${shoulder.toFixed(3)}..window end x ${wOut.toFixed(3)}): a bearing shoulder cannot be cast through a sprocket`);
+            for (const lb of lobes)
+              if (lb.bb.min.x <= wOut + CLR && lb.bb.max.x >= shoulder - CLR)
+                lobeIntrudes.push(`${lb.name} (x ${lb.bb.min.x.toFixed(2)}..${lb.bb.max.x.toFixed(2)}) passes the clamp band of ${m.name} ${tag} (shoulder x ${shoulder.toFixed(3)}, window end x ${wOut.toFixed(3)}): the lobe a cam is laid into this tunnel with cannot pass a shoulder it would have to cut through`);
+            rows.push(`${bank} ${valve} x${bx} ${kind} ${tag}: shoulder x ${shoulder.toFixed(3)}, band ${bandW.toFixed(3)}, hole ${ironR.toFixed(4)}, play ${play.toFixed(3)}`);
+          }
+        }
+        if (journalR + ST.oilFilm > FACE_R + 1e-6)
+          shaftPressed.push(`${shaft.name} stands ${journalR.toFixed(4)} cm off its line: the ${FACE_R} cm shoulder hole leaves it ${(FACE_R - journalR).toFixed(4)} cm, under the ${ST.oilFilm} cm film this bearing runs on`);
+      }
+    }
+  }
+
+  const minLobe = (() => {
+    let best = Infinity;
+    for (const bank of ['L', 'R']) for (const valve of valves) {
+      const lobes = [];
+      for (const cyl of SPEC.cylinders.filter((c) => c.bank === bank)) {
+        const lb = vt.group.getObjectByName(`lobe-cyl${cyl.num}-${valve}`);
+        if (lb) lobes.push(new THREE.Box3().setFromObject(lb));
+      }
+      for (const bx of CAM.bearings) {
+        const w0 = bx - ST.tunnelHalf, w1 = bx + ST.tunnelHalf;
+        for (const lb of lobes)
+          best = Math.min(best, Math.max(lb.min.x - w1, w0 - lb.max.x, 0));
+      }
+    }
+    return best;
+  })();
+  assert.ok(minLobe >= H.camLobeWidth / 2,
+    `the nearest drawn cam lobe stands ${minLobe.toFixed(4)} cm clear of the tunnel windows, half of its own ${H.camLobeWidth} cm width: a lobe has to pass beside every clamp face this row casts, and a window that reaches into a lobe's sweep cannot be clamped at both ends`);
+
+  console.log(`tunnel clamp audit, 3 of ${rows.length}:\n  ${rows.slice(0, 3).join('\n  ')}`);
+  console.log(`36 windows x 2 halves x 2 ends = ${rows.length} clamp faces, each ${CLAMP} cm wide bored at ${FACE_R} cm with ${CLR} cm of axial play per shell end; nearest drawn lobe ${minLobe.toFixed(2)} cm clear of a window end`);
+  const failed = [...noClamp, ...faceDeep, ...bandWide, ...noPlay, ...bushing, ...driveIntrudes, ...shaftPressed, ...lobeIntrudes];
+  const kinds = { noClamp, faceDeep, bandWide, noPlay, bushing, driveIntrudes, shaftPressed, lobeIntrudes };
+  const tally = Object.entries(kinds).map(([k, v]) => `${k} ${v.length}`).join(', ');
+  assert.equal(failed.length, 0, `${failed.length} clamp clause(s) broken [${tally}]:\n  ${failed.slice(0, 8).join('\n  ')}`);
 });
 
 /**

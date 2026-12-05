@@ -341,6 +341,14 @@ evidence.
   EXPECT: fail 0
   EVIDENCE: pending; gate-sig=220797e21f3b9068
 
+  MEASURED AT THIS HEAD, ROW STILL OPEN: its CHECK `node --test test/*.test.mjs` -> exit 0, tests
+  140 pass 133 fail 0 todo 7 (tmp/v12-6y-suite-h2e.out
+  output-sha256=ba4b6aa3654b9eb0b5046bfd275f7ef6d0296a55bdca93593e17c5e2eecf9cd9). Seven laws are
+  declared `todo` and print what they measure instead of asserting a borrowed V8 number; the
+  24-lobe OHV cam and its own crank-to-cam chain are unstarted, so "every Phase 1 test exists in
+  its V12 form" is not yet true. What the active half of the row measures is in the A2-G2 fill.
+
+
 - [ ] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
@@ -479,6 +487,94 @@ evidence.
   `ReferenceError: Cannot access 'SPEC' before initialization` at src/engine/spec.js:404
   (tmp/v12-3a-nc-nose.out output-sha256=333c0650da7fd7f68dc48dd66ee6295c8b344f2ce221cad9eb35e67b2f8bb1a4), because a
   literal in an object row cannot read the object being built; the recorded re-run names 27.5.
+
+
+  THE V12 OIL NETWORK AND THE SPLIT-CAP CAM TUNNELS ARE ACTIVE LAWS NOW (this PR, on top of
+  origin/v12 357eff3 = PR #127): this block supersedes the `Bearings:` and `Oil:` bullets above,
+  which state the 2F baseline (36 collar parts, no oil model).
+
+  * Bearing, row A1-G7 in V12 form: the 9 published stations on 4 cam lines are split, line-bored
+    tunnels. Per bank the head casts 18 `cradle-*` halves integral, 18 `cap-*` halves on their tabs
+    (72 `tab-*` per bank), 72 replaceable `shell-*` halves and 18 `bossweb-*` supports, and the
+    group carries one instanced `cam-cap-bolts` mesh of 72 bolt specs. `count(group, 'bearing-')`
+    is 0 and the drawn camshaft carries no collar: the 1.75 journal IS the bearing surface, and the
+    walls build outside-in from it - journal 1.75 + film 0.04 + shell wall 0.26 = the 2.05 bearing
+    line, the head machines 0.05 past that to a 2.10 tunnel bore, the shell is 2.10 outside /
+    1.79 inside, the casting stands out to 2.85. Why the crown half has to come off is measured
+    and not typed: `noseVsBore = noseReach 2.80 - tunnelR 2.10 = 0.70` of lobe nose outside the
+    bore a shaft would have to be pushed through.
+  * Shell oil is a measurement, not a name count. Each of the 72 shells is drilled at the azimuth
+    its own cam line feeds at (`camOilAz` derives it from `SPEC.oil.camFeedOutOff 0.9` and
+    `camFeedTopA 33.194517332839915`: cradle 159.44395478041656, cap 200.55604521958347, the other
+    bank reflected in the split plane). Measured over all 72 holes: 36 are opened directly by their
+    station's feed drilling, 36 are fed through the machined 2.0999999999999996 cm bore segment that
+    same drilling breaks into, 0 unreached (tmp/v12-6a-controls-oilholes.out
+    output-sha256=33135617af7c2c0a57c33884165560d37234a47c5bf3b6676511715b2a54dcfd, 6 of 6
+    controls fired). No riser is invented on the cap side: that half carries the cover foot and
+    the 72 cap bolts.
+  * Axial clamp (the H2e step): every tunnel window now closes against cast iron at both ends.
+    Each half is one bore cut in three axial bands - the running width at the 2.10 tunnel line, and
+    at each window end an `endClamp 0.13` cm band machined at the shell's own inside face
+    (1.79 = journal + film), leaving `endClr 0.02` cm of axial play per shell end; `clampFuse 0.05`
+    makes the step one continuous machined bore instead of two faces meeting in it. 36 windows x 2
+    halves x 2 ends = 144 clamp faces, each measured against its own drawn half: shoulder 0.130 cm
+    wide, hole at 1.7900 cm, play 0.020 cm. The published `tunnelStand 0.15` is now the sum of what
+    the drawing casts (0.13) and the play it leaves (0.02), and the law asserts that identity. The
+    band's room is measured against the parts it has to clear: 0.0400 cm off the drawn journal,
+    0.1408 cm off the drawn cam sprockets, 0.3742 cm off the drawn chain, 2.9500 cm off the nearest
+    drawn lobe, 0.8347 cm off the nearest drawn oil way, and the window end 39.75 stands 0.050 cm
+    clear of the published 39.80 cam chain band (tmp/v12-6r-h2e-probe.out
+    output-sha256=317853944369bedb7c88afefd6ff64b746f3e3cb0b91f3b5bbbbd1c1293f02bd before the
+    clamp existed, tmp/v12-6x-h2e-probe-after.out
+    output-sha256=fb7a758ece250f8cf1615bf1d458b22fa425cd49bfedc52d4e01701b889209f3 after it; the
+    RED run tmp/v12-6s-red-h2e.out output-sha256=d4816add0437f3ba017247cf7205fa7b05e5f13bfa56fec16b7c72e52d865423
+    failed 144 clauses, all of them the missing clamp: every end face reached exactly 2.1000 cm,
+    i.e. the bore radius, so a 2.20 cm shell in a 2.50 cm window stood on nothing).
+  * Oil network: `src/engine/oil.js` publishes 82 ways and `src/render/oil.js` draws 82 meshes, 80
+    of them bored at a published radius - gallery r 10.5 in the block, 7 main-bearing feeds, 12 rod
+    feeds (one per cylinder), 12 block flank risers cored along the wall band, 4 sump discharges,
+    pump and pickup bodies derived from published rows only (v12 publishes no pump radius), 2 head-gallery and 2 crossover ways per head
+    (4 and 4 across the engine), 36 cam feeds that end in a final radial leg
+    to `boreR + boreClr + feedDrill = 2.40` along the same azimuth the shell is drilled at. Teardown
+    ranks them by host: 58 ways travel with the part they belong to, 24 block-bored ways stay as
+    voids in the reference casting, because a void cannot separate from the metal it is bored in;
+    269 part-inspection menu entries (tmp/v12-6n-oilview.out
+    output-sha256=4fd62d867652b42952578bdc2731c9d719210d2d34433831186a6bc74a2502eb, tmp/v12-6p-green-oilview.out
+    output-sha256=86187474684b203d959b0ec0803c6186a17cbc81b8a7c132766daaace6bceadf, 7 of 7 controls
+    in tmp/v12-6o-controls-oilview.out output-sha256=869b6a894a3e1774935175cc94b6bb8d59ad82c258644f1d134fb4277f964770).
+  * Method decision that was measured and rejected: signing the mesh was going to be the
+    manufacturability oracle. It is not - 0 of 36 columns came out clean against a wall metric the
+    drawing itself does not satisfy (tmp/v12-4d-columns.out, and the LOW lines of
+    tmp/v12-4e-routes2.out). What replaced it is an analytic iron map (`test/support/oil-iron.mjs`)
+    whose wall is read per solid and whose manufacturability is the largest ball marched along 26
+    directions inside the union, with `warrant()` holding that map against the drawn tree by bbox:
+    577 solids in 325 groups, 0 missing, 0 drift, worst delta 0.1287 cm. Two metric rules came out
+    of the same measurement: a drawing is measured on the mesh's own world vertices and never on
+    `Box3` corners (a corner reads 0.702 cm off a straight 0.50 way, 6.106 at an elbow -
+    tmp/v12-6l-drawmetric.out output-sha256=9744ed432d4f441cbe2cd120364c571a18e2f2e074bb83ae343f134cc2f06c6c),
+    and a bored way is an exact polyline, never a `pipe()`/CatmullRom curve (the spline wanders
+    0.950 cm off a 0.25 cm elbow and sits 0.110 cm inside the published r 10.50 band).
+  * Eight clamp controls, each breaking a drawn artefact and none touching a published number the
+    law compares on (tmp/v12-6w-controls-h2e.out
+    output-sha256=ab9b6715c12c68ad27e06a0ec2bec2847a0239fddecefc445f831d134f65ccc3): no clamp at all
+    (`noClamp 144`), the running width bored at the journal line (`bushing, not a bearing`), a
+    shoulder hole at 1.75 instead of journal + film (`faceDeep 72`), a 0.20 cm band instead of 0.13
+    (`bandWide 72`), a shoulder cut 0.03 into the shell end (`noPlay 72`), cam sprockets drawn 0.25
+    aft of their own chain bands (`driveIntrudes 8`), the whole lobe row re-laid 5.5 cm along the
+    shaft (nearest lobe 0.0000 cm clear of a window), and a journal turned 0.05 fatter than the
+    shoulder hole (`shaftPressed 36`, the film clause). One control did not fire at first and the
+    reason is kept: the law had looked for iron only inside the published band width, so a 0.20 cm
+    band reported 0.0000 cm - an extruded band carries vertices only at its ends. It measures the
+    step the drawn iron makes, searched inward over 3 x `tunnelStand`, and that band now reports
+    0.2000 (tmp/v12-70-a2g2-check.out is the row's own CHECK at this head: exit 0, tests 43 pass 38
+    fail 0 todo 5, output-sha256=f49f741ec75099504c1b840f4a31f0dc93f19b7a771d92d7c63e8f3ac73542e9;
+    whole suite `npm test` -> exit 0, tests 140 pass 133 fail 0 todo 7, tmp/v12-6y-suite-h2e.out
+    output-sha256=ba4b6aa3654b9eb0b5046bfd275f7ef6d0296a55bdca93593e17c5e2eecf9cd9).
+  * What still keeps this row open: the coolant law (no `SPEC.coolant` row on this tree, and the
+    head's valve row is the blocker measured in issue #119), the follower contact law (0.6190 cm of
+    published-lift under-read, measured above), the crank-bearing drilling law kept as `todo`, and
+    the 24-lobe OHV cam with its own crank-to-cam chain (issue #124) which no V12 variant draws yet.
+
 
 - [ ] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
   CHECK: node test/screenshots.mjs

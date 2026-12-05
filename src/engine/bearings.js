@@ -110,7 +110,9 @@ export function bearingStack() {
   return {
     journalR, oilFilm, shellIdR, shellWall: B.shellWall, lineR, boreClr,
     tunnelR, shellOdR: tunnelR, shellWallDrawn, castWall, castOdR,
-    tunnelHalf, tunnelStand, tabIn, tabFuse, boltWall,
+    tunnelHalf, tunnelStand, endClamp: B.endClamp, endClr: B.endClr, clampFuse: B.clampFuse,
+    clampFaceR: shellIdR, // the radius a tunnel-end shoulder is machined at
+    tabIn, tabFuse, boltWall,
     tabStand, tabR, tabInset, tabHalf, tabH,
     boltOutRel, boltHoleR, boltAcrossR, boltCircumR, boltLen, clampStack, wrenchClr,
     shellHalf, bandHalf, shellEndBand: shellHalf - bandHalf,
