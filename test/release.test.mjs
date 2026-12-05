@@ -41,3 +41,20 @@ test('HISTORY carries the X request that triggered the V12', () => {
     'the origin post URL must be cited');
   assert.ok(h.includes('i want the v12'), 'the request itself must be quoted');
 });
+
+// README fact hygiene (issue #121 outtake; the DOX honesty row "Generated drift"): a count
+// the README hand-copies goes stale the moment the suite grows, and it had. At 357eff3 the
+// verify table published "131 tests at this head, 123 passing and 8 declared todo laws"
+// while `npm test` on that very head measured 139 tests / 132 pass / 7 todo
+// (tmp/v12-74-baseline-suite.out
+// b603aba358eef87805f37476a7bbb638edd68f843c5e62c4fdc51097b391cfae). A repeated number is
+// allowed only where it names the release or the record it was measured at; a live count is
+// the suite's own output, not the README's.
+test('README publishes no hand-copied live suite count, and dates the counts it keeps', () => {
+  const r = read('README.md');
+  assert.ok(!/\d+ tests at this head|\d+ tests, \d+ passing|\d+ tests\b.*\d+ passing/.test(r),
+    `the README hand-copies a suite count it cannot keep current:\n${r.split('\n').filter((l) => /tests/.test(l)).join('\n')}`);
+  const lead = r.split('\n').find((l) => l.includes('measured on this tree'));
+  assert.ok(lead, 'the README no longer says where its measured table was measured, so its numbers have no authority');
+  assert.match(lead, /v12\.0\.0/, `the measured table claims "this tree" while the branch has moved on:\n${lead}`);
+});
