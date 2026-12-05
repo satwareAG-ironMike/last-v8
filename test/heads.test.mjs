@@ -8,13 +8,16 @@
 //   (src/engine/bearings.js) - cradle half cast integral, cap half on a tab pair,
 //   a replaceable shell bored around the journal in each half
 // - 48 head bolts at deckBoltRadius, clear of the bores
+// - 12 plug bosses bored concentric on the 12 cylinder axes over the plug's whole
+//   threaded reach, each keeping SPEC.plug.wallCasting of iron and fused into the
+//   bucket-bore collars beside it (slice 2J, issue #119)
 // - nothing pokes through the cover, nothing inside the sprocket band, every
 //   casting solid connected, static/dynamic piston clearances proven.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-  SPEC, DEG, STATION_JOINTS_X, bankUp, bankOut, bankPoint, camAxisBank, camAxisStation, HEAD_TOP_A,
+  SPEC, DEG, STATION_JOINTS_X, bankUp, bankOut, bankPoint, camAxisBank, camAxisStation, HEAD_TOP_A, PLUG_BOSS_A,
 } from '../src/engine/spec.js';
 import {
   valveAxisDir, valveSeatPoint, camAxisPoint, pistonAlong, valveLift,
@@ -26,6 +29,7 @@ const B = SPEC.block;
 const C = SPEC.crank;
 const CAM = SPEC.cam;
 const V = SPEC.valves;
+const P = SPEC.plug;
 const valves = ['intake', 'exhaust'];
 
 const mats = {};
@@ -88,12 +92,13 @@ function axial(p, seat, d) {
 
 // Per bank of six: two rails, two end chimneys plus one runner web per exhaust
 // pair, twelve bucket stays, one boss/web/cap and two clamps per cam bearing on
-// both cam lines, one girder bridge per interior joint on both lines, and five
-// valve-row solids per valve.
+// both cam lines, one girder bridge per interior joint on both lines, five
+// valve-row solids per valve, and one bored plug boss per cylinder (issue #119).
 const KIND_COUNTS = {
   rail: 2,
   chimney: 2 + B.stations.length / 2,
   floor: 12, guide: 12, seatRing: 12, springtube: 12, bucketbore: 12,
+  plugboss: B.stations.length,
   bridge: 2 * STATION_JOINTS_X.length,
   stay: B.stations.length * 2,
   // a split, line-bored tunnel per cam bearing: cradle half in the casting, cap half
@@ -106,7 +111,7 @@ const KIND_COUNTS = {
 };
 const PER_BANK = Object.values(KIND_COUNTS).reduce((a, b) => a + b, 0);
 
-test(`heads build contract: 2 castings x ${PER_BANK} solids, 24 guides + seat inserts, 4 covers, 2 gaskets, 48 bolts`, async () => {
+test(`heads build contract: 2 castings x ${PER_BANK} solids, 24 guides + seat inserts, 12 plug bosses, 4 covers, 2 gaskets, 48 bolts`, async () => {
   const { group } = await buildHeads();
   assert.equal(group.name, 'heads');
   let bolts = 0;
@@ -639,6 +644,112 @@ test('bucket bores retain every bucket at every lift and clear the spring coils'
         }
       }
     }
+  }
+});
+
+// ---- slice 2J (issue #119): the valve row is the iron beside the plug channel ----
+// With the row spread wide enough for a plug, every tower of it is what stands next to
+// the bored plug hole, so no tower extent may be a named literal any more: each one is
+// published in SPEC.head as the bore or disc it holds plus the iron it keeps, and this
+// law reads each drawn extent back off the mesh and demands it equal that derivation.
+test('the valve-row towers are cast from the bores and discs they hold, not from named literals', async () => {
+  const { group } = await buildHeads();
+  const derived = (valve) => ({
+    'seatRing': { want: H.headDia[valve] / 2 + H.seatMargin, how: `disc ${H.headDia[valve]}/2 + seatMargin ${H.seatMargin}` },
+    'floor': { want: H.bucketBoreR + H.floorWall, how: `bucket bore ${H.bucketBoreR} + floorWall ${H.floorWall}` },
+    'bucketbore': { want: H.bucketBoreR + H.collarWall, how: `bucket bore ${H.bucketBoreR} + collarWall ${H.collarWall}` },
+  });
+  for (const valve of valves) {
+    for (const { want } of Object.values(derived(valve))) {
+      assert.ok(Number.isFinite(want) && want > 0,
+        `a valve-row extent is not published for ${valve}: head.seatMargin / head.floorWall / head.collarWall must be named positive iron`);
+    }
+  }
+  for (const cyl of SPEC.cylinders) {
+    for (const valve of valves) {
+      const seat = seatVec(cyl, valve);
+      const d = new THREE.Vector3().fromArray(valveAxisDir(cyl, valve));
+      for (const [kind, { want, how }] of Object.entries(derived(valve))) {
+        const mesh = group.getObjectByName(`${{ seatRing: 'seat', floor: 'springfloor', bucketbore: 'bucketbore' }[kind]}-cyl${cyl.num}-${valve}`);
+        assert.ok(mesh, `${kind} of cyl ${cyl.num} ${valve} missing`);
+        const drawn = Math.max(...verts(mesh).map((p) => axial(p, seat, d).r));
+        assert.ok(Math.abs(drawn - want) < EPS,
+          `${mesh.name} stands ${drawn.toFixed(4)} cm off its valve axis; the published extent is ${want.toFixed(4)} (${how}). A tower drawn wider or narrower than its own bore is casting the row by hand.`);
+      }
+    }
+  }
+});
+
+// The channel itself: a boss cast on each cylinder axis, bored along that axis for the
+// plug's whole threaded reach, counterbored for its hex, and fused into the two
+// bucket-bore collars beside it. Measured on the drawn meshes, so the law refuses a boss
+// that floats, a bore that stops short of the thread, or iron standing so close to the
+// bore that machining it would break out into a neighbour.
+test(`12 plug bosses: every cylinder axis is bored for its plug's whole threaded reach and keeps its ${P.wallCasting} cm casting wall`, async () => {
+  const { group } = await buildHeads();
+  const towers = ['seatRing', 'guide', 'floor', 'springtube', 'bucketbore'];
+  for (const cyl of SPEC.cylinders) {
+    const bank = cyl.bank, v = bankVectors(bank), st = B.stations[cyl.station];
+    const origin = new THREE.Vector3().copy(bankPoint(bank, 0, 0, st));
+    const axialOf = (p) => {
+      const q = p.clone().sub(origin);
+      const s = q.dot(v.up);
+      return { s, r: q.addScaledVector(v.up, -s).length() };
+    };
+    const boss = group.getObjectByName(`plugboss-cyl${cyl.num}`);
+    assert.ok(boss, `cyl ${cyl.num}: no plug boss on its axis - the plug of this cylinder is screwed into air`);
+    assert.equal(boss.userData.kind, 'plugboss', `${boss.name}: kind ${boss.userData.kind}, expected plugboss`);
+    const bv = verts(boss).map(axialOf);
+    const sMin = Math.min(...bv.map((q) => q.s)), sMax = Math.max(...bv.map((q) => q.s));
+    const rMin = Math.min(...bv.map((q) => q.r)), rMax = Math.max(...bv.map((q) => q.r));
+    const boreR = boss.userData.boreR;
+    assert.ok(Math.abs(boreR - P.boreR) < 1e-6, `cyl ${cyl.num}: the boss is bored ${boreR}, the published plug bore is ${P.boreR}`);
+    assert.ok(boreR > P.thread.r, `a ${boreR} bore cannot receive a ${P.thread.r} plug thread with a running fit`);
+    assert.ok(Math.abs(rMin - boreR) < EPS, `cyl ${cyl.num}: the bore surface measures ${rMin.toFixed(4)} against the ${boreR} published radius, so it is not bored concentric on the cylinder axis`);
+    assert.ok(Math.abs(sMax - PLUG_BOSS_A) < EPS, `cyl ${cyl.num}: the boss top face stands at ${sMax.toFixed(4)}; the plug's seat face is PLUG_BOSS_A = ${PLUG_BOSS_A}`);
+    const threadFloor = PLUG_BOSS_A - P.thread.len;
+    assert.ok(sMin <= threadFloor + EPS, `cyl ${cyl.num}: the plug's threaded reach runs down to ${threadFloor.toFixed(2)} but the bore stops at ${sMin.toFixed(2)} - ${(threadFloor - sMin).toFixed(2)} cm of thread would bear on nothing`);
+    assert.ok(Math.abs(rMax - P.boss.flangeR) < EPS, `cyl ${cyl.num}: the flange is drawn ${rMax.toFixed(4)} against the published ${P.boss.flangeR}`);
+    assert.ok(P.wellR > P.hex.r, `the counterbore ${P.wellR} must clear the ${P.hex.r} hex corner radius`);
+    const wellFloor = boss.userData.wellA0;
+    assert.ok(Math.abs(wellFloor - (PLUG_BOSS_A - P.boss.flangeLen)) < EPS,
+      `cyl ${cyl.num}: the counterbore floor stands at ${wellFloor}, published ${PLUG_BOSS_A - P.boss.flangeLen} (${P.boss.flangeLen} below the seat face)`);
+    // An extruded band carries vertices only at its two end planes, so each wall is
+    // measured over the band it belongs to: the counterbore strictly ABOVE its floor
+    // plane (where the only iron left is the well wall), the cast wall BELOW it.
+    const radiiOver = (lo, hi, openLo) => bv
+      .filter((q) => (openLo ? q.s > lo + EPS : q.s >= lo - EPS) && q.s <= hi + EPS && q.r > boreR + 1e-6)
+      .map((q) => q.r);
+    const well = Math.min(...radiiOver(wellFloor, sMax, true));
+    assert.ok(Math.abs(well - P.wellR) < EPS, `cyl ${cyl.num}: the counterbore is bored to ${well.toFixed(4)}, published ${P.wellR}`);
+    const own = Math.min(...radiiOver(sMin, wellFloor, false));
+    assert.ok(own - boreR >= P.wallCasting - EPS, `cyl ${cyl.num}: the cast wall left around the ${boreR} bore is ${(own - boreR).toFixed(4)} cm and SPEC.plug.wallCasting publishes ${P.wallCasting}`);
+    let near = { r: Infinity, who: null };
+    group.traverse((o) => {
+      if (!o.isMesh || o === boss || !towers.includes(o.userData.kind) || !o.name.includes(`cyl${cyl.num}-`)) return;
+      for (const q of verts(o).map(axialOf)) {
+        if (q.s < sMin - EPS || q.s > sMax + EPS) continue;
+        if (q.r < near.r) near = { r: q.r, who: o.name };
+      }
+    });
+    assert.ok(near.who, `cyl ${cyl.num}: nothing was found beside the plug bore to measure the wall against`);
+    assert.ok(near.r >= boreR + P.wallCasting - EPS, `cyl ${cyl.num}: ${near.who} stands ${near.r.toFixed(4)} cm off the plug axis while the bore is machined to ${boreR} - that leaves ${(near.r - boreR).toFixed(4)} cm of iron against the published ${P.wallCasting}, so machining the bore would break out into its neighbour`);
+    // the flange must be fused INTO the collars beside it, and must not choke their bore
+    let fused = { r: Infinity, who: null };
+    for (const valve of valves) {
+      const collar = group.getObjectByName(`bucketbore-cyl${cyl.num}-${valve}`);
+      assert.ok(collar, `cyl ${cyl.num} ${valve}: no bucket-bore collar to fuse the plug-boss flange into`);
+      for (const q of verts(collar).map(axialOf)) {
+        if (q.s < wellFloor - EPS || q.s > sMax + EPS) continue;
+        if (q.r < fused.r) fused = { r: q.r, who: collar.name };
+      }
+      const seat = seatVec(cyl, valve);
+      const axis = new THREE.Vector3().fromArray(valveAxisDir(cyl, valve));
+      const face = verts(collar).filter((p) => Math.abs(axial(p, seat, axis).r - H.bucketBoreR) < 0.02);
+      const nearest = Math.min(...face.map((p) => axialOf(p).r));
+      assert.ok(nearest >= P.boss.flangeR + P.clr - EPS, `cyl ${cyl.num} ${valve}: the machined bucket bore stands ${nearest.toFixed(4)} cm off the plug axis and the ${P.boss.flangeR} plug-boss flange needs ${P.clr} cm of air there`);
+    }
+    assert.ok(fused.who && fused.r <= P.boss.flangeR - 0.1, `cyl ${cyl.num}: the flange reaches ${P.boss.flangeR} cm toward the axis while the nearest collar iron (${fused.who}) stands ${fused.r.toFixed(4)} - the flange floats instead of being cast into the head`);
   }
 });
 

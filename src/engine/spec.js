@@ -137,11 +137,11 @@ export const SPEC = {
   head: {
     deckA: 24.1,
     seatA: 24.1, // valve seat face is the deck plane
-    seatOffset: 2.2, // inboard(-) / outboard(+) of the bore axis
-    valveAngle: 15, // valve axis tilt away from the bore axis, toward its cam
+    seatOffset: 3.12, // inboard(-) / outboard(+) of the bore axis
+    valveAngle: 10, // valve axis tilt away from the bore axis, toward its cam
     stemToTip: 8.4, // seat -> valve tip along the axis, zero lift
     stemRadius: 0.34,
-    headDia: { intake: 5.4, exhaust: 4.8 },
+    headDia: { intake: 3.6, exhaust: 3.4 },
     headThickness: 0.7,
     guideLength: 3.0,
     bucketRadius: 1.9,
@@ -168,6 +168,13 @@ export const SPEC = {
     floorT: 0.6, // spring-seat floor thickness; its top plane = guideLength
     bucketBoreR: 2.25, // bucket/guide bore: 0.10 over the 2.15 bucket flange,
     // 0.68 over the 1.57 spring coil OD - the spring rides inside this bore
+    // ---- valve-row casting extents, derived from the bores and discs they hold
+    // (issue #119: with the row spread wide enough for a plug channel the towers
+    // are what stands beside it, so each one is published as its bore plus the
+    // iron it keeps, and heads.js draws exactly that) ----
+    seatMargin: 0.15, // seat insert OD over its own valve disc
+    floorWall: 0.15, // iron the spring-seat floor casts outside the bucket bore
+    collarWall: 0.55, // iron the bucket-bore collar casts outside its bore
     bossClr: 0.05, // cam-bearing running clearance inside each head boss
     coverPlate: 0.7, // cam-cover plate thickness; ceiling = top - coverPlate
   },
@@ -184,6 +191,18 @@ export const SPEC = {
     wallCasting: 0.25, // aluminium a head keeps around the bore it is machined into
     crownAir: 0.5,     // the plug's lowest point stays this far above the TDC crown plane
     seatOff: 3.5,      // consequence, not choice: see PLUG_BOSS_A below
+    // The head iron the plug screws into: a boss cast in the slot between the two
+    // valve towers of its cylinder, bored along the bore axis for the whole
+    // threaded reach and counterbored for the hex. Its flange is overlapped into
+    // both bucket-bore collars: on cyl 1 the collar iron stands 1.3610 cm off the
+    // bore axis and the collar's machined bore face 1.9027, so a 1.75 flange is
+    // fused 0.389 cm into cast iron while keeping 0.1527 cm of air from the bucket
+    // bore it must not choke. The iron left beside the machined bore is 0.4021 to
+    // the seat insert and 0.3757 to the spring floor, both over the 0.25 casting
+    // wall (measured on the drawn meshes in tmp/v12-104-boss.out).
+    boreR: 0.8,        // machined plug bore: thread 0.7 + 0.08 running fit
+    wellR: 1.2,        // counterbore the plug's hex stands in: 1.05 corner + 0.15
+    boss: { flangeR: 1.75, flangeLen: 1.0 }, // flange OD/height fused into the collars
     // The additive tip glow is a sphere of this radius standing on the spark gap (the
     // stack's lowest point) and faded by firingProgress over the burn window only. The
     // value is inherited from the V8's measured derivation; on THIS tree it is verified
