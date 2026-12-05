@@ -6,7 +6,8 @@
 // drilled through at the oil azimuth its own cam line is fed at), the cap tab
 // pairs and their bolts, ten cam girder bridges, the bucket guide bores, the machined spring-seat floors, the
 // spring tubes, the valve guides and the hardened seat inserts exactly on the
-// timing.js seat/axis points, plus four bolt-on cam covers whose ceiling clears
+// timing.js seat/axis points, a plug boss bored on each cylinder axis for that
+// cylinder's spark plug (issue #119), plus four bolt-on cam covers whose ceiling clears
 // every rotating lobe nose. Every dimension derives from src/engine/spec.js and
 // src/engine/timing.js: this is not decoration, it is the structure the
 // valvetrain actually rides on. Pinned by test/heads.test.mjs.
