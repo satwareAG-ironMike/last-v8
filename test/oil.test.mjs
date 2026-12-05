@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SPEC, MAIN_CAPS_X, DECK_END_X, OD, ID, bankPoint, bankUp, bankOut, camAxisBank, polarDir,
+  SPEC, MAIN_CAPS_X, DECK_END_X, OD, ID, bankPoint, bankUp, bankOut, camAxisBank, polarDir, signedAngle,
 } from '../src/engine/spec.js';
 import { camOilAz } from '../src/engine/bearings.js';
 import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
@@ -162,19 +162,26 @@ test('A1-G10 derived for V12: each cam bearing feed opens on the drilling of its
       const feed = oil.camFeeds.find((f) => f.bank === bank && f.valve === valve && f.bx === bx);
       assert.ok(feed, `no cam feed route for ${bank} ${valve} at x ${bx}: ${CAM.bearings.length} stations per shaft have to be fed`);
       const last = feed.path[feed.path.length - 1];
+      const stand = feed.path[feed.path.length - 2];
       const w = bankPoint(bank, CAM_A, O, bx); // a point on this cam line at this station
-      const d = [last[0] - w.x, last[1] - w.y, last[2] - w.z];
-      const dot = (v) => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
-      // the cap point's offset off the cam line, in the same bank frame the shell laws use
-      const dAlong = dot(bankUp(bank)), dOut = dot(bankOut(bank));
-      const r = Math.hypot(dAlong, dOut);
-      const psi = (Math.atan2(dOut, dAlong) * 180 / Math.PI + 360) % 360;
-      const cand = [az.cradle, az.cradle + 360, az.cap, az.cap + 360].map((c) => Math.abs(psi - c));
-      const best = Math.min(...cand);
+      // a point off this cam line, in the same bank frame the split tunnel laws use
+      const frame = (p) => {
+        const d = [p[0] - w.x, p[1] - w.y, p[2] - w.z];
+        const dot = (v) => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+        const dAlong = dot(bankUp(bank)), dOut = dot(bankOut(bank));
+        return { r: Math.hypot(dAlong, dOut), psi: (Math.atan2(dOut, dAlong) * 180 / Math.PI + 360) % 360 };
+      };
+      const { r, psi } = frame(last);
+      const riser = frame(stand);
+      // which half of the split tunnel the riser stands in decides which shell it can feed:
+      // the head draws its cradle solids at psi 90..270 and its cap solids the other 180 deg
+      const half = riser.psi > 90 && riser.psi < 270 ? 'cradle' : 'cap';
+      const best = Math.abs(signedAngle(psi - az[half]));
       const wantR = SPEC.cam.bearing.boreR + SPEC.head.bossClr + OIL.feedDrill;
       if (!Number.isFinite(r) || !Number.isFinite(best)) off.push(`${feed.id}: its cap point is not measurable off the cam line (r ${r}, azimuth offset ${best})`);
       if (Math.abs(r - wantR) > 1e-3) off.push(`${feed.id}: its cap stands ${r.toFixed(4)} cm off the cam line, the machined ${wantR.toFixed(4)} cm tunnel bore is where a feed has to land`);
-      if (best > 1e-6) off.push(`${feed.id}: its cap arrives at azimuth ${psi.toFixed(4)} deg off the cam line while this cam line's shells are drilled at ${az.cradle.toFixed(4)}/${az.cap.toFixed(4)} deg - the oil would leave the riser beside a closed wall`);
+      if (Math.abs(signedAngle(riser.psi - psi)) > 1e-6) off.push(`${feed.id}: its last leg turns ${Math.abs(signedAngle(riser.psi - psi)).toFixed(4)} deg between the riser stand (${riser.psi.toFixed(4)} deg) and its cap (${psi.toFixed(4)} deg) instead of running straight in along that azimuth`);
+      if (best > 1e-6) off.push(`${feed.id}: it stands in the ${half} half of the split tunnel (riser at ${riser.psi.toFixed(4)} deg) but its cap arrives at ${psi.toFixed(4)} deg off the cam line while that half's shell is drilled at ${az[half].toFixed(4)} deg - the oil would leave the riser beside a closed wall`);
       if (!chainTo(oil, feed, oil.gallery.id)) off.push(`${feed.id}: not fed from the gallery`);
       if (Math.abs(r - wantR) <= 1e-3 && best <= 1e-6) proved.push(`${feed.id} at ${psi.toFixed(4)} deg`);
     }
