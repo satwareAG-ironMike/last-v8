@@ -101,6 +101,12 @@ export function createPlugs(materials) {
     // one name would share one opacity - every plug would light when any one fires.
     const glow = materials.spark.clone();
     glow.name = `spark-cyl${cyl.num}`;
+    // Dark until the engine says otherwise. The published M.spark carries opacity 0,
+    // but a renderer that merely inherits its family's default is at that family's
+    // mercy: measured on this tree, a stand-in family defaults to opacity 1
+    // (test/support/engine-triangles.mjs:20-21 fabricates a MeshStandardMaterial per
+    // key), which would have twelve freshly built plugs start fully lit.
+    glow.opacity = 0;
     const gap = bankPoint(cyl.bank, st.bottom, 0, x);
     const flash = new THREE.Mesh(
       new THREE.SphereGeometry(P.glowR, GLOW_SEG.width, GLOW_SEG.height),
