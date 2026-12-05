@@ -565,20 +565,22 @@ test('36 cam tunnels close at both ends against a cast clamp face: each shell is
               bushing.push(`${m.name} stands ${radial(p).toFixed(4)} cm off the cam line at x ${p.x.toFixed(3)}, inside the ${2 * CAM.bearingHalf} cm bearing width of ${bank} ${valve} x ${bx}: iron at the ${ST.tunnelR} cm bore radius over the bearing width is a bushing cast into the head, and no clamp band may grow into it`);
 
           for (const [tag, wOut, dir] of [['fore', w1, 1], ['aft', w0, -1]]) {
-            // iron standing inside the bore radius within the clamp band = the shoulder
-            const band = (p) => dir > 0
-              ? (p.x >= wOut - CLAMP - EPS && p.x <= wOut + EPS)
-              : (p.x >= wOut - EPS && p.x <= wOut + CLAMP + EPS);
-            const iron = vs.filter((p) => radial(p) < ST.tunnelR - 0.02 && band(p));
+            // The shoulder is the step this half's iron makes inward of its window end:
+            // drawn iron standing inside the bore radius, searched inward from the end
+            // over three times the stand the row gives a shell end.
+            const pad = 3 * br.tunnelStand;
+            const deep = vs.filter((p) => radial(p) < ST.tunnelR - 0.02 && (dir > 0
+              ? (p.x < wOut - EPS && p.x > wOut - pad)
+              : (p.x > wOut + EPS && p.x < wOut + pad)));
             const face = vs.filter((p) => Math.abs(p.x - wOut) < 1e-4);
             const faceR = face.length ? Math.min(...face.map(radial)) : NaN;
-            if (!iron.length) {
-              noClamp.push(`${m.name} ${tag} end at x ${wOut.toFixed(2)}: nothing stands inside the ${ST.tunnelR} cm bore within ${CLAMP} cm of it; its end face reaches only ${faceR.toFixed(4)} cm off the cam line while the shell it holds spans ${ST.shellIdR}..${ST.tunnelR.toFixed(4)} - a pressed shell in a ${2 * ST.tunnelHalf} cm window bored straight through has no axial shoulder and walks out of the head`);
+            if (!deep.length) {
+              noClamp.push(`${m.name} ${tag} end at x ${wOut.toFixed(2)}: nothing stands inside the ${ST.tunnelR} cm bore within ${pad.toFixed(2)} cm inward of it; its end face reaches only ${faceR.toFixed(4)} cm off the cam line while the shell it holds spans ${ST.shellIdR}..${ST.tunnelR.toFixed(4)} - a pressed shell in a ${2 * ST.tunnelHalf} cm window bored straight through has no axial shoulder and walks out of the head`);
               continue;
             }
-            const shoulder = dir > 0 ? Math.min(...iron.map((p) => p.x)) : Math.max(...iron.map((p) => p.x));
+            const shoulder = dir > 0 ? Math.max(...deep.map((p) => p.x)) : Math.min(...deep.map((p) => p.x));
             const bandW = Math.abs(wOut - shoulder);
-            const ironR = Math.min(...iron.map(radial));
+            const ironR = Math.min(...deep.map(radial));
             if (Math.abs(ironR - FACE_R) > 1e-3)
               faceDeep.push(`${m.name} ${tag}: its shoulder hole is machined at ${ironR.toFixed(4)} cm off the cam line, the shell's own inside face is ${FACE_R} = journal ${ST.journalR} + film ${ST.oilFilm}: bored at the bore line and the shoulder presses on nothing, bored deeper and it presses on the journal`);
             if (Math.abs(bandW - CLAMP) > 1e-3)
@@ -586,12 +588,12 @@ test('36 cam tunnels close at both ends against a cast clamp face: each shell is
             const play = dir > 0 ? shoulder - shellFore : shellAft - shoulder;
             if (Math.abs(play - CLR) > 1e-3)
               noPlay.push(`${m.name} ${tag}: the shoulder face at x ${shoulder.toFixed(4)} leaves the shell end (${(dir > 0 ? shellFore : shellAft).toFixed(4)}) ${play.toFixed(4)} cm of axial play, the row publishes ${CLR}`);
-            for (const p of iron)
+            for (const p of deep)
               if (Math.abs(p.x) > bandFore - CH.bandClr + EPS)
                 driveIntrudes.push(`${m.name} ${tag}: clamp iron at x ${p.x.toFixed(4)} reaches the cam chain band (it starts at x ${bandFore}, ${CH.bandClr} of band clearance), so the column would be cast into the drive it has to clear`);
             for (const sp of sprockets)
               if (sp.bb.min.x <= wOut + CLR && sp.bb.max.x >= shoulder - CLR)
-                driveIntrudes.push(`${sp.name} (x ${sp.bb.min.x.toFixed(3)}..${sp.bb.max.x.toFixed(3)}) stands inside the clamp band of ${m.name} ${tag} (x ${Math.min(w0, shoulder).toFixed(3)}..${Math.max(w1, shoulder).toFixed(3)}): a bearing shoulder cannot be cast through a sprocket`);
+                driveIntrudes.push(`${sp.name} (x ${sp.bb.min.x.toFixed(3)}..${sp.bb.max.x.toFixed(3)}) stands inside the clamp band of ${m.name} ${tag} (shoulder x ${shoulder.toFixed(3)}..window end x ${wOut.toFixed(3)}): a bearing shoulder cannot be cast through a sprocket`);
             for (const lb of lobes)
               if (lb.bb.min.x <= wOut + CLR && lb.bb.max.x >= shoulder - CLR)
                 lobeIntrudes.push(`${lb.name} (x ${lb.bb.min.x.toFixed(2)}..${lb.bb.max.x.toFixed(2)}) passes the clamp band of ${m.name} ${tag} (shoulder x ${shoulder.toFixed(3)}, window end x ${wOut.toFixed(3)}): the lobe a cam is laid into this tunnel with cannot pass a shoulder it would have to cut through`);
@@ -626,7 +628,9 @@ test('36 cam tunnels close at both ends against a cast clamp face: each shell is
   console.log(`tunnel clamp audit, 3 of ${rows.length}:\n  ${rows.slice(0, 3).join('\n  ')}`);
   console.log(`36 windows x 2 halves x 2 ends = ${rows.length} clamp faces, each ${CLAMP} cm wide bored at ${FACE_R} cm with ${CLR} cm of axial play per shell end; nearest drawn lobe ${minLobe.toFixed(2)} cm clear of a window end`);
   const failed = [...noClamp, ...faceDeep, ...bandWide, ...noPlay, ...bushing, ...driveIntrudes, ...shaftPressed, ...lobeIntrudes];
-  assert.equal(failed.length, 0, `${failed.length} clamp clause(s) broken:\n  ${failed.slice(0, 8).join('\n  ')}`);
+  const kinds = { noClamp, faceDeep, bandWide, noPlay, bushing, driveIntrudes, shaftPressed, lobeIntrudes };
+  const tally = Object.entries(kinds).map(([k, v]) => `${k} ${v.length}`).join(', ');
+  assert.equal(failed.length, 0, `${failed.length} clamp clause(s) broken [${tally}]:\n  ${failed.slice(0, 8).join('\n  ')}`);
 });
 
 /**
