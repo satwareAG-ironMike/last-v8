@@ -35,6 +35,13 @@ const W = 1280;
 const H = Math.round(W / ASPECT);
 const EPS = 1e-9;
 
+/** src/render/plugs.js, or null on a tree that has not written the renderer yet. */
+const plugs = await import('../src/render/plugs.js')
+  .then((m) => m.createPlugs ?? null)
+  .catch(() => null);
+const NO_PLUGS =
+  'the engine builds no spark-plug assembly: src/render/plugs.js and its registration in src/main.js are what row A2-G3 still needs';
+
 /** The world main.js builds: the casting, the four assemblies and the stand. */
 function buildWorld() {
   const materials = proxyMaterials();
@@ -42,6 +49,11 @@ function buildWorld() {
   const engine = units.block;
   engine.name = 'v12-block';
   engine.add(units.cranktrain, units.valvetrain, units.heads, units.manifolds, units.oil);
+  // The plugs are service parts, not head internals: they join as their own named
+  // assembly, exactly like the valvetrain does, so buildMembers sees each of the
+  // twelve as a member. Guarded, because the laws that measure them have to be able
+  // to name the missing renderer instead of taking this whole unit down with it.
+  if (plugs) engine.add(plugs(materials).group);
   engine.updateMatrixWorld(true);
   const scene = new THREE.Scene();
   scene.add(engine);
@@ -820,4 +832,53 @@ test('inspection: the outline travels with the part through a separation and a c
   assert.equal(view.state().frameRange, null, 'CLEAR left a framing range published after the inspection is gone');
   assert.equal(view.state().moved, 0, 'inspection must never leave explode wrappers behind');
   t.diagnostic(`outline followed ${name} from ${atSelect.centre.toArray().map((n) => n.toFixed(1))} to ${atFull.centre.toArray().map((n) => n.toFixed(1))} (${drift.toFixed(1)} cm) and back`);
+});
+
+// ============ row A2-G3: the twelve plugs as parts of the head they are screwed into ============
+// A spark plug is threaded into the head casting through the bored plug boss issue
+// #119 pays for, so in the teardown it has to leave with that head: same family, same
+// stage, which is what makes explodeOffsets() hand them the same distance (siblings of
+// one level travel together). Measured on the moved world, not read off the rule table.
+test('the twelve plugs are members, menu parts, and travel with the head they are screwed into', (t) => {
+  assert.ok(plugs, NO_PLUGS);
+  const onePerBank = ['L', 'R'].map((bank) => SPEC.cylinders.find((c) => c.bank === bank));
+  for (const cyl of SPEC.cylinders) {
+    const name = `plug-cyl${cyl.num}`;
+    const member = view.members.get(name);
+    assert.ok(member, `${name} is not a member of the assembly: the plugs have to join the engine as their own named group, or buildMembers sees a plug assembly of loose children and no plug is inspectable`);
+    assert.equal(member.userData.kind, 'spark plug', `${name} publishes userData.kind "${member.userData.kind}"`);
+    const rule = explodeRuleFor(name);
+    const head = explodeRuleFor(`head-${cyl.bank}`);
+    assert.ok(rule, `no teardown rule covers ${name}: a member with no rule is a member that cannot be separated`);
+    assert.equal(rule.family, head.family, `${name} explodes in family "${rule.family}" while the head it is threaded into goes "${head.family}": a plug that leaves in another family either overtakes or passes through the casting it came out of`);
+    assert.equal(rule.stage, head.stage, `${name} is stage ${rule.stage} of family ${rule.family} against stage ${head.stage} for head-${cyl.bank}: the plug and its head are one level of the teardown`);
+    const label = partLabel(name);
+    assert.ok(/spark plug/i.test(label), `partLabel("${name}") reads "${label}" - the menu has to name a spark plug, and the plug's own firing is what the label is for`);
+    assert.ok(/cylinder/.test(label), `partLabel("${name}") reads "${label}" without naming the cylinder the plug belongs to`);
+  }
+  const menu = view.inspectables().filter((i) => /^plug-cyl\d+$/.test(i.name));
+  assert.equal(menu.length, SPEC.cylinders.length, `the PART INSPECTION menu offers ${menu.length} spark plugs for ${SPEC.cylinders.length} cylinder axes`);
+  for (const cyl of onePerBank) {
+    const name = `plug-cyl${cyl.num}`;
+    assert.ok(view.focusPart(name), `${name} did not resolve to an inspection through the same path a menu click takes`);
+    assert.equal(view.state().inspected, name, `${name} was not the part the live view ended up inspecting`);
+  }
+  view.clearInspect();
+  const before = onePerBank.map((c) => liveBox(`plug-cyl${c.num}`).getCenter(new THREE.Vector3()));
+  const headBefore = ['L', 'R'].map((b) => liveBox(`head-${b}`).getCenter(new THREE.Vector3()));
+  view.explode();
+  ease();
+  const rows = [];
+  onePerBank.forEach((c, i) => {
+    const d = liveBox(`plug-cyl${c.num}`).getCenter(new THREE.Vector3()).sub(before[i]);
+    const hd = liveBox(`head-${c.bank}`).getCenter(new THREE.Vector3()).sub(headBefore[i]);
+    const err = d.distanceTo(hd);
+    assert.ok(err <= 1e-6, `plug-cyl${c.num} travelled ${d.length().toFixed(4)} cm as ${d.toArray().map((n) => n.toFixed(2))} while head-${c.bank} moved ${hd.length().toFixed(4)} cm as ${hd.toArray().map((n) => n.toFixed(2))}: the plug and its head are siblings of one teardown level and have to move together`);
+    assert.ok(d.length() > 1, `plug-cyl${c.num} did not actually leave the casting (${d.length().toFixed(4)} cm): the rule matched and nothing happened`);
+    rows.push(`plug-cyl${c.num} ${d.length().toFixed(2)} cm with head-${c.bank}`);
+  });
+  view.assemble();
+  ease();
+  assert.equal(view.state().moved, 0, 'the plug law left the world separated: every later law in this unit reads the assembled tree');
+  t.diagnostic(`${menu.length} plugs on the menu; ${rows.join('; ')}; labels ${onePerBank.map((c) => partLabel(`plug-cyl${c.num}`)).join(' | ')}`);
 });
