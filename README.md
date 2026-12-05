@@ -161,7 +161,7 @@ label that disagrees with the geometry cannot exist.
 
 | Command | Gate |
 |---|---|
-| `npm test` | the unit gates: V12 architecture, kinematics, timing, ignition, heads, plugs, manifolds, stand, camera rig, view controls, oil, release identity - 131 tests at this head, 123 passing and 8 declared `todo` laws that print what they measure (GATES.md rows P2-G2 / A2-G2) |
+| `npm test` | the unit gates: V12 architecture, kinematics, timing, ignition, heads, plugs, manifolds, stand, camera rig, view controls, oil, release identity - 140 tests at this head, 133 passing and 7 declared `todo` laws that print what they measure (GATES.md rows P2-G2 / A2-G2) |
 | `npm run smoke` | the page loads in headless Chromium with zero console errors and a rendered WebGL frame (G9) |
 | `node test/controls.smoke.mjs` | G10: every control driven through real CDP mouse/key events (V8 row: G6) |
 | `node test/screenshots.mjs` | G11: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/` (V8 row: G7) |
