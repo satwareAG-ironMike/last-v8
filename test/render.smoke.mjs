@@ -42,6 +42,135 @@ try {
     if (stats.drawCalls < 5) throw new Error(`too few draw calls: ${stats.drawCalls}`);
     if (!existsSync(shotPath)) throw new Error('screenshot missing');
 
+    // ---- the additive spark family, read off the live app (row A2-G3) -------------
+    // test/plug.test.mjs proves the drawn plug and the firing, but it has to inject its
+    // own stand-in material set, because src/render/materials.js builds canvas textures
+    // and needs a document. Measured: that stand-in hands out a MeshStandardMaterial per
+    // family key (test/support/engine-triangles.mjs:20), so no Node law can ever see the
+    // additive family the app publishes or the material the app draws with. This gate
+    // reads the running scene instead.
+    const spark = await evalJs(`(() => {
+      const { materials, engine, SPEC, THREE } = window.__v12;
+      if (!materials || !materials.spark) return { error: 'window.__v12 publishes no spark family' };
+      if (!window.__v12.plugs) return { error: 'window.__v12 does not expose the plug assembly' };
+      const read = (m) => (m ? {
+        name: m.name,
+        type: m.type,
+        color: m.color.getHex(),
+        opacity: m.opacity,
+        transparent: m.transparent,
+        depthWrite: m.depthWrite,
+        blending: m.blending,
+      } : null);
+      const tips = [];
+      for (const c of SPEC.cylinders) {
+        let holder = null;
+        engine.traverse((o) => { if (!holder && o.isGroup && o.name === 'plug-cyl' + c.num) holder = o; });
+        if (!holder) { tips.push({ cyl: c.num, error: 'no plug-cyl' + c.num + ' group in the live engine tree' }); continue; }
+        let glow = null;
+        holder.traverse((o) => { if (o.isMesh && o.userData.kind === 'spark glow') glow = glow || o; });
+        tips.push({
+          cyl: c.num,
+          glow: glow ? glow.name : null,
+          mat: read(glow && glow.material),
+          sharesFamily: glow ? glow.material === materials.spark : false,
+        });
+      }
+      return { family: read(materials.spark), additive: THREE.AdditiveBlending, tips };
+    })()`);
+    if (spark.error) throw new Error(spark.error);
+    const want = {
+      type: 'MeshBasicMaterial',
+      color: 0xfff3c8,
+      transparent: true,
+      depthWrite: false,
+      blending: spark.additive,
+    };
+    for (const [k, v] of Object.entries(want)) {
+      if (spark.family[k] !== v) {
+        throw new Error(`the published spark family has ${k} = ${spark.family[k]}, want ${v}: a plug flash is only additive if the family the app builds is`);
+      }
+    }
+    if (spark.family.opacity > 1e-9) {
+      throw new Error(`the published spark family starts at opacity ${spark.family.opacity}: the glow family is published dark, and a spark that is always on is not a spark`);
+    }
+    if (spark.tips.length !== 12) throw new Error(`the live tree carries ${spark.tips.length} plug tips, want 12`);
+    for (const tip of spark.tips) {
+      if (tip.error) throw new Error(`cyl ${tip.cyl}: ${tip.error}`);
+      if (tip.glow !== `spark-cyl${tip.cyl}`) {
+        throw new Error(`cyl ${tip.cyl} draws its glow on "${tip.glow}": every plug has to carry its own clone named spark-cylN, or one firing plug would light all twelve`);
+      }
+      for (const [k, v] of Object.entries(want)) {
+        if (tip.mat[k] !== v) {
+          throw new Error(`plug-cyl${tip.cyl} glow has ${k} = ${tip.mat[k]}, want ${v} (family ${JSON.stringify(spark.family)}): a tip that is not its family is not the published additive spark`);
+        }
+      }
+      if (tip.sharesFamily) {
+        throw new Error(`plug-cyl${tip.cyl} still draws on the shared M.spark: twelve plugs fire at twelve different crank angles and need twelve material instances`);
+      }
+    }
+
+    // One pose per cylinder, driven through the exposed assembly and read back off the
+    // materials the live meshes carry. The engine is stopped first and the whole sweep
+    // runs inside ONE evaluate, so no animation frame can rewrite a pose between
+    // writing it and reading it. The expectation is pose identity, not a number: a tip
+    // is lit at its own spark instant and dark once its burn window has closed, whatever
+    // the advance law happens to read at that rpm and throttle.
+    const firing = await evalJs(`(() => {
+      const { plugs, state, engine, SPEC } = window.__v12;
+      window.__v12.stop();
+      const wrap = (x) => ((x % 720) + 720) % 720;
+      const adv = state.advance().total;
+      const glowOf = (cyl) => {
+        let holder = null;
+        engine.traverse((o) => { if (!holder && o.isGroup && o.name === 'plug-cyl' + cyl) holder = o; });
+        let glow = null;
+        holder.traverse((o) => { if (o.isMesh && o.userData.kind === 'spark glow') glow = glow || o; });
+        return glow;
+      };
+      const read = () => {
+        const lit = [];
+        let maxOpacity = 0;
+        for (const c of SPEC.cylinders) {
+          const o = glowOf(c.num).material.opacity;
+          if (o > 1e-9) lit.push(c.num);
+          if (o > maxOpacity) maxOpacity = o;
+        }
+        return { lit, maxOpacity };
+      };
+      const rows = [];
+      for (const c of SPEC.cylinders) {
+        const sparkAt = wrap(c.powerTDC - adv);
+        plugs.update(sparkAt, adv);
+        const at = read();
+        const afterPose = wrap(c.powerTDC + SPEC.ignition.burnDeg + 1);
+        plugs.update(afterPose, adv);
+        const after = read();
+        rows.push({ cyl: c.num, station: c.station, sparkAt, afterPose, at, after });
+      }
+      plugs.update(0, adv); // hand the app back its own home pose
+      return { adv, burn: SPEC.ignition.burnDeg, rows };
+    })()`);
+    for (const r of firing.rows) {
+      if (r.at.lit.length !== 1) {
+        throw new Error(`cyl ${r.cyl} fires at crank ${r.sparkAt.toFixed(2)} (station ${r.station}) and the live tree shows ${r.at.lit.length} tip(s) lit (${r.at.lit.join(', ') || 'none'}): one plug has to flash at its own spark instant`);
+      }
+      if (r.at.lit[0] !== r.cyl) {
+        throw new Error(`at crank ${r.sparkAt.toFixed(2)} the lit tip is cyl ${r.at.lit[0]}, not cyl ${r.cyl}: the flash is not following this cylinder's published firing slot`);
+      }
+      if (r.at.maxOpacity < 0.99) {
+        throw new Error(`cyl ${r.cyl}'s tip only reaches opacity ${r.at.maxOpacity} at its spark instant: the burn window opens at the spark, so the spark instant has to be the brightest frame`);
+      }
+      if (r.after.lit.length !== 0) {
+        throw new Error(`${r.after.lit.length} tip(s) (${r.after.lit.join(', ')}) still lit at crank ${r.afterPose.toFixed(2)}, ${firing.burn + 1} deg past cyl ${r.cyl}'s power TDC: a burn window that never closes is a permanently lit plug`);
+      }
+    }
+    console.log(
+      `spark:    family=${JSON.stringify(spark.family)} tips=${spark.tips.length} clones; ` +
+      `advance ${firing.adv.toFixed(3)} burn ${firing.burn} deg; cyl1 lit at ${firing.rows[0].sparkAt.toFixed(2)} deg ` +
+      `opacity ${firing.rows[0].at.maxOpacity.toFixed(3)}, dark at ${firing.rows[0].afterPose.toFixed(2)} deg`
+    );
+
     console.log(`SMOKE OK frames=${stats.frames} errors=0 warnings=${warnings.length} shot=${shotPath}`);
   });
 } catch (err) {
