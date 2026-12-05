@@ -60,6 +60,7 @@ try {
         opacity: m.opacity,
         transparent: m.transparent,
         depthWrite: m.depthWrite,
+        depthTest: m.depthTest,
         blending: m.blending,
       } : null);
       const tips = [];
@@ -76,7 +77,9 @@ try {
           sharesFamily: glow ? glow.material === materials.spark : false,
         });
       }
-      return { family: read(materials.spark), additive: THREE.AdditiveBlending, tips };
+      const others = {};
+      for (const key of ['flame', 'exhaustGlow']) others[key] = read(materials[key]);
+      return { family: read(materials.spark), others, additive: THREE.AdditiveBlending, tips };
     })()`);
     if (spark.error) throw new Error(spark.error);
     const want = {
@@ -84,6 +87,15 @@ try {
       color: 0xfff3c8,
       transparent: true,
       depthWrite: false,
+      // The gap the glow stands on is enclosed by the plug's own nose (r 0.45 / rTip 0.3)
+      // and electrode (r 0.25 / rTip 0.15) segments, so a depth test rejects the light its
+      // own housing contains. Measured on THIS tree over all twelve tips in EXPLODED, one
+      // lit at a time against an all-dark reference frame (tmp/probe-spark-pixels9.mjs,
+      // tmp/v12-141-probe-spark9.out): 3 of 12 tips put light on the frame with the test
+      // answered on, 9 of 12 with it off. The V8 measured the same 3-of-8 / 8-of-8 split
+      // and published the family depth-test-free under issue #52; that is what issue #132
+      // files here.
+      depthTest: false,
       blending: spark.additive,
     };
     for (const [k, v] of Object.entries(want)) {
@@ -111,6 +123,14 @@ try {
       if (tip.sharesFamily) {
         throw new Error(`plug-cyl${tip.cyl} still draws on the shared M.spark: twelve plugs fire at twelve different crank angles and need twelve material instances`);
       }
+    }
+    // The exemption is one family wide, not "all glows": flame and exhaustGlow are effects
+    // inside the chamber and the ports, where the metal around them is what makes them read
+    // as being inside, so they stay depth-tested.
+    for (const [key, m] of Object.entries(spark.others)) {
+      if (!m) throw new Error(`the app publishes no ${key} family to compare against`);
+      if (m.blending !== spark.additive) throw new Error(`${key} has blending ${m.blending}, want the same additive family as spark`);
+      if (m.depthTest !== true) throw new Error(`${key} has depthTest ${m.depthTest}: only the plug gap light is answered by the depth test, and only because its own housing encloses the gap it stands in`);
     }
 
     // One pose per cylinder, driven through the exposed assembly and read back off the
