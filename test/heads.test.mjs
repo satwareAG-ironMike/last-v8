@@ -14,7 +14,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-  SPEC, DEG, STATION_JOINTS_X, bankUp, bankOut, camAxisBank, camAxisStation, HEAD_TOP_A,
+  SPEC, DEG, STATION_JOINTS_X, bankUp, bankOut, bankPoint, camAxisBank, camAxisStation, HEAD_TOP_A,
 } from '../src/engine/spec.js';
 import {
   valveAxisDir, valveSeatPoint, camAxisPoint, pistonAlong, valveLift,
@@ -482,6 +482,104 @@ test('36 cam bearing columns are a split, line-bored tunnel on the cam axis: a c
   })();
   console.log(`split tunnel audit, 3 of ${rows.length}:\n  ${rows.slice(0, 3).join('\n  ')}`);
   console.log(`the drawn journal stands ${journal.toFixed(4)} cm off its axis; a shell lines each half at ${ST.shellIdR}..${ST.tunnelR}, so the journal rides on ${ST.oilFilm} cm of film under ${ST.shellWallDrawn.toFixed(2)} cm of shell; the ${ST.noseReach} cm nose is ${ST.noseVsBore.toFixed(2)} cm wider than that bore, which is why the crown half is a cap; tab pairs stand ${ST.tabIn.toFixed(2)}..${ST.tabR.toFixed(2)} off the cam line, bolted at ${ST.boltOutRel.toFixed(2)}, ${ST.tabClearsLobe.toFixed(2)} cm clear of the nearest lobe edge`);
+});
+
+/**
+ * The azimuth a cam bearing's oil way has to stand at, derived from this tree's own
+ * published cam feed row rather than typed: SPEC.oil.camFeedOutOff says how far off its
+ * own cam line the riser stands, SPEC.oil.camFeedTopA where its cap lands on the machined
+ * bore, and the arrival direction off the cam line IS the azimuth the shell has to be
+ * drilled at. The cap half's way is that azimuth reflected in the split plane (psi ->
+ * 180 - psi), so both ways open on the same side of the bore the journal rides in.
+ */
+function camOilAzimuths(bank, valve) {
+  const dA = SPEC.oil.camFeedTopA - camAlongA(bank); // 33.1945 - 35.5945 = -2.4
+  const dO = Math.sign(camOutA(bank, valve)) * SPEC.oil.camFeedOutOff; // +/-0.9
+  const cradle = (Math.atan2(dO, dA) / DEG + 360) % 360;
+  return { cradle, cap: (180 - cradle + 360) % 360, dA, dO };
+}
+
+test('72 bearing shells are each drilled through at the oil azimuth their own cam line feeds at, with the published hole', async () => {
+  const { trisOf, ownTris, raycast } = await import('./support/ray-triangles.mjs');
+  const { group } = await buildHeads();
+  const ST = bearingStack();
+  const br = SPEC.cam.bearing;
+  const REACH = ST.oilBandDeg - 1; // 12 deg: half the drilled band
+  const HOLE_TOL = 0.01; // a 14-gon of a 0.10 cm hole presents 0.0975 at its flat side
+  const detail = [], noAz = [], plugged = [], openWide = [], skewed = [], wrongHole = [];
+  let proved = 0;
+  for (const bank of ['L', 'R']) {
+    const v = bankVectors(bank);
+    const head = group.getObjectByName(`head-${bank}`);
+    const azDir = (psi) => v.up.clone().multiplyScalar(Math.cos(psi * DEG))
+      .addScaledVector(v.out, Math.sin(psi * DEG));
+    for (const valve of valves) {
+      const camA = camAlongA(bank);
+      const oCam = camOutA(bank, valve);
+      const want = camOilAzimuths(bank, valve);
+      for (const bx of CAM.bearings) {
+        for (const half of ['cap', 'cradle']) {
+          const sh = head.children.find((m) => m.isMesh && m.userData.kind === 'shell'
+            && m.userData.bx === bx && m.userData.valve === valve && m.userData.half === half);
+          assert.ok(sh, `shell-${bank}-${valve}-${bx}-${half} missing: no shell, no drilled oil way`);
+          const required = want[half];
+          const named = sh.userData.oilAz?.[half];
+          const own = ownTris(trisOf(sh), sh.name);
+          const vs = verts(sh);
+          const rad = (p) => Math.hypot(alongOf(v, bank, p) - camA, outOf(v, bank, p) - oCam);
+          const rMin = Math.min(...vs.map(rad)), rMax = Math.max(...vs.map(rad));
+          const at = bankPoint(bank, camA, oCam, bx);
+          const o = new THREE.Vector3(at.x, at.y, at.z);
+          const hitsAt = (psi) => raycast(own, o, azDir(psi), rMin - 0.02, rMax + 0.02).length;
+          const open = (psi) => hitsAt(psi) === 0;
+          // 1. the shell names the azimuth of its own half, and it is the one the
+          //    published riser arrives at - not a typed constant shared by both cam lines
+          if (!Number.isFinite(named)) noAz.push(`${sh.name} names oilAz=${JSON.stringify(sh.userData.oilAz)} for its own half ${half}`);
+          else if (Math.abs(((named - required + 540) % 360) - 180) > 0.01)
+            noAz.push(`${sh.name} names ${named.toFixed(4)} deg, its cam line is fed at ${required.toFixed(4)} deg`);
+          // 2. the drilling: a radial ray at that azimuth crosses no shell metal
+          const hits = hitsAt(required);
+          if (hits) plugged.push(`${sh.name}: ${hits} crossing(s) of its own wall along the ${required.toFixed(4)} deg feed azimuth`);
+          // 3. a hole, not a missing region: the shell is iron REACH deg either side
+          const sides = [required - REACH, required + REACH].filter(open);
+          if (sides.length) openWide.push(`${sh.name}: still open ${sides.map((s) => s.toFixed(1)).join(' and ')} deg either side of ${required.toFixed(1)} deg - that is a piece of shell missing, not a drilling`);
+          // 4. bisect the void: a machined hole is centred on the axis it was drilled
+          //    along, and its implied radius is read off the shell's own surface
+          const edge = (sign) => {
+            let near = required;
+            for (let step = REACH / 2; step > 1e-4; step /= 2) if (open(near + sign * step)) near += sign * step;
+            return Math.abs(near - required);
+          };
+          const [hl, hr] = [edge(-1), edge(1)];
+          if (Math.abs(hl - hr) > 0.01) skewed.push(`${sh.name}: the open run runs -${hl.toFixed(3)}..+${hr.toFixed(3)} deg around its azimuth`);
+          const holeR = Math.sin(Math.min(hl, hr) * DEG) * rMax;
+          if (Math.abs(holeR - br.oilHoleR) > HOLE_TOL)
+            wrongHole.push(`${sh.name} measures ${holeR.toFixed(4)} cm of drilling against the published ${br.oilHoleR} cm`);
+          if (!hits && !sides.length && Math.abs(hl - hr) <= 0.01 && Math.abs(holeR - br.oilHoleR) <= HOLE_TOL) {
+            proved += 1;
+            detail.push(`${bank} ${valve} x${bx} ${half}: open -${hl.toFixed(3)}..+${hr.toFixed(3)} deg at ${required.toFixed(3)} deg, implied hole ${holeR.toFixed(4)} vs published ${br.oilHoleR}`);
+          }
+        }
+      }
+      // 5. the published pair for THIS cam line: the cap way is the feed way reflected
+      //    in the split plane, and both ways open on the side the riser feeds from
+      const sgn = Math.sign(oCam);
+      assert.ok(Math.abs(((want.cap + want.cradle) % 360) - 180) < 1e-9,
+        `${bank} ${valve}: the shell oil ways stand at ${want.cradle.toFixed(4)} and ${want.cap.toFixed(4)} deg - the cap way is not the feed way reflected in the split plane (psi -> 180 - psi), so the two holes would open on opposite sides of the bore`);
+      assert.ok(Math.sign(Math.sin(want.cradle * DEG)) === sgn && Math.sign(Math.sin(want.cap * DEG)) === sgn,
+        `${bank} ${valve}: the feed way at ${want.cradle.toFixed(3)} deg and the cap way at ${want.cap.toFixed(3)} deg do not both open on the side this cam line is fed from (riser at |out| ${Math.abs(oCam) + SPEC.oil.camFeedOutOff}, the cam line at out ${oCam})`);
+    }
+  }
+  const needed = 2 * CAM.bearings.length * 2 * valves.length; // 2 banks x 9 bearings x 2 halves x 2 cam lines
+  console.log(`shell oil way clauses: offenders - named azimuth ${noAz.length}, not drilled ${plugged.length}, open wide ${openWide.length}, off-centre ${skewed.length}, wrong hole ${wrongHole.length}`);
+  console.log(`shell oil ways, 3 of ${detail.length}:\n  ${detail.slice(0, 3).join('\n  ')}`);
+  console.log(`shells proved drilled at their feed azimuth: ${proved} of ${needed}; feed azimuth per cam line ${JSON.stringify(camOilAzimuths('L', 'exhaust'))}`);
+  assert.deepEqual(noAz, [], `${noAz.length} shell(s) do not name the oil azimuth their own cam line is fed at: ${noAz.slice(0, 3).join('; ')}. SPEC.oil.camFeedOutOff ${SPEC.oil.camFeedOutOff} at SPEC.oil.camFeedTopA ${SPEC.oil.camFeedTopA.toFixed(4)} says where the riser arrives off each cam line; a typed azimuth shared by both cam lines is not that measurement`);
+  assert.deepEqual(plugged, [], `${plugged.length} shell(s) are not drilled through where their oil way is published: ${plugged.slice(0, 3).join('; ')}. A shell without an oil way runs metal-to-metal on a 0.04 cm film it cannot fill`);
+  assert.deepEqual(openWide, [], `${openWide.length} shell(s) read open wide around their oil azimuth: ${openWide.slice(0, 3).join('; ')}`);
+  assert.deepEqual(skewed, [], `${skewed.length} shell drilling(s) are not centred on the axis they were drilled along: ${skewed.slice(0, 3).join('; ')}`);
+  assert.deepEqual(wrongHole, [], `${wrongHole.length} shell oil way(s) are not the published drilling: ${wrongHole.slice(0, 3).join('; ')}. SPEC.cam.bearing.oilHoleR publishes ${br.oilHoleR} cm`);
+  assert.equal(proved, needed, `${proved} of ${needed} bearing shells carry a proved drilled oil way at the azimuth their cam line is fed at`);
 });
 
 test('48 head bolts at deckBoltRadius stand on the rails and clear every bore', async () => {
