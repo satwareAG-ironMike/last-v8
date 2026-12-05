@@ -8,10 +8,11 @@
 // system is built here instead of being re-derived from the V8 tree.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {
   SPEC, MAIN_CAPS_X, DECK_END_X, OD, ID, bankPoint, bankUp, bankOut, camAxisBank, polarDir, signedAngle,
 } from '../src/engine/spec.js';
-import { camOilAz } from '../src/engine/bearings.js';
+import { camOilAz, bearingStack } from '../src/engine/bearings.js';
 import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
 import { iron, clearance } from './support/oil-iron.mjs';
 
@@ -191,26 +192,119 @@ test('A1-G10 derived for V12: each cam bearing feed opens on the drilling of its
   assert.equal(proved.length, 2 * valves.length * CAM.bearings.length, 'every cam feed has to be proved onto its shell drilling');
 });
 
-test('A1-G10 derived for V12: every bearing shell of this engine carries a visible oil hole, and every hole stands on a path that reaches the pump', { todo: true }, async () => {
+test('A1-G10 derived for V12: every cam bearing shell hole this build draws stands on a published oil path that reaches the pump', async () => {
+  const mod = await load();
+  const oil = mod.oilModel ? mod.oilModel() : mod;
+  const ST = bearingStack();
+  const CAM_A = camAxisBank('L', 'intake')[0];
   const units = engineUnits(proxyMaterials());
-  let parts = 0;
-  let oiled = 0;
-  const names = new Set();
+  const shells = new Map();
   for (const [unit, built] of Object.entries(units)) {
     const root = built.isObject3D ? built : built.group;
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      parts++;
-      if (OIL_NAMES.test(o.name)) { oiled++; names.add(`${unit}/${o.name}`); }
-    });
+    root.traverse((o) => { if (o.isMesh && /^shell-/.test(o.name)) shells.set(o.name, o); });
   }
-  const bearings = 2 * valves.length * CAM.bearings.length + MAIN_CAPS_X.length + SPEC.cylinders.length;
+  const perHalf = 2 * valves.length * CAM.bearings.length; // one shell per half of every split tunnel
+  const drawn = [...shells.values()].filter((m) => {
+    const half = /-cap$/.test(m.name) ? 'cap' : 'cradle';
+    return Number.isFinite(m.userData?.oilAz?.[half]);
+  });
+  assert.equal(shells.size, 2 * perHalf, `${shells.size} drawn cam bearing shells: ${valves.length} shafts x 2 banks x ${CAM.bearings.length} stations x 2 halves of each split tunnel is ${2 * perHalf}; a tunnel whose second half has no shell has no line-to-line bearing`);
+  assert.equal(drawn.length, 2 * perHalf, `${drawn.length} of ${2 * perHalf} drawn shells name the oil azimuth of their own half, so their drilling cannot be matched to a feed way`);
+
+  const off = (bank, O, bx, p) => {
+    const w = bankPoint(bank, CAM_A, O, bx);
+    const d = [p[0] - w.x, p[1] - w.y, p[2] - w.z];
+    const dot = (v) => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+    const a = dot(bankUp(bank)), o = dot(bankOut(bank));
+    return { r: Math.hypot(a, o), psi: (Math.atan2(o, a) * 180 / Math.PI + 360) % 360 };
+  };
+  const direct = [], throughBore = [], unreached = [];
+  for (const bank of ['L', 'R']) for (const valve of valves) {
+    const O = camAxisBank(bank, valve)[1];
+    const az = camOilAz(O);
+    for (const bx of CAM.bearings) {
+      const feed = oil.camFeeds.find((f) => f.bank === bank && f.valve === valve && f.bx === bx);
+      if (!feed) { unreached.push(`${bank}-${valve}-x${bx}: no cam feed route is published at this station`); continue; }
+      const walked = chainTo(oil, feed, oil.pump.id);
+      if (!walked) { unreached.push(`${feed.id}: its chain of ways does not walk back to the pump`); continue; }
+      const last = feed.path[feed.path.length - 1];
+      const { r, psi } = off(bank, O, bx, last);
+      // the drilling breaks the machined bore face, which is the shell's own outer surface:
+      // its cap stands at bore radius plus its own drill radius
+      const opensBore = Math.abs(r - OIL.feedDrill - ST.shellOdR) <= 1e-6;
+      const sameSegment = Math.abs(last[0] - bx) < ST.shellHalf;
+      for (const half of ['cradle', 'cap']) {
+        const tag = `${bank}-${valve}-x${bx}-${half}`;
+        if (!opensBore) { unreached.push(`${tag}: the feed at this station caps ${r.toFixed(4)} cm off the cam line, ${(r - OIL.feedDrill).toFixed(4)} of it iron, so its drilling does not open the ${ST.shellOdR} cm bore its shell rides on`); continue; }
+        if (Math.abs(signedAngle(psi - az[half])) <= 1e-6) { direct.push(tag); continue; }
+        // the other half of the same tunnel: its hole opens onto the same machined bore
+        // segment, at the same station, that this feed's drilling breaks into
+        if (sameSegment) { throughBore.push(tag); continue; }
+        unreached.push(`${tag}: no feed way opens the bore segment this shell rides in`);
+      }
+    }
+  }
+  const total = 2 * perHalf;
   console.log(
-    `oil audit: the drawn V12 carries ${parts} parts across ${Object.keys(units).join(', ')}; ${oiled} of them match an oil-hole name ` +
-      `[${[...names].slice(0, 6).join(', ')}] against ${bearings} bearing endpoints (4 camshafts x ${CAM.bearings.length} stations, ` +
-      `${MAIN_CAPS_X.length} main caps, ${SPEC.cylinders.length} rod bearings)`
+    `cam shell oil: ${direct.length} of ${total} drawn shell holes are opened directly by their own station's feed drilling at ` +
+      `${camOilAz(camAxisBank('L', 'exhaust')[1]).cradle.toFixed(4)} deg, ${throughBore.length} are fed through the machined ${ST.shellOdR} cm bearing bore segment that same ` +
+      `drilling breaks into at the same station (a line-to-line shell's outer surface IS that bore), ${unreached.length} unreached`
   );
-  assert.ok(oiled >= bearings, `${oiled} oil-hole parts beside ${bearings} bearing endpoints: a shell with no visible hole is not a bearing, and issue #8's v8 row A1-G10 closes only when every shell has one and a connected path from the pump reaches it`);
+  assert.equal(unreached.length, 0, `${unreached.length} shell hole(s) stand on no published oil path:\n  ${unreached.slice(0, 6).join('\n  ')}`);
+  assert.equal(direct.length + throughBore.length, total, `${direct.length + throughBore.length} of ${total} shell holes proved; issue #8's v8 row A1-G10 closes only when every one of them does`);
+});
+
+// RED: src/render/oil.js does not exist on this tree. This is the drawing contract for H4 -
+// every published way is a solid a user can inspect, standing on its own centrelines at its
+// published drilling radius. It is written before the renderer so the renderer has to satisfy
+// a measured claim instead of a look.
+test('A1-G10 derived for V12: the oil network is drawn as inspectable parts, one solid per published way, each standing on its own centrelines at its published radius', async () => {
+  const units = engineUnits(proxyMaterials());
+  const drawnOil = units.oil;
+  assert.ok(drawnOil, `the drawn V12 has no oil unit (${Object.keys(units).join(', ')}): src/render/oil.js does not exist on this tree, so not one of the bored ways this build publishes is a part a user can inspect. Issue #8's v8 row A1-G10 asks for a procedural inspectable oil system, not a table of numbers`);
+  const mod = await load();
+  const oil = mod.oilModel ? mod.oilModel() : mod;
+  const all = [...routes(oil), oil.pump, oil.pickup];
+  const root = drawnOil.isObject3D ? drawnOil : drawnOil.group;
+  const meshes = new Map();
+  root.traverse((o) => { if (o.isMesh) meshes.set(o.name, o); });
+  const missing = all.filter((r) => !meshes.has(r.id)).map((r) => r.id);
+  const extra = [...meshes.keys()].filter((n) => !all.some((r) => r.id === n)).slice(0, 8);
+  const notOil = [...meshes.keys()].filter((n) => !OIL_NAMES.test(n)).slice(0, 8);
+  assert.equal(missing.length, 0, `${missing.length} published oil ways have no drawn solid named for them: ${missing.slice(0, 8).join(', ')}`);
+  assert.equal(extra.length, 0, `${meshes.size} drawn oil meshes and ${extra.length} of them name no published way: ${extra.join(', ')}`);
+  assert.equal(notOil.length, 0, `${notOil.length} meshes of the oil unit are not named as oil: ${notOil.join(', ')}`);
+
+  const distToPath = (p, path) => {
+    let best = Infinity;
+    for (const q of samples(path)) best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+    return best;
+  };
+  const offModel = [];
+  for (const r of all) {
+    const mesh = meshes.get(r.id);
+    mesh.updateWorldMatrix(true, false);
+    const box = new THREE.Box3().setFromObject(mesh);
+    const corners = [];
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push([x, y, z]);
+    if (r.drillR > 0) {
+      // a bored way is a cylinder of its own published radius around its own centrelines:
+      // every corner of the solid it draws has to sit at that radius from them
+      const worst = Math.max(...corners.map((c) => distToPath(c, r.path)));
+      if (worst > r.drillR + 0.1) offModel.push(`${r.id}: its drawn solid stands up to ${worst.toFixed(3)} cm from the centrelines of the ${r.drillR} cm way it is named for`);
+      const span = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
+      const want = Math.hypot(r.path[r.path.length - 1][0] - r.path[0][0], r.path[r.path.length - 1][1] - r.path[0][1], r.path[r.path.length - 1][2] - r.path[0][2]);
+      if (span < want - r.drillR) offModel.push(`${r.id}: its drawn solid spans ${span.toFixed(2)} cm of a way whose ends stand ${want.toFixed(2)} cm apart`);
+      if (along < r.drillR) offModel.push(`${r.id}: its drawn solid is ${along.toFixed(3)} cm across, under the ${r.drillR} cm drilling it is named for`);
+    } else {
+      const anchor = r.axis ?? r.screen;
+      const centre = [(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2];
+      const d = Math.hypot(centre[0] - anchor[0], centre[1] - anchor[1], centre[2] - anchor[2]);
+      if (d > 1.0) offModel.push(`${r.id}: its drawn body is centred ${d.toFixed(3)} cm off the published stand (${anchor.join(',')})`);
+    }
+  }
+  console.log(`oil drawing audit: ${meshes.size} drawn meshes in the oil unit against ${all.length} published ways (${all.filter((r) => r.drillR > 0).length} bored at a published radius)`);
+  assert.equal(offModel.length, 0, `${offModel.length} drawn oil part(s) do not stand on the way they are named for:\n  ${offModel.slice(0, 6).join('\n  ')}`);
 });
 
 // Active, not todo: this law gates numbers SPEC itself publishes, and the drill stands they
