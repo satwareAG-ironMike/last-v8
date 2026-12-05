@@ -16,7 +16,7 @@
 // so the cam journals can carry the four chain sprockets outside the casting.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SPEC, DEG, STATION_JOINTS_X, bankPoint, bankUp, bankOut, camAxisBank, HEAD_TOP_A } from '../engine/spec.js';
+import { SPEC, DEG, STATION_JOINTS_X, bankPoint, bankUp, bankOut, camAxisBank, HEAD_TOP_A, PLUG_BOSS_A } from '../engine/spec.js';
 import { valveAxisDir, valveSeatPoint } from '../engine/timing.js';
 import { bearingStack, camOilAz } from '../engine/bearings.js';
 import { boxInBank, latheBank } from './parts.js';
@@ -25,6 +25,7 @@ import { alignYTo, boltGeometry, circleHole, extrude, instancedBolts } from './p
 const H = SPEC.head;
 const B = SPEC.block;
 const CAM = SPEC.cam;
+const P = SPEC.plug;
 
 const FACE = B.deckA + H.gasketT; // 24.25 head deck face, above the compressed gasket
 const RAIL = H.railTopA; // 27.0 machined clamping plane the head bolts stand on
@@ -355,7 +356,7 @@ function headCasting(bank, materials) {
       // Hardened seat insert: a thin OD ring (its outboard edge must stay
       // inside the 5.1 bore tunnel where it droops below the deck) with a
       // pilot boss that presses into the guide bore.
-      const seatOd = valve === 'intake' ? 2.85 : 2.6;
+      const seatOd = H.headDia[valve] / 2 + H.seatMargin;
       add(`seat-cyl${cyl.num}-${valve}`, latheValve(cyl, valve, closed([
         [1.05, 0], [seatOd, 0], [seatOd, 0.18], [1.6, 0.35], [1.6, 0.7], [1.05, 0.7],
       ])), valve === 'intake' ? materials.valveIntake : materials.valveExhaust, 'seatRing');
@@ -365,8 +366,8 @@ function headCasting(bank, materials) {
       ])), materials.bearingShell, 'guide');
 
       add(`springfloor-cyl${cyl.num}-${valve}`, latheValve(cyl, valve, closed([
-        [1.05, H.guideLength - H.floorT], [3.05, H.guideLength - H.floorT],
-        [3.05, H.guideLength], [1.05, H.guideLength],
+        [1.05, H.guideLength - H.floorT], [H.bucketBoreR + H.floorWall, H.guideLength - H.floorT],
+        [H.bucketBoreR + H.floorWall, H.guideLength], [1.05, H.guideLength],
       ])), rib, 'floor');
 
       add(`springtube-cyl${cyl.num}-${valve}`, latheValve(cyl, valve, closed([
@@ -376,10 +377,27 @@ function headCasting(bank, materials) {
       // the bore is machined straight through from the spring seat to above the
       // bucket skirt at full lift; this mesh is the wall the flange rides in
       add(`bucketbore-cyl${cyl.num}-${valve}`, latheValve(cyl, valve, closed([
-        [H.bucketBoreR, 5.75], [3.15, 5.75], [3.15, 6.95], [H.bucketBoreR, 6.95],
+        [H.bucketBoreR, 5.75], [H.bucketBoreR + H.collarWall, 5.75],
+        [H.bucketBoreR + H.collarWall, 6.95], [H.bucketBoreR, 6.95],
       ])), rib, 'bucketbore',
       { boreR: H.bucketBoreR, boreS0: H.guideLength, boreS1: 9.25 });
     }
+
+    // Plug boss (issue #119): the iron this cylinder's plug screws into. It stands
+    // on the bore axis in the slot between the two valve towers, is bored along
+    // that axis for the whole threaded reach, and its flange is cast into both
+    // bucket-bore collars so the boss is fused head iron, not a loose sleeve.
+    const bossTop = PLUG_BOSS_A; // 30.5 the plug's washer seals on
+    const bossBottom = bossTop - P.thread.len; // 25.6 the threaded reach ends in the bore
+    const flangeBottom = bossTop - P.boss.flangeLen; // 29.5 the counterbore floor
+    const bossR = P.boreR + P.wallCasting;
+    add(`plugboss-cyl${cyl.num}`, latheBank(bank, closed([
+      [P.boreR, bossBottom], [bossR, bossBottom],
+      [bossR, flangeBottom], [P.boss.flangeR, flangeBottom],
+      [P.boss.flangeR, bossTop], [P.wellR, bossTop],
+      [P.wellR, flangeBottom], [P.boreR, flangeBottom],
+    ]), 40, B.stations[cyl.station]), rib, 'plugboss',
+    { boreR: P.boreR, wellR: P.wellR, boreA0: bossBottom, wellA0: flangeBottom, boreA1: bossTop, num: cyl.num });
   }
   return head;
 }
