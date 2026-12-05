@@ -1,12 +1,14 @@
 // The spark-plug silhouette of SPEC.plug, expressed in bank-local `along` off the
 // published seat plane PLUG_BOSS_A - the plane derived from this engine's own crown
-// law (see the comment there in src/engine/spec.js). What that plane is has to be
-// stated plainly: v12.0.0's head build casts no boss at it and machines no bore to
-// that depth, so there is no shoulder to locate the hex against and no material for
-// the thread to bear on. That is the same missing casting issue #11 files for the V8,
-// and it is filed again for the V12 rather than papered over here: the silhouette,
-// its reach and its air against the neighbours ARE gated (test/plug.test.mjs), the
-// aluminium wall around a machined bore is not.
+// law (see the comment there in src/engine/spec.js). What that plane meant has to be
+// stated plainly: v12.0.0's head build cast no boss at it and machined no bore to that
+// depth, so there was no shoulder to locate the hex against and no material for the
+// thread to bear on - the missing casting issue #11 files for the V8, filed for the V12
+// as issue #119. Slice 2J paid it: src/render/heads.js now casts `plugboss-cyl${n}` on
+// every cylinder axis, bored at SPEC.plug.boreR, counterbored at SPEC.plug.wellR and
+// keeping SPEC.plug.wallCasting of iron, and test/heads.test.mjs measures that wall off
+// the drawn boss. The silhouette, its reach, its air against the neighbours and the
+// casting wall around its bore are therefore all gated.
 //
 // One published silhouette on each of the twelve published cylinder axes
 // (SPEC.cylinders / SPEC.block.stations), built from the same segment table the
