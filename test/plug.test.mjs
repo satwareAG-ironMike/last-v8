@@ -13,6 +13,7 @@
 // there against the drawn boss. What is gated here is the plug itself: its silhouette
 // against the parts it shares air with - valve discs, towers, buckets, pistons, pipework -
 // and against its own piston at TDC.
+import * as THREE from 'three';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -111,4 +112,133 @@ test('every plug silhouette keeps SPEC.plug.clr cm of air against the engine it 
   }
   console.log(`plug air audit: ${SPEC.cylinders.length} axes x ${samples.length} heights = ${probes} probes against ${shell.stats.tris} engine triangles; tightest air ${worst.m.toFixed(4)} cm (axis point ${worst.d.toFixed(4)} from ${worst.who} at cyl ${worst.at[0]} along ${worst.at[1]}, silhouette radius ${worst.need.toFixed(2)})`);
   assert.ok(worst.m >= 0, `the plug silhouette stands ${worst.d.toFixed(4)} cm from ${worst.who} at cyl ${worst.at[0]} along ${worst.at[1]} and needs ${worst.need.toFixed(2)} cm, leaving ${worst.m.toFixed(4)} cm against the published ${P.clr}`);
+});
+
+// ---- the plugs as drawn parts (row P2-G3 / A2-G3) ----------------------------------
+// Everything above measures the PUBLISHED silhouette. These two laws measure the
+// renderer: the engine has to actually stand a plug on each of the twelve axes, and
+// the twelve glow materials must be twelve separate objects, because src/ui/
+// viewControls.js builds its cutaway clones keyed on a material's NAME - twelve
+// plugs sharing one material object or one name share one opacity, so every plug
+// on the engine lights when any one of them fires.
+//
+// Float32 buffers again: a drawn vertex is a hair off the radius the geometry was
+// asked for (the heads tests measure 1.7e-7 cm at these radii), so the drawn-vs-
+// published comparison runs on GEO_EPS, still ~1000x under the shortest published
+// plug segment (electrode 0.5 cm).
+const GEO_EPS = 1e-5;
+
+/** src/render/plugs.js, or null on a tree that has not written the renderer yet. */
+const createPlugs = await import('../src/render/plugs.js')
+  .then((m) => m.createPlugs ?? null)
+  .catch(() => null);
+const NO_RENDERER =
+  'the engine has no spark-plug renderer: src/render/plugs.js and its registration in src/main.js are the part of row A2-G3 that has to be written';
+
+const up = (bank) => new THREE.Vector3().fromArray(bankUp(bank));
+/** Bank-local height off the bore axis and radial distance from it. */
+const plugLocal = (cyl, world) => {
+  const base = onAxis(cyl, 0);
+  const o = new THREE.Vector3(base.x, base.y, base.z);
+  const d = up(cyl.bank);
+  const q = world.clone().sub(o);
+  const along = q.dot(d);
+  return { along, radial: q.addScaledVector(d, -along).length() };
+};
+
+test('twelve spark plugs stand on the twelve published axes, each drawing every published segment at its published radius', (t) => {
+  assert.ok(createPlugs, NO_RENDERER);
+  const materials = proxyMaterials();
+  const unit = createPlugs(materials);
+  assert.ok(unit.group?.isGroup, 'the plug unit has to hand back a THREE.Group, or buildMembers cannot see the plugs as members of an assembly');
+  assert.equal(unit.group.name, 'plugs', 'the plug assembly needs a name: an unnamed group joins the engine as loose children and its plugs are not members');
+  const st = plugStack();
+  const v = new THREE.Vector3();
+  let worstHeight = 0, worstRadius = 0, meshes = 0;
+  const reach = new Map();
+  for (const cyl of SPEC.cylinders) {
+    const holder = unit.group.children.find((c) => c.name === `plug-cyl${cyl.num}`);
+    assert.ok(holder, `no plug-cyl${cyl.num} in the plug assembly: SPEC.cylinders publishes ${SPEC.cylinders.length} axes and a plug on each of them`);
+    assert.equal(holder.userData.kind, 'spark plug', `plug-cyl${cyl.num} publishes userData.kind "${holder.userData.kind}"; the inspection menu and the teardown table sort parts by that kind`);
+    const bodies = [];
+    holder.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.userData.kind === 'spark glow') return;
+      bodies.push(o);
+    });
+    assert.equal(bodies.length, st.segs.length, `plug-cyl${cyl.num} draws ${bodies.length} solids where SPEC.plug publishes ${st.segs.length} segments (${st.segs.map((s) => s.name).join(', ')})`);
+    for (const o of bodies) {
+      const segName = /^plug-cyl\d+-(\w+)$/.exec(o.name)?.[1];
+      assert.ok(segName, `mesh "${o.name}" is not named after a plug segment of its own cylinder`);
+      const seg = st.segs.find((s) => s.name === segName);
+      assert.ok(seg, `mesh "${o.name}" is named after segment "${segName}", which SPEC.plug does not publish`);
+      assert.equal(o.userData.segment, seg.name, `mesh "${o.name}" publishes segment "${o.userData.segment}" while its name says "${seg.name}": a law that measures a drawn part has to be told which published row it is reading`);
+      o.updateWorldMatrix(true, false);
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        const { along, radial } = plugLocal(cyl, v);
+        assert.ok(seg.a0 - GEO_EPS <= along && along <= seg.a1 + GEO_EPS, `plug-cyl${cyl.num} mesh "${o.name}" has a vertex at along ${along.toFixed(7)} cm outside the published band ${seg.a0}..${seg.a1} cm of segment "${seg.name}": the drawn plug is longer, shorter or placed elsewhere than the stack the clearance laws above measure`);
+        const need = segRadius(seg, Math.min(Math.max(along, seg.a0), seg.a1));
+        assert.ok(radial <= need + GEO_EPS, `plug-cyl${cyl.num} mesh "${o.name}" stands ${radial.toFixed(7)} cm off the cylinder axis at along ${along.toFixed(7)} cm, where its own segment "${seg.name}" is published ${need.toFixed(4)} cm wide: the drawn plug is fatter than the bore it is screwed through`);
+        worstHeight = Math.max(worstHeight, Math.max(seg.a0 - along, along - seg.a1));
+        worstRadius = Math.max(worstRadius, radial - need);
+        reach.set(seg.name, Math.max(reach.get(seg.name) ?? 0, radial));
+        meshes++;
+      }
+    }
+    for (const s of st.segs) {
+      const got = reach.get(s.name);
+      assert.ok(got !== undefined, `segment "${s.name}" (${s.a0.toFixed(2)}..${s.a1.toFixed(2)} cm) is published but nothing was drawn in its height band on cyl ${cyl.num}`);
+      assert.ok(got >= s.r - GEO_EPS, `cyl ${cyl.num} drew segment "${s.name}" ${got.toFixed(7)} cm wide against its published ${s.r.toFixed(4)} cm`);
+    }
+    reach.clear();
+  }
+  const widest = Math.max(...[...unit.group.children].flatMap((h) => {
+    const out = [];
+    h.traverse((o) => {
+      if (!o.isMesh || o.userData.kind === 'spark glow') return;
+      const cyl = SPEC.cylinders.find((c) => c.num === o.userData.cyl);
+      o.updateWorldMatrix(true, false);
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) out.push(plugLocal(cyl, v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld)).radial);
+    });
+    return out;
+  }));
+  assert.ok(Math.abs(widest - P.hex.r) <= GEO_EPS, `the widest drawn plug point is ${widest.toFixed(7)} cm; the published hex corner radius ${P.hex.r} has to be the widest part of a spark plug, because it is what the counterbore SPEC.plug.wellR is bored for`);
+  t.diagnostic(`${SPEC.cylinders.length} plug holders, ${meshes} segment solids: worst vertex ${worstHeight.toExponential(3)} cm of height and ${worstRadius.toExponential(3)} cm of radius off the published stack, inside the ${GEO_EPS} cm geometry tolerance; widest ${widest.toFixed(4)} cm (hex corner) against counterbore ${P.wellR}`);
+});
+
+test('every plug lights through its own material, cloned and named per plug', (t) => {
+  assert.ok(createPlugs, NO_RENDERER);
+  const materials = proxyMaterials();
+  const unit = createPlugs(materials);
+  const seen = new Map();
+  const names = new Set();
+  for (const cyl of SPEC.cylinders) {
+    const holder = unit.group.children.find((c) => c.name === `plug-cyl${cyl.num}`);
+    assert.ok(holder, `no plug-cyl${cyl.num}: there is no glow to name`);
+    const flashes = [];
+    holder.traverse((o) => {
+      if (o.isMesh && o.userData.kind === 'spark glow') flashes.push(o);
+    });
+    assert.equal(flashes.length, 1, `plug-cyl${cyl.num} carries ${flashes.length} glow solids; the row asks for exactly one additive tip per cylinder`);
+    const flash = flashes[0];
+    assert.ok(flash.castShadow === false && flash.receiveShadow === false, `plug-cyl${cyl.num}-flash casts or receives shadows: an additive tip is light, and a glowing sphere that shades the piston beside it is not a spark`);
+    assert.ok(Number.isFinite(P.glowR), 'SPEC.plug.glowR is not published, so a tip glow would be a radius the renderer invented');
+    assert.equal(flash.material.name, `spark-cyl${cyl.num}`, `plug-cyl${cyl.num}-flash draws on a material named "${flash.material.name}": the cutaway clones materials by NAME (src/ui/viewControls.js), so plugs sharing a name share one opacity and every plug lights when any one fires`);
+    assert.notEqual(flash.material, materials.spark, `plug-cyl${cyl.num} draws on the shared M.spark object itself: writing its opacity would write all ${SPEC.cylinders.length} plugs at once`);
+    assert.ok(!seen.has(flash.material), `plug-cyl${cyl.num} shares one material object with plug-cyl${seen.get(flash.material)}`);
+    seen.set(flash.material, cyl.num);
+    names.add(flash.material.name);
+  }
+  assert.equal(names.size, SPEC.cylinders.length, `${names.size} distinct glow names for ${SPEC.cylinders.length} plugs`);
+  // The independence has to be observable, not just structural: light one tip and
+  // read every other one back.
+  const first = seen.keys().next().value;
+  first.opacity = 0.5;
+  const others = [...seen.keys()].filter((m) => m !== first).map((m) => m.opacity);
+  assert.ok(others.every((o) => o === 0), `writing 0.5 into one plug's glow left the others reading ${JSON.stringify(others)}: a plug that lights with a neighbour is not a firing indicator`);
+  first.opacity = 0;
+  t.diagnostic(`${seen.size} cloned glow materials, each named spark-cylN, all starting at opacity 0 (dark until the engine says otherwise)`);
 });
