@@ -159,9 +159,16 @@ for (const bank of ['L', 'R']) {
       // through the cam axis, a cap half on the crown side plus the machined cover
       // foot it is topped by. Two drawn meshes bore the one 2.10 line; the pair's
       // union is what a drilling sees, so each half is described at its own radii.
-      ringLineArc(`cradle-${bank}-${valve}-${bx}-ring`, bank, CAM_A, O, CAST_OD, TUNNEL_R, x0, x1, 90, 270);
-      ringLineArc(`cap-${bank}-${valve}-${bx}-ring`, bank, CAM_A, O, CAST_OD, TUNNEL_R, x0, x1, -90, 90);
-      boxBank(`cap-${bank}-${valve}-${bx}-foot`, bank, CAP_TOP - 0.95, CAP_TOP, O - 2.75, O + 2.75, x0, x1);
+      // Each half is three axial bands: the running width at the tunnel line and an
+      // endClamp band machined at the shell's inside face at each window end - the
+      // axial shoulder a pressed shell locates against (SPEC.cam.bearing.endClamp).
+      for (const [half, psi0, psi1] of [['cradle', 90, 270], ['cap', -90, 90]]) {
+        const p = `${half}-${bank}-${valve}-${bx}`;
+        ringLineArc(`${p}-ring`, bank, CAM_A, O, CAST_OD, TUNNEL_R, x0 + ST.endClamp - ST.clampFuse, x1 - ST.endClamp + ST.clampFuse, psi0, psi1);
+        ringLineArc(`${p}-clampaft`, bank, CAM_A, O, CAST_OD, ST.clampFaceR, x0, x0 + ST.endClamp, psi0, psi1);
+        ringLineArc(`${p}-clampfore`, bank, CAM_A, O, CAST_OD, ST.clampFaceR, x1 - ST.endClamp, x1, psi0, psi1);
+        if (half === 'cap') boxBank(`${p}-foot`, bank, CAP_TOP - 0.95, CAP_TOP, O - 2.75, O + 2.75, x0, x1);
+      }
       // The cap bolt tabs: fused into the column OD band (tabIn) and standing out to
       // tabR, one pair on each side of the bore and one on each side of the split
       // plane. They are iron a cam feed or a cam riser has to clear.
@@ -274,7 +281,7 @@ export function drawnBoxes() {
 export function warrant(drawn = drawnBoxes()) {
   const merged = new Map();
   for (const s of solids) {
-    const key = s.label.replace(/-(bar|leg1|leg2|ring|foot)$/, '');
+    const key = s.label.replace(/-(bar|leg1|leg2|ring|foot|clampfore|clampaft)$/, '');
     const cur = merged.get(key) || { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
     for (const c of s.corners) for (let i = 0; i < 3; i++) { cur.min[i] = Math.min(cur.min[i], c[i]); cur.max[i] = Math.max(cur.max[i], c[i]); }
     merged.set(key, cur);
