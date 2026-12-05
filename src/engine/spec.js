@@ -711,6 +711,26 @@ SPEC.cam.bearing = {
   noseReach: SPEC.head.camBaseRadius + SPEC.valves.maxLift, // 2.80 > the 2.10 bore: the whole reason for the split
 };
 
+/**
+ * The axial clamp each tunnel end closes against (issue #125 H2e). `tunnelStand` above
+ * names the stand the machined window gives each shell end and says it is "the axial
+ * shoulder a pressed shell locates against"; this is what stands in it. The window is
+ * bored at the tunnel line over the bearing width and the last `endClamp` of that width
+ * at the shell's own inside face (journal + film), so the shoulder backs the whole shell
+ * wall and the 1.75 journal keeps its 0.04 film clear of the face - a shoulder bored at
+ * the tunnel line instead would press on nothing, and one bored deeper than the shell
+ * bore would be a bushing. `endClr` is the axial play the shell is left.
+ *
+ * Measured on the drawn tree against what stands beside such a band: 0.0200 cm off each
+ * end of its own shell, 0.0400 cm off the drawn 1.75 journal, 0.1408 cm off the drawn cam
+ * sprockets, 0.3742 cm off the drawn chain, 2.9500 cm off the nearest drawn lobe and
+ * 0.8347 cm off the nearest drawn oil way - tmp/v12-6r-h2e-probe.out output-sha256
+ * 131b1789c6cedfc14d48a5f7373f2f1693a40d5e5847896abac8671b924d80c0.
+ */
+SPEC.cam.bearing.endClamp = 0.13; // cast band width at each tunnel end: 1.3 mm of annular locating face
+SPEC.cam.bearing.endClr = 0.02; // axial play left per shell end; endClamp + endClr is the tunnelStand above
+SPEC.cam.bearing.clampFuse = 0.05; // the bore band runs this far into the clamp band, so the step is one continuous machined bore and not two faces meeting in it
+
 // ---- the oil system's published contract (issue #125; row A1-G10 in V12 form) --
 /**
  * Every stand below is a measured stand, not a typed one. test/support/oil-iron.mjs
