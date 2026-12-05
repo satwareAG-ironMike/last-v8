@@ -334,6 +334,7 @@ window.__v12 = {
   drive,
   heads,
   manifolds,
+  plugs,
   stand,
   state,
   view,

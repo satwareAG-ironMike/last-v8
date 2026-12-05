@@ -97,8 +97,11 @@ try {
     if (spark.tips.length !== 12) throw new Error(`the live tree carries ${spark.tips.length} plug tips, want 12`);
     for (const tip of spark.tips) {
       if (tip.error) throw new Error(`cyl ${tip.cyl}: ${tip.error}`);
-      if (tip.glow !== `spark-cyl${tip.cyl}`) {
-        throw new Error(`cyl ${tip.cyl} draws its glow on "${tip.glow}": every plug has to carry its own clone named spark-cylN, or one firing plug would light all twelve`);
+      if (tip.glow !== `plug-cyl${tip.cyl}-flash`) {
+        throw new Error(`cyl ${tip.cyl} carries its glow solid as "${tip.glow}": the published solid is plug-cylN-flash (src/render/plugs.js:115)`);
+      }
+      if (tip.mat.name !== `spark-cyl${tip.cyl}`) {
+        throw new Error(`cyl ${tip.cyl} draws its glow with the material "${tip.mat.name}": every plug has to carry its own clone named spark-cylN, or one firing plug would light all twelve`);
       }
       for (const [k, v] of Object.entries(want)) {
         if (tip.mat[k] !== v) {
