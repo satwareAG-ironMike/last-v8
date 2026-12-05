@@ -226,3 +226,49 @@ test('the CI checkout fetches the history the ledger proof reads, with its reaso
   const reason = lines.slice(Math.max(0, at - 8), at).join('\n') + '\n' + step.join('\n');
   assert.ok(/ledger/i.test(reason), `nothing in the workflow says why the history is fetched, so the next edit drops it:\n${reason}`);
 });
+
+// Issue #43's remaining leak, measured on this branch at 357eff3. Two back-to-back records of
+// one CHECK (`npm test`, 139 tests / 132 pass / 7 todo) hashed differently:
+//   tmp/v12-75-pair-a.out 8fa5262d3dbabda0360cdb11d75c32214c6a4a8702fa7132d4950d59d8ed30bc
+//   tmp/v12-75-pair-b.out 9af33b21c3041597a82bc3c48fe1d530eee727be0abe6ec8f92b417cc70a799e
+// 26 lines moved, and all 13 of them on this side carry a `{ todo: true }` clause: node's
+// spec reporter prints `⚠ name (569.237554ms) # TODO`, so the duration sits in the middle of
+// the line and this recorder's strip - anchored on end of line - never touches it. Every
+// suite record a P2-G2 or A2-G2 fill cites on this branch is therefore a stopwatch, which is
+// exactly what the tool exists to prevent.
+const mixFixture = (dir) => {
+  const file = join(dir, 'mix.mjs');
+  writeFileSync(file, "import test from 'node:test';\n" +
+    "test('a', () => {});\ntest('t', { todo: true }, () => {});\ntest('s', { skip: true }, () => {});\n");
+  return file;
+};
+
+const recordFixture = (dir, name, reporter) => {
+  const out = join(dir, name);
+  const r = spawnSync('bash', ['scripts/ledger-run.sh', out, process.execPath, '--test', `--test-reporter=${reporter}`, mixFixture(dir)], { encoding: 'utf8', env: runnerEnv() });
+  assert.equal(r.status, 0, `the ${reporter}-shaped fixture did not record:\n${r.stderr}`);
+  return { out, text: readFileSync(out, 'utf8') };
+};
+
+test('scripts/ledger-run.sh strips the duration node prints beside a # TODO or # SKIP marker, in both shapes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'last-v12-ledger-todo-'));
+  const hashOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
+
+  const one = recordFixture(dir, 'spec1.out', 'spec');
+  assert.match(one.text, /^.* t # TODO$/m, `the record lost the todo clause itself:\n${one.text}`);
+  assert.match(one.text, /^.* s # SKIP$/m, `the record lost the skipped clause itself:\n${one.text}`);
+  assert.ok(!/\([0-9.]+ms\) # (TODO|SKIP)$/.test(one.text),
+    `the record carries a wall-clock duration beside a # TODO / # SKIP marker, so its hash cannot be re-derived:\n${one.text}`);
+  assert.match(one.text, /^ℹ todo 1$/m, "the record lost node's own todo count");
+
+  const two = recordFixture(dir, 'spec2.out', 'spec');
+  assert.equal(hashOf(one.out), hashOf(two.out),
+    `two runs of the same fixture with a todo clause hashed differently:\n  ${hashOf(one.out)}\n  ${hashOf(two.out)}`);
+
+  // node 22 on the runner prints TAP, where the marker is already separated from the
+  // duration; the recorder must not lose the marker while fixing the spec shape.
+  const tap = recordFixture(dir, 'tap.out', 'tap');
+  assert.match(tap.text, /^ok 2 - t # TODO$/m, `the TAP-shaped record lost its todo marker:\n${tap.text}`);
+  assert.match(tap.text, /^ok 3 - s # SKIP$/m, `the TAP-shaped record lost its skip marker:\n${tap.text}`);
+  assert.ok(!/duration_ms/.test(tap.text), 'a TAP-shaped record kept node duration_ms lines');
+});
