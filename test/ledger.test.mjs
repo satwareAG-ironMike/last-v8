@@ -203,13 +203,26 @@ test('the ledger proof has its base commit in this branch, and proves the live f
 // neither the law nor the fetch, so the proof was executed by nobody there.
 test('the CI checkout fetches the history the ledger proof reads, with its reason named in the workflow', () => {
   assert.ok(BASE, 'scripts/ledger-name-evidence.py does not name the base commit it derives from');
-  const wf = readFileSync('.github/workflows/ci.yml', 'utf8');
-  assert.match(wf, /uses: actions\/checkout@/, 'the workflow checks out no repository, so nothing runs on the tree');
-  assert.ok(!/fetch-depth: 0\s*-\s*false|fetch-depth:\s*[1-9]/.test(wf), `the workflow asks for a truncated history:\n${wf}`);
-  const step = wf.split('\n').findIndex((l) => l.includes('uses: actions/checkout@'));
-  assert.ok(step >= 0);
-  const block = wf.split('\n').slice(step, step + 6).join('\n');
-  assert.ok(/fetch-depth: 0/.test(block), `the checkout step does not fetch the full history, so scripts/ledger-name-evidence.py --prove cannot read commit ${BASE} on the runner:\n${block}`);
-  const reason = `${wf.split('\n').slice(step - 4, step).join('\n')}\n${block}`;
+  const lines = readFileSync('.github/workflows/ci.yml', 'utf8').split('\n');
+  const at = lines.findIndex((l) => l.includes('uses: actions/checkout@'));
+  assert.ok(at >= 0, 'the workflow checks out no repository, so nothing runs on the tree');
+  // Only a line that is not a comment is a setting: measured here, the first version of this
+  // law read the whole file and refused on the words `fetch-depth: 1` inside the explanatory
+  // comment it had just asked for. The step's own key/value lines are what CI acts on.
+  const isSetting = (l) => !l.trim().startsWith('#') && /^\s*fetch-depth:/.test(l);
+  const indent = lines[at].match(/^\s*/)[0];
+  const step = [];
+  for (let i = at + 1; i < lines.length; i++) {
+    if (lines[i].startsWith(indent) && /^\s*-\s/.test(lines[i])) break;
+    if (lines[i].trim() === '') continue;
+    step.push(lines[i]);
+  }
+  const depths = step.filter(isSetting);
+  assert.equal(depths.length, 1, `the checkout step names fetch-depth ${depths.length} times, so which history CI fetches is ambiguous:\n${step.join('\n')}`);
+  assert.match(depths[0], /^\s*fetch-depth:\s*0\s*$/, `the checkout step does not fetch the full history, so scripts/ledger-name-evidence.py --prove cannot read commit ${BASE} on the runner:\n${step.join('\n')}`);
+  for (const l of lines.filter(isSetting)) {
+    assert.match(l, /^\s*fetch-depth:\s*0\s*$/, `a workflow step asks for a truncated history:\n${l}`);
+  }
+  const reason = lines.slice(Math.max(0, at - 8), at).join('\n') + '\n' + step.join('\n');
   assert.ok(/ledger/i.test(reason), `nothing in the workflow says why the history is fetched, so the next edit drops it:\n${reason}`);
 });
