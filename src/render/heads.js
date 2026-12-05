@@ -2,7 +2,8 @@
 // compressed copper head gasket. The deck rails carry the 48 head bolts and the
 // gasket clamping load; each casting carries 36 split, line-bored cam bearing
 // tunnels (a cradle half cast integral plus a bolt-on cap half, every radius
-// from src/engine/bearings.js, a replaceable shell in each half), the cap tab
+// from src/engine/bearings.js, a replaceable shell in each half, each shell
+// drilled through at the oil azimuth its own cam line is fed at), the cap tab
 // pairs and their bolts, ten cam girder bridges, the bucket guide bores, the machined spring-seat floors, the
 // spring tubes, the valve guides and the hardened seat inserts exactly on the
 // timing.js seat/axis points, plus four bolt-on cam covers whose ceiling clears
@@ -17,7 +18,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SPEC, DEG, STATION_JOINTS_X, bankPoint, bankUp, bankOut, camAxisBank, HEAD_TOP_A } from '../engine/spec.js';
 import { valveAxisDir, valveSeatPoint } from '../engine/timing.js';
-import { bearingStack } from '../engine/bearings.js';
+import { bearingStack, camOilAz } from '../engine/bearings.js';
 import { boxInBank, latheBank } from './parts.js';
 import { alignYTo, boltGeometry, circleHole, extrude, instancedBolts } from './primitives.js';
 
@@ -144,6 +145,26 @@ function tabPad(bank, line, bx, side, crown) {
 
 /** Extruded outlines are indexed, boxInBank is not: merge everything here first. */
 const forMerge = (g) => (g.index ? g.toNonIndexed() : g);
+
+/**
+ * One radial cut of a bearing shell: a slab extruded along the RADIAL direction, so a
+ * circle drawn in its outline is a through-drill along that radius. A shell extruded
+ * axially (which is how the tunnel itself is bored) cannot carry such a hole at all -
+ * a notch there would cut the shell in half instead of drilling it. The cut spans
+ * cutDeg of azimuth each side of psi and halfAxial each side of the bearing centre, and
+ * its outer face stands at rFace so its corner lands exactly on the line bore radius:
+ * rFace = sqrt(bore^2 - chord^2) with chord the tangential half width at the mid radius.
+ */
+function radialFacet(bank, line, bx, psi, cutDeg, halfAxial, rIn, rFace, drilled) {
+  const halfTang = Math.sin(cutDeg * DEG) * ((rIn + rFace) / 2);
+  const pts = [[-halfAxial, -halfTang], [halfAxial, -halfTang], [halfAxial, halfTang], [-halfAxial, halfTang]];
+  const holes = drilled ? [[0, 0, ST.oilHoleR]] : [];
+  const d = bankUpV(bank).multiplyScalar(Math.cos(psi * DEG))
+    .addScaledVector(bankOutV(bank), Math.sin(psi * DEG)).normalize();
+  const tang = d.clone().cross(XHAT()); // (X-hat, d x X-hat, d) is right-handed for either bank
+  return machined(bank, XHAT(), tang, d, pts, holes,
+    { axial: [rIn, rFace], offset: [bx, 0], line }, 14);
+}
 
 /** Solid of revolution about a timing.js valve axis, profile [radius, s along axis]. */
 function latheValve(cyl, valve, pairs) {
@@ -281,14 +302,33 @@ function headCasting(bank, materials) {
 
       // the shell: a replaceable half shell pressed into each half of the tunnel.
       // Its outside face IS the line bore, its inside face the journal plus the
-      // published oil film, and it ends inside the bore at the axial shoulder.
+      // published oil film, and it ends inside the bore at the axial shoulder. Each
+      // half is bored full bearing width at its two end bands; the middle band
+      // (ST.bandHalf) carries the oil way, and because there is no boolean geometry
+      // here the way is built from three radial cuts - the centre one machined with the
+      // published oil-hole drilling ALONG its own extrusion direction, so the oil way is
+      // a drilled hole and not a notch that cuts the shell in half. Cut corners are
+      // compensated to land on the line bore radius. The azimuth is this cam line's own:
+      // src/engine/bearings.js camOilAz() derives it from where SPEC.oil lands the cam
+      // riser on the bore, so the two cam lines of a bank are drilled on their own side.
+      const mid = ST.bandHalf; // 0.55: half the drilled band along the cam axis
+      const endIn = CAM.bearingHalf - mid; // 0.55: an end band runs from the shell edge to the drilled band
+      const cutDeg = 5; // azimuth half width of one radial cut; neighbours overlap
+      const rMid = (ST.shellIdR + ST.tunnelR) / 2;
+      const rFace = Math.sqrt(ST.tunnelR ** 2 - (Math.sin(cutDeg * DEG) * rMid) ** 2);
       for (const [crown, psi0, psi1] of [[true, -90, 90], [false, 90, 270]]) {
         const half = crown ? 'cap' : 'cradle';
-        add(`shell-${bank}-${valve}-${bx}-${half}`,
-          halfRing(bank, line, ST.shellIdR, ST.tunnelR, psi0, psi1,
-            bx - CAM.bearingHalf, bx + CAM.bearingHalf),
-          materials.bearingShell, 'shell',
-          { bx, valve, half, boltOn: crown, oilAz: crown ? ST.oilAz.cap : ST.oilAz.cradle });
+        const az = camOilAz(O)[half];
+        add(`shell-${bank}-${valve}-${bx}-${half}`, mergeGeometries([
+          halfRing(bank, line, ST.shellIdR, ST.tunnelR, psi0, psi1, bx - CAM.bearingHalf, bx - endIn),
+          halfRing(bank, line, ST.shellIdR, ST.tunnelR, psi0, psi1, bx + endIn, bx + CAM.bearingHalf),
+          halfRing(bank, line, ST.shellIdR, ST.tunnelR, psi0, az - (ST.oilBandDeg - 1), bx - mid, bx + mid),
+          halfRing(bank, line, ST.shellIdR, ST.tunnelR, az + (ST.oilBandDeg - 1), psi1, bx - mid, bx + mid),
+          radialFacet(bank, line, bx, az, cutDeg, mid, ST.shellIdR, rFace, true),
+          radialFacet(bank, line, bx, az - 8, cutDeg, mid, ST.shellIdR, rFace, false),
+          radialFacet(bank, line, bx, az + 8, cutDeg, mid, ST.shellIdR, rFace, false),
+        ].map(forMerge), false), materials.bearingShell, 'shell',
+        { bx, valve, half, boltOn: crown, oilAz: camOilAz(O) });
       }
     }
 

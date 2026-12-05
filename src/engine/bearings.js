@@ -19,7 +19,7 @@
 // surface. (The v8 build measured the defect that follow-up closed: its collars
 // turned up to the 2.05 line bore stood 0.000 cm from the drawn shells, i.e. shaft
 // on shell with no film - 647db5d test/valvetrain.test.mjs:122-131.)
-import { SPEC } from './spec.js';
+import { SPEC, camAxisBank } from './spec.js';
 
 const H = SPEC.head;
 const CAM = SPEC.cam;
@@ -82,8 +82,26 @@ export const shellHalf = CAM.bearingHalf;
 export const bandHalf = B.bandHalf;
 export const oilHoleR = B.oilHoleR;
 export const oilBandDeg = B.oilBandDeg;
-/** Azimuths of the drilled oil ways, split-plane convention: 0 crown-ward, 180 deck-ward. */
-export const oilAz = B.oilAz;
+/** Where the published cam riser arrives off its own cam line (SPEC.oil reads it too). */
+export const oilFeed = B.oilFeed;
+const CAM_AXIS_A = camAxisBank('L', 'intake')[0]; // both cam lines of a bank sit on this along
+/**
+ * The azimuth each shell half of a cam line is drilled at, derived from that arrival
+ * instead of typed: psi = atan2(out - camLineOut, along - CAM_A), 0 deg crown-ward,
+ * 180 deg deck-ward - the convention the column laws and src/render/heads.js measure
+ * tunnel arcs in. The cradle way stands exactly where the riser arrives; the cap way is
+ * that azimuth reflected in the split plane (psi -> 180 - psi), so the two holes open on
+ * the same side of the bore the journal rides in and neither crosses the split plane.
+ */
+export function camOilAz(outSign) {
+  const dA = oilFeed.topA - CAM_AXIS_A; // -2.4: the riser lands below the cam line
+  const dO = Math.sign(outSign) * oilFeed.outOff; // +/-0.9: each cam line is fed from outboard
+  // cradle lands in 90..270 (the deck-side half), cap in -90..90 (the crown-side
+  // half) - each in the arc domain its own tunnel half is bored over, so a renderer
+  // can use the value as an arc limit without renormalising it.
+  const cradle = (Math.atan2(dO, dA) * 180 / Math.PI + 360) % 360;
+  return { cradle, cap: 180 - cradle };
+}
 /** The tallest thing a cam carries: base circle plus full lift. */
 export const noseReach = B.noseReach;
 
@@ -96,7 +114,7 @@ export function bearingStack() {
     tabStand, tabR, tabInset, tabHalf, tabH,
     boltOutRel, boltHoleR, boltAcrossR, boltCircumR, boltLen, clampStack, wrenchClr,
     shellHalf, bandHalf, shellEndBand: shellHalf - bandHalf,
-    oilHoleR, oilBandDeg, oilAz, noseReach,
+    oilHoleR, oilBandDeg, oilFeed, camOilAz, noseReach,
     runningClearance: shellIdR - journalR, // the film, 0.04
     metalToCam: tunnelR - journalR, // 0.35 of shell between the bore and the journal
     noseVsBore: noseReach - tunnelR, // 0.70: why the tunnel is split

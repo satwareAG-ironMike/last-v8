@@ -679,6 +679,15 @@ export const endDiscFaceX = () =>
 const BRG_JOURNAL_R = SPEC.head.camJournalRadius; // 1.75: the continuous journal all four sprockets are bored onto
 const BRG_FILM = 0.04; // hydrodynamic film the journal rides on
 const BRG_SHELL_WALL = 0.26; // replaceable shell: 1.79 inside, 2.05 outside against the bore
+/**
+ * Where the published cam riser arrives off its own cam line: `OIL_CAM_FEED_OUT`
+ * outboard of the cam line, at along `OIL_CAM_FEED_A` on the machined 2.10 bore face. The
+ * oil row publishes the same two stands (SPEC.oil.camFeedOutOff / camFeedTopA), so the
+ * bearing row and the oil row read one measurement: src/engine/bearings.js turns this
+ * arrival into the azimuth each shell half is drilled at.
+ */
+const OIL_CAM_FEED_OUT = 0.9; // measured: inside the drawn column, 1.62 cm clear of the nearest drawn fastener
+const OIL_CAM_FEED_A = camAxisBank('L', 'intake')[0] - (BRG_JOURNAL_R + BRG_FILM + BRG_SHELL_WALL + SPEC.head.bossClr + 0.3); // 33.1945
 SPEC.cam.bearing = {
   journalR: BRG_JOURNAL_R,
   oilFilm: BRG_FILM,
@@ -690,7 +699,7 @@ SPEC.cam.bearing = {
   bandHalf: 0.55, // each shell half is bored full width at its end bands; the oil way is drilled in the middle band
   oilHoleR: 0.1, // radial oil way drilled through every shell: no wider than SPEC.oil.feedDrill
   oilBandDeg: 13, // azimuth the drilled band covers around the published oil azimuth
-  oilAz: { cradle: [150, 210], cap: [60, 300] }, // 0 deg crown-ward, 180 deg deck-ward
+  oilFeed: { outOff: OIL_CAM_FEED_OUT, topA: OIL_CAM_FEED_A }, // where a cam riser arrives off its own cam line; src/engine/bearings.js camOilAz() derives the drilled azimuth of each shell half from it (0 deg crown-ward, 180 deg deck-ward)
   capBoltR: 0.24, // cap bolt hole machined through both cradle tabs
   capBoltAcrossR: 0.52, // cap bolt head across flats
   tunnelStand: 0.15, // the machined tunnel is bored this past each shell end: the axial shoulder a pressed shell locates against
@@ -739,8 +748,8 @@ SPEC.oil = {
   flankOut: (SPEC.block.boreWallHalf + SPEC.block.deckHalfWidth) / 2, // 6.175: mid of the drawn support-column band
   headGalleryA: SPEC.block.deckA + SPEC.head.gasketT + 0.75, // 25.00: 0.75 into the head deck face, 0.83 clear of every drawn head bolt
   headGalleryOut: (SPEC.head.gasketId + SPEC.head.gasketOd) / 2, // 6.25: mid of the clamping band the rails are machined in
-  camFeedOutOff: 0.9, // |out| a cam riser stands off its own cam line: inside the drawn column, 1.62 clear of the nearest drawn fastener
-  camFeedTopA: camAxisBank('L', 'intake')[0] - (SPEC.cam.bearingR + SPEC.head.bossClr + 0.3), // 33.19: the riser cap lands on the machined 2.10 cam bore
+  camFeedOutOff: OIL_CAM_FEED_OUT, // |out| a cam riser stands off its own cam line: inside the drawn column, 1.62 clear of the nearest drawn fastener
+  camFeedTopA: OIL_CAM_FEED_A, // 33.1945: the riser cap lands on the machined 2.10 cam bore; SPEC.cam.bearing.oilFeed is the same stand, and it is where each shell's oil way is drilled
   crossoverX: DECK_END_X - 0.5, // 32.50: through the fore/aft port bulkhead, 0.90 clear of a liner
   // the sump: pickup and pump stand in pan air, their discharge is bored into the drum
   panDepth: 3, // src/render/block.js:137 draws the oil pan from its floor up to the pan-rail face
