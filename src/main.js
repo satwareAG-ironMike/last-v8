@@ -12,6 +12,7 @@ import { createHeads } from './render/heads.js';
 import { createManifolds } from './render/manifolds.js';
 import { createOil } from './render/oil.js';
 import { createDrive } from './render/drive.js';
+import { createPlugs } from './render/plugs.js';
 import { createStand } from './render/stand.js';
 import { createEngineState } from './engine/animation.js';
 import { createCameraRig } from './ui/cameraRig.js';
@@ -97,6 +98,12 @@ engine.add(oil.group);
 // poses both: src/engine/drive.js is the only source of either path.
 const drive = createDrive(materials);
 engine.add(drive.group);
+// The twelve plugs are their own assembly, not head internals: they are service parts
+// threaded into the bored bosses src/render/heads.js casts on every cylinder axis
+// (issue #119), so they leave with that head in the teardown and each carries its own
+// additive tip.
+const plugs = createPlugs(materials);
+engine.add(plugs.group);
 
 // The camera and its rig. The pose is NOT written here: SPEC.view carries the
 // swept boot framing (engine, manifolds and the whole test stand uncropped in a
@@ -234,6 +241,10 @@ function loop() {
   cranktrain.update(state.theta);
   valvetrain.update(state.theta);
   drive.update(state.theta); // every link re-seats in the gap its sprocket turns to
+  // The tips read the live advance law rather than a copy of it: `advance().total` is
+  // the same clamped centrifugal + vacuum number the HUD prints, so a spark that
+  // lights here and a number on the dial cannot drift apart.
+  plugs.update(state.theta, state.advance().total);
   const w = readKeys();
   if (w.fwd || w.strafe || w.rise) rig.walk(w, dt); // held keys walk every frame
   view.update(dt); // eases the exploded view and keeps the section on the hoisted engine
