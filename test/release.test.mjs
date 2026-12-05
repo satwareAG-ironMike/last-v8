@@ -54,7 +54,15 @@ test('README publishes no hand-copied live suite count, and dates the counts it 
   const r = read('README.md');
   assert.ok(!/\d+ tests at this head|\d+ tests, \d+ passing|\d+ tests\b.*\d+ passing/.test(r),
     `the README hand-copies a suite count it cannot keep current:\n${r.split('\n').filter((l) => /tests/.test(l)).join('\n')}`);
-  const lead = r.split('\n').find((l) => l.includes('measured on this tree'));
-  assert.ok(lead, 'the README no longer says where its measured table was measured, so its numbers have no authority');
-  assert.match(lead, /v12\.0\.0/, `the measured table claims "this tree" while the branch has moved on:\n${lead}`);
+  // The measured-artifact table is located by what it measures, not by a phrase: the README
+  // carries three `| Metric | Value |` tables, and this law refuses when the one holding the
+  // unit-test count names no release and no record. (Its first version searched for the words
+  // "measured on this tree" and went red on the wording this fix replaced - a law that pins a
+  // sentence checks the sentence, not the claim.)
+  const lines = r.split('\n');
+  const at = lines.findIndex((l, i) => l.trim() === '| Metric | Value |' && (lines[i + 2] || '').includes('Unit tests'));
+  assert.ok(at >= 0, 'the README no longer carries the measured unit-test table this law reads');
+  const intro = lines.slice(Math.max(0, at - 4), at).join(' ');
+  assert.match(intro, /measured/i, `the table's numbers are introduced without saying they were measured:\n${intro}`);
+  assert.match(intro, /v12\.0\.0|GATES\.md row|output-sha256/, `the measured unit-test count names no release and no record, so a reader cannot tell which tree it belongs to:\n${intro}`);
 });
