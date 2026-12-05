@@ -1,4 +1,4 @@
-// ============ row P2-G3 / A2-G3, slice 2C: the twelve spark plugs of the V12 ============
+// ============ row P2-G3 / A2-G3, slices 2C + 2J: the twelve spark plugs of the V12 ============
 // Written RED against `v12.0.0` + the merged ignition slice: `src/engine/plug.js` did not
 // exist there (tmp/v12-2c-red-absent.out), and the axis-room law below measures the valve
 // row the V12 tree actually publishes - seatOffset 2.2 with 5.4 / 4.8 discs, which lays the
@@ -6,14 +6,13 @@
 // measurement the re-proportioning decision rests on, not an assumption carried over from
 // the V8, whose row climbed the same rung at issue #11 / GATES row P1-G13.
 //
-// What is gated here, and what is not, stated plainly: these laws measure the plug
-// silhouette against the parts it shares air with - the valve discs, the buckets, the
-// pistons, the port pipework - and against its own piston at TDC. The V12 head build
-// (src/render/heads.js, 263 lines) machines no plug bore yet, so the aluminium-wall law
-// the V8 gates (test/heads.test.mjs section 13g, "the head must keep SPEC.plug.wallCasting
-// cm of aluminium around the bore it is machined into") is not ported: it needs a channel
-// to measure against. That gap is filed as its own issue rather than hidden by a law that
-// excludes the casting.
+// Slice 2J (issue #119) paid that debt: the row now stands 3.12 cm off the axis with
+// 3.6 / 3.4 discs and src/render/heads.js casts a bored plug boss on every cylinder axis.
+// The aluminium-wall law the V8 gates (test/heads.test.mjs section 13g: the head keeps
+// SPEC.plug.wallCasting cm of aluminium around the bore it is machined into) is measured
+// there against the drawn boss. What is gated here is the plug itself: its silhouette
+// against the parts it shares air with - valve discs, towers, buckets, pistons, pipework -
+// and against its own piston at TDC.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -61,7 +60,7 @@ test('the plug reaches through the machined mouth with its live end in the chamb
   assert.equal(bad.length, 0, `only the insulator nose, the electrode and the metal shell may stand in the combustion chamber, not ${bad.map((s) => s.name).join('+')}`);
 });
 
-test('the valve row leaves room on every cylinder axis for the plug and for the bore it is screwed through', { todo: true }, () => {
+test('the valve row leaves room on every cylinder axis for the plug and for the bore it is screwed through', () => {
   const st = plugStack();
   // What the plug needs, read off its own silhouette rather than named: the widest
   // material AT and below the seat plane is what must pass between the two valve discs;
@@ -80,16 +79,18 @@ test('the valve row leaves room on every cylinder axis for the plug and for the 
   // What the valve row offers, read off its published row.
   const band = 2 * H.seatOffset - (H.headDia.intake + H.headDia.exhaust) / 2;
   const land = 2 * (H.seatOffset - H.bucketBoreR);
-  const reach = H.seatOffset + (H.headDia.intake / 2) * Math.cos(H.valveAngle * Math.PI / 180);
+  const reach = Math.max(
+    ...['intake', 'exhaust'].map((v) => H.seatOffset + (H.headDia[v] / 2) * Math.cos(H.valveAngle * Math.PI / 180)),
+  );
   const msg =
     `seatOffset ${H.seatOffset}, discs ${H.headDia.intake} / ${H.headDia.exhaust}, bucket bores ${H.bucketBoreR}: the row offers ${band.toFixed(4)} cm of disc band and ${land.toFixed(4)} cm of bore land on the axis, the plug needs ${liveNeed.toFixed(4)} and ${boreNeed.toFixed(4)}; seat reach ${reach.toFixed(4)} against boreRadius ${B.boreRadius}`;
   console.log(`axis room audit: ${msg}`);
   assert.ok(band >= liveNeed - 1e-9, `the two valve discs of a cylinder leave ${band.toFixed(4)} cm of band on its axis; the plug's live end is ${liveWidest.toFixed(4)} cm wide there and needs ${liveNeed.toFixed(4)} cm (its own width plus ${P.clr} of air on each side). A negative band means the two discs sit ACROSS the cylinder axis and no spark plug can enter the combustion chamber at all - ${msg}`);
   assert.ok(land >= boreNeed - 1e-9, `the two bucket bores of a cylinder leave ${land.toFixed(4)} cm of land on its axis for the machined plug bore; the plug is ${boreWidest.toFixed(4)} cm wide above the mouth and needs ${boreNeed.toFixed(4)} cm there - ${msg}`);
-  assert.ok(reach <= B.boreRadius, `the intake seat insert reaches out ${reach.toFixed(4)} cm from the cylinder axis at the seat plane and the bore tunnel is ${B.boreRadius} cm: a seat that overhangs its own bore is not a seat`);
+  assert.ok(reach <= B.boreRadius, `the wider seat insert of a cylinder reaches out ${reach.toFixed(4)} cm from its axis at the seat plane and the bore tunnel is ${B.boreRadius} cm: a seat that overhangs its own bore is not a seat`);
 });
 
-test('every plug silhouette keeps SPEC.plug.clr cm of air against the engine it stands inside', { todo: true }, async () => {
+test('every plug silhouette keeps SPEC.plug.clr cm of air against the engine it stands inside', async () => {
   const shell = engineTriangles();
   const st = plugStack();
   const samples = stackSamples(st, PLUG_BOSS_A - 1);
