@@ -276,9 +276,10 @@ test('A1-G10 derived for V12: the oil network is drawn as inspectable parts, one
   assert.equal(notOil.length, 0, `${notOil.length} meshes of the oil unit are not named as oil: ${notOil.join(', ')}`);
 
   // A bored way IS the surface at its published radius around its own centrelines, so the
-  // solid named for it is measured on its own world vertices: every wall vertex at that
-  // radius, every published stand with a wall vertex beside it, and both way ends opening at
-  // their published mouths. NOT on the eight corners of its Box3 - tmp/probe-oildraw-metric.mjs
+  // solid named for it is measured on its own world vertices: no vertex outside the published
+  // bore, every published leg bored out to its published radius along its own axis, every
+  // published stand with a wall vertex beside it, and both way ends opening at their published
+  // mouths. NOT on the eight corners of its Box3 - tmp/probe-oildraw-metric.mjs
   // (output-sha256 9744ed432d4f441cbe2cd120364c571a18e2f2e074bb83ae343f134cc2f06c6c) measured
   // what a corner costs: a perfectly straight 0.50 cm gallery 64 cm long already puts a Box3
   // corner 0.702 cm off its own centrelines, because a corner is two radii at right angles,
@@ -305,8 +306,10 @@ test('A1-G10 derived for V12: the oil network is drawn as inspectable parts, one
   let worstWall = 0, worstCover = 0;
   for (const r of all) {
     const mesh = meshes.get(r.id);
-    if (Number(mesh.userData?.drillR) !== r.drillR)
+    if (r.drillR > 0 && Number(mesh.userData?.drillR) !== r.drillR)
       offModel.push(`${r.id}: the drawn solid names drillR ${JSON.stringify(mesh.userData?.drillR)} for a way the model publishes at ${r.drillR} cm`);
+    if (r.drillR === 0 && Number(mesh.userData?.drillR ?? 0) > 0)
+      offModel.push(`${r.id}: the model publishes this part as no drilling (drillR 0), and the drawn solid claims a ${mesh.userData.drillR} cm drilling`);
     if (r.from && mesh.userData?.from !== r.from)
       offModel.push(`${r.id}: the drawn solid names its supply ${JSON.stringify(mesh.userData?.from)} where the model publishes ${r.from}`);
     const verts = worldVerts(mesh);
@@ -315,13 +318,35 @@ test('A1-G10 derived for V12: the oil network is drawn as inspectable parts, one
     if (r.drillR > 0) {
       const s = samples(r.path);
       const worst = Math.max(...verts.map((p) => near(p, s)));
-      const tight = Math.min(...verts.map((p) => near(p, s)));
       const uncovered = s.filter((q) => near(q, verts) > r.drillR + COVER_TOL);
       worstWall = Math.max(worstWall, worst - r.drillR);
       worstCover = Math.max(worstCover, ...uncovered.map((q) => near(q, verts) - r.drillR));
       if (worst > r.drillR + WALL_TOL) offModel.push(`${r.id}: its drawn wall stands up to ${worst.toFixed(3)} cm off the centrelines of the ${r.drillR} cm way it is named for`);
-      if (tight < r.drillR - WALL_TOL) offModel.push(`${r.id}: its drawn wall collapses to ${tight.toFixed(3)} cm inside the ${r.drillR} cm drilling it is named for`);
       if (uncovered.length) offModel.push(`${r.id}: ${uncovered.length} of ${s.length} stands of the published way have no drawn wall within ${(r.drillR + COVER_TOL).toFixed(3)} cm of them`);
+      // Each published leg has to be bored at its full published radius: the drawn wall has to
+      // reach drillR off that leg's own axis somewhere along it. Measured per leg, because the
+      // union of two cylinders at a corner legitimately creases closer to the centrelines than
+      // the radius - a drilled bend is narrow on the inside - so a whole-way minimum would
+      // report a correct corner as a collapsed bore (measured: 0.171 cm at the 48.3 deg corner
+      // where a flank riser leaves the r 10.50 wall band for its column).
+      for (let i = 0; i + 1 < r.path.length; i++) {
+        const a = r.path[i], b = r.path[i + 1];
+        const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const len = Math.hypot(...d);
+        const u = d.map((c) => c / len);
+        const beside = [];
+        for (const p of verts) {
+          const w = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+          const t = w[0] * u[0] + w[1] * u[1] + w[2] * u[2];
+          if (t < -0.01 || t > len + 0.01) continue;
+          beside.push(Math.hypot(w[0] - u[0] * t, w[1] - u[1] * t, w[2] - u[2] * t));
+        }
+        const reached = beside.length ? Math.max(...beside) : 0;
+        if (beside.length < 4)
+          offModel.push(`${r.id}: leg ${i + 1} of ${r.path.length - 1} (${len.toFixed(2)} cm) has ${beside.length} drawn wall vertices beside it: the published drilling is not drawn along its whole length`);
+        if (reached < r.drillR - WALL_TOL)
+          offModel.push(`${r.id}: leg ${i + 1} of ${r.path.length - 1} is bored only ${reached.toFixed(3)} cm off its own axis, under the ${r.drillR} cm drilling it publishes`);
+      }
       for (const [tag, end] of [['entry', r.path[0]], ['mouth', r.path[r.path.length - 1]]]) {
         const d = near(end, verts);
         if (d > r.drillR + WALL_TOL) offModel.push(`${r.id}: its ${tag} stands ${d.toFixed(3)} cm from the nearest drawn wall, while the way opens at ${r.drillR} cm there`);
@@ -331,11 +356,13 @@ test('A1-G10 derived for V12: the oil network is drawn as inspectable parts, one
       if (!anchor) { offModel.push(`${r.id}: a way with no drilling radius has no published stand to be drawn at`); continue; }
       if (box.min.x > anchor[0] || box.max.x < anchor[0] || box.min.y > anchor[1] || box.max.y < anchor[1] || box.min.z > anchor[2] || box.max.z < anchor[2])
         offModel.push(`${r.id}: its drawn body does not reach the published stand (${anchor.join(',')})`);
-      const air = verts.filter((p) => iron(p).hosts.length);
-      if (air.length)
-        offModel.push(`${r.id}: ${air.length} of ${verts.length} vertices of the drawn body stand in ${air.map((p) => iron(p).who).filter((w, i, l) => l.indexOf(w) === i).join(', ')}: the pump and its pickup hang in the sump, and a body cast into the iron is not a pump`);
-      const widest = Math.max(...verts.map((p) => Math.hypot(p[0] - anchor[0], p[1] - anchor[1]))) ?? 0;
-      if (widest < OIL.feedDrill) offModel.push(`${r.id}: its drawn body is ${widest.toFixed(3)} cm across at best, under the ${OIL.feedDrill} cm drilling it has to feed`);
+      const buried = verts.map((p) => ({ p, in: iron(p) })).filter((x) => x.in.hosts.length);
+      if (buried.length)
+        offModel.push(`${r.id}: ${buried.length} of ${verts.length} vertices of the drawn body stand in ${buried.map((x) => x.in.who).filter((w, i, l) => l.indexOf(w) === i).join(', ')}: the pump and its pickup hang in the sump, and a body cast into the casting iron is not a pump`);
+      const half = [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z].map((d) => d / 2);
+      const narrow = Math.min(...half);
+      if (narrow < OIL.feedDrill - 1e-9)
+        offModel.push(`${r.id}: its drawn body is only ${(2 * narrow).toFixed(3)} cm across at its narrowest, under the ${(2 * OIL.feedDrill).toFixed(2)} cm feed way it is the start of`);
     }
   }
   console.log(`oil drawing audit: ${meshes.size} drawn meshes in the oil unit against ${all.length} published ways (${all.filter((r) => r.drillR > 0).length} bored at a published radius); worst wall vertex ${worstWall.toFixed(3)} cm off its drilling, worst uncovered stand ${worstCover.toFixed(3)} cm past its wall`);
