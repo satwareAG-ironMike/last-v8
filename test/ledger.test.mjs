@@ -1,0 +1,215 @@
+// Ledger self-check on the recreated v12 branch (issue #121).
+//
+// `v8` enforced this invariant in its own suite: test/ledger.test.mjs ran the two ledger
+// tools over the live GATES.md, and its CI fetched the full history so the proof could read
+// the commit it derives from. The recreated `v12` branch carried neither half. Measured at
+// 357eff3: `.github/workflows/ci.yml` names `actions/checkout@v4` with no `fetch-depth`
+// (so the runner has only the head commit), and `test/ledger.test.mjs` was absent from
+// `test/` entirely. The consequence is that `python3 scripts/ledger-name-evidence.py --prove`
+// - the tool that proves this ledger is commit 345f71f's ledger plus the declared edits -
+// and `node scripts/ledger-audit.mjs` ran on no host automatically, on the one branch that
+// still has to land two release rows.
+//
+// The numbers asserted below are v12's own measurements, not v8's: 37 rows (27 bare G ids,
+// 10 phase-prefixed P2-/A2- ids), 35 rows declaring a gate-sig of which only the 3 the
+// RECIPE paragraph excuses fail to recompute, 2 rows carrying no oracle (G14 closed on
+// recorded manual evidence, G16 still open), and one G7 recipe that does reproduce its
+// recorded sig.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ROW_TITLE = /^- \[( |x)\] (\S+): /;
+const SPAN_PARAGRAPH = /(G\d+(?:-G\d+)?) carry sigs written by an earlier runner/;
+
+/** The base commit the ledger proof derives from, read off the tool rather than typed here:
+ *  a law that hardcodes the base keeps passing after the tool moves its base. */
+const BASE = (readFileSync('scripts/ledger-name-evidence.py', 'utf8').match(/^BASE = "([0-9a-f]{7,40})"/m) || [])[1];
+
+const declaredIds = (text) => text.split('\n').filter((l) => ROW_TITLE.test(l)).map((l) => ROW_TITLE.exec(l)[2]);
+
+/** The rows the RECIPE paragraph's exception span excuses, matched by id NUMBER: "G10" is not
+ *  greater than "G3" as text, so a text range on "G1-G3" would excuse G10..G19 too in a ledger
+ *  grown past G9 - which is the shape v12's own ledger has (G1..G16 plus P2-/A2- rows). */
+const excusedBy = (text, span) => {
+  const [lo, hi] = span.split('-').map((s) => Number(s.trim().slice(1)));
+  return declaredIds(text).filter((id) => /^G\d+$/.test(id) && Number(id.slice(1)) >= lo && Number(id.slice(1)) <= hi);
+};
+
+const gates = readFileSync('GATES.md', 'utf8');
+const titles = gates.split('\n').filter((l) => ROW_TITLE.test(l));
+const ids = titles.map((l) => ROW_TITLE.exec(l)[2]);
+const prefixed = ids.filter((id) => /^[A-Z][0-9]+-/.test(id));
+const bare = ids.filter((id) => !/^[A-Z][0-9]+-/.test(id));
+
+/** The title line the given id heads - the box state is part of the row's claim, so it is
+ *  read off the ledger text rather than inferred from the audit. */
+const blockTitle = (id) => titles.find((l) => ROW_TITLE.exec(l)[2] === id) || '';
+
+const HAS_PY = spawnSync('python3', ['-c', 'pass']).status === 0;
+
+// A nested `node --test` must not inherit this runner's markers: with NODE_TEST_CONTEXT set
+// node skips running files altogether, which would make a recorded run measure an empty file.
+const runnerEnv = () => {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_TEST_WORKER_ID;
+  return env;
+};
+
+/** Run scripts/ledger-audit.mjs in a scratch tree holding ONLY GATES.md + the tool: no tmp/,
+ *  no shots/, no .git. That is the honest reproduction of a fresh CI checkout. */
+const freshAudit = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'last-v12-ledger-'));
+  cpSync('GATES.md', join(dir, 'GATES.md'));
+  cpSync('scripts/ledger-audit.mjs', join(dir, 'scripts/ledger-audit.mjs'));
+  return { dir, ...spawnSync(process.execPath, ['scripts/ledger-audit.mjs'], { cwd: dir, encoding: 'utf8' }) };
+};
+
+/** v12's rows split into the V8 rows Phase 2 carries verbatim and the Phase 2 rows this
+ *  branch writes itself; both halves have to be readable, or evidence cannot be attributed. */
+test(`the v12 ledger declares ${titles.length} gate rows (${bare.length} bare, ${prefixed.length} phase-prefixed)`, () => {
+  assert.ok(bare.length >= 15, `expected the carried V8 rows G1..G16 to still be here, found ${bare.length}`);
+  assert.ok(prefixed.length >= 10, `expected the Phase 2 P2-/A2- rows, found ${prefixed.length}`);
+  for (const id of ['G15', 'G16', 'P2-G1', 'P2-G5', 'A2-G1', 'A2-G5']) {
+    assert.ok(ids.includes(id), `row ${id} is not declared in this branch's GATES.md`);
+  }
+  assert.equal(new Set(ids).size, ids.length, 'two gate rows share an id, so evidence cannot be attributed');
+});
+
+test('scripts/ledger-audit.mjs indexes every declared row and survives a tree with no scratch dirs', () => {
+  const r = freshAudit();
+  assert.equal(r.status, 0, `the audit crashed on a tree without tmp/ and shots/:\n${r.stderr.slice(-800)}`);
+  const out = `${r.stdout}${r.stderr}`;
+
+  const seen = out.match(/gate rows indexed: (\d+)/);
+  assert.ok(seen, `the audit does not publish how many rows it indexed:\n${out.slice(0, 600)}`);
+  assert.equal(Number(seen[1]), titles.length,
+    `the audit indexes ${seen[1]} rows but GATES.md declares ${titles.length}: an unread row is an unchecked row`);
+
+  // The same two counts measured a second time off the ledger text, so the audit's totals are
+  // compared against the file and not against another copy of a constant.
+  const blocks = new Map();
+  let cur = null;
+  for (const line of gates.split('\n')) {
+    const t = ROW_TITLE.exec(line);
+    if (t) { cur = t[2]; blocks.set(cur, []); continue; }
+    if (cur) blocks.get(cur).push(line);
+  }
+  const withSig = [...blocks].filter(([, b]) => b.some((l) => l.includes('gate-sig='))).map(([id]) => id);
+  const manual = [...blocks].filter(([, b]) => !b.some((l) => l.startsWith('  CHECK: '))).map(([id]) => id);
+
+  const recipe = out.match(/recipe check on G7 \(([0-9a-f]{16})\): (.*)/);
+  assert.ok(recipe, `the audit does not report the recipe check:\n${out.slice(0, 600)}`);
+  assert.match(recipe[2], /confirmed/, `the recipe check on G7 reports "${recipe[2]}" - a misread row attributes the wrong CHECK/EXPECT`);
+
+  const count = out.match(/gate-sig recomputes: (\d+)\/(\d+) rows that declare one \(of (\d+) indexed rows\)/);
+  assert.ok(count, `the audit does not report its gate-sig recompute coverage:\n${out.slice(0, 600)}`);
+  assert.equal(Number(count[3]), titles.length, `indexed rows says ${count[3]}, the file declares ${titles.length}`);
+  assert.equal(Number(count[2]), withSig.length, `rows declaring a gate-sig: audit says ${count[2]}, the file has ${withSig.length}`);
+  // Only the rows the RECIPE paragraph at the head of this ledger excuses may fail to
+  // recompute, and the exception list is read from that paragraph, not typed here, so a
+  // fourth broken row cannot hide behind it. On v12 that span names G1, G2 and G3.
+  const named = gates.match(SPAN_PARAGRAPH);
+  assert.ok(named, 'the ledger does not name the rows whose recorded sig predates the recipe');
+  const documented = excusedBy(gates, named[1]);
+  assert.ok(documented.length >= 3, `the ledger's exception span "${named[1]}" reads as ${documented.join(', ')}`);
+  const unrec = [...out.matchAll(/NOT RECOMPUTABLE: (\S+)(?: recorded|:)/g)].map((m) => m[1]).sort();
+  assert.deepEqual(unrec, [...documented].sort(), `rows the recipe cannot recompute beyond the documented ones: ${unrec.join(', ')}`);
+  for (const id of withSig.filter((x) => !documented.includes(x))) {
+    assert.ok(!unrec.includes(id), `the audit cannot recompute ${id}'s recorded gate-sig from the published recipe`);
+  }
+
+  const manualLine = out.match(/rows declared without an oracle \(manual evidence\): (\d+) - (.*)/);
+  assert.ok(manualLine, `the audit does not name the rows it treats as manual:\n${out.slice(0, 600)}`);
+  assert.equal(Number(manualLine[1]), manual.length, `audit calls ${manualLine[1]} rows manual, the file declares ${manual.length}`);
+  assert.deepEqual(manualLine[2].split(', ').sort(), manual.sort(), `manual rows disagree: audit "${manualLine[2]}" vs file ${manual.join(', ')}`);
+  // Measured here (issue #121): the audit calls a row "manual" for the mechanical reason that
+  // it carries no `CHECK:` line, which on this ledger catches two different states - G14,
+  // closed on a recorded human act, and G16, still OPEN because its merge half has not
+  // happened. The two halves have different obligations, so the census is split by box state
+  // and each half is checked against its own standard.
+  const closedManual = manual.filter((id) => /^- \[x\] /m.test(blockTitle(id)));
+  const openPending = manual.filter((id) => !closedManual.includes(id));
+  assert.ok(closedManual.length >= 1 && closedManual.length + openPending.length === manual.length,
+    `the no-oracle census splits as ${closedManual.length} closed / ${openPending.length} open of ${manual.length}`);
+  for (const id of closedManual) {
+    const b = blocks.get(id).join('\n');
+    assert.match(b, /manual/i, `row ${id} is closed on no oracle, and its evidence does not name the human act that closes it`);
+  }
+  for (const id of openPending) {
+    const b = blocks.get(id).join('\n');
+    assert.ok(/REMAINING|pending|cannot close|not yet/i.test(b),
+      `row ${id} has no oracle and is still open, but its evidence names no remaining act, so nothing says what would close it:\n${b.slice(0, 300)}`);
+  }
+});
+
+test('scripts/ledger-run.sh records a gate run so its hash is re-derivable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'last-v12-ledger-run-'));
+  const log = join(dir, 'run.out');
+  const noisy = join(dir, 'noisy.mjs');
+  // A stand-in for `node --test`: two passing tests, each stamped with a wall-clock duration.
+  writeFileSync(noisy, "import test from 'node:test';\ntest('a', () => {});\ntest('b', () => {});\n");
+  // The reporter is named out loud: node 22 (the runner) defaults to TAP and node 24 (this
+  // workstation) defaults to spec, so a record made by a bare `node --test` hashes per host.
+  const first = spawnSync('bash', ['scripts/ledger-run.sh', log, process.execPath, '--test', '--test-reporter=spec', noisy], { encoding: 'utf8', env: runnerEnv() });
+  assert.equal(first.status, 0, `ledger-run.sh did not pass the recorded command's exit code through:\n${first.stderr}`);
+  const text = readFileSync(log, 'utf8');
+  assert.match(text, /^✔ a$/m, 'the record lost a passing test line');
+  assert.match(text, /^ℹ pass 2$/m, "the record lost node's own summary");
+  assert.ok(!/\([0-9.]+ms\)$/.test(text), 'the record still carries per-test wall-clock durations, so its hash cannot be re-derived');
+  assert.ok(!/^ℹ duration_ms/m.test(text), 'the record still carries the run total, so its hash cannot be re-derived');
+  assert.match(text, /^RECORD: command=.* exit=0 tests=2 pass=2 fail=0$/m, `the record does not name its own command, exit and counts:\n${text}`);
+
+  const hashOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
+  const second = join(dir, 'run2.out');
+  spawnSync('bash', ['scripts/ledger-run.sh', second, process.execPath, '--test', '--test-reporter=spec', noisy], { encoding: 'utf8', env: runnerEnv() });
+  assert.equal(hashOf(log), hashOf(second), 'two runs of the same CHECK hashed differently: the record is a stopwatch, not a measurement');
+
+  // Cross-shape re-derivability: the same CHECK through node's TAP reporter - what node 22
+  // prints on the runner - must normalize to a record of the same kind.
+  const tap = join(dir, 'run-tap.out');
+  const tapRun = spawnSync('bash', ['scripts/ledger-run.sh', tap, process.execPath, '--test', '--test-reporter=tap', noisy], { encoding: 'utf8', env: runnerEnv() });
+  assert.equal(tapRun.status, 0, `the TAP-shaped run failed to record:\n${tapRun.stderr}`);
+  const tapText = readFileSync(tap, 'utf8');
+  assert.ok(!/duration_ms/.test(tapText), 'a TAP-shaped record kept node duration_ms lines, so its hash cannot be re-derived');
+  assert.match(tapText, /^ok 1 - a$/m, 'the TAP-shaped record lost its test lines');
+  assert.match(tapText, /^RECORD: command=.* exit=0 tests=2 pass=2 fail=0$/m, `the TAP-shaped record did not read node's own counts:\n${tapText}`);
+
+  // A failing gate must fail the tool, and must still be recorded with its exit code.
+  const bad = join(dir, 'bad.out');
+  const r = spawnSync('bash', ['scripts/ledger-run.sh', bad, process.execPath, '-e', 'console.error("boom"); process.exit(3)'], { encoding: 'utf8', env: runnerEnv() });
+  assert.equal(r.status, 3, "ledger-run.sh swallowed the gate run's failure");
+  assert.match(readFileSync(bad, 'utf8'), /RECORD: command=.* exit=3/, 'a failed run was recorded without its exit code');
+  assert.ok(!existsSync(`${log}.raw`), 'the unnormalised scratch copy was left behind next to the record');
+});
+
+test('the ledger proof has its base commit in this branch, and proves the live file with no scratch dirs present', { skip: !HAS_PY }, () => {
+  assert.ok(BASE, 'scripts/ledger-name-evidence.py does not name the base commit it derives from');
+  const reach = spawnSync('git', ['merge-base', '--is-ancestor', BASE, 'HEAD'], { encoding: 'utf8' });
+  assert.equal(reach.status, 0, `commit ${BASE} is not an ancestor of this branch, so the proof has no base to read:\n${reach.stderr}`);
+  const r = spawnSync('python3', ['scripts/ledger-name-evidence.py', '--prove'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, `--prove aborted:\n${r.stderr.slice(-800)}`);
+  assert.match(`${r.stdout}${r.stderr}`, /PROOF OK/, `--prove printed no verdict:\n${r.stdout.slice(-500)}`);
+});
+
+// The half that made the proof unrunnable where it matters: `--prove` reads `git show
+// 345f71f:GATES.md`, and a checkout that fetched only the head commit does not have that
+// object. v8 paired the suite law with `fetch-depth: 0` on its runner; v12's workflow has
+// neither the law nor the fetch, so the proof was executed by nobody there.
+test('the CI checkout fetches the history the ledger proof reads, with its reason named in the workflow', () => {
+  assert.ok(BASE, 'scripts/ledger-name-evidence.py does not name the base commit it derives from');
+  const wf = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(wf, /uses: actions\/checkout@/, 'the workflow checks out no repository, so nothing runs on the tree');
+  assert.ok(!/fetch-depth: 0\s*-\s*false|fetch-depth:\s*[1-9]/.test(wf), `the workflow asks for a truncated history:\n${wf}`);
+  const step = wf.split('\n').findIndex((l) => l.includes('uses: actions/checkout@'));
+  assert.ok(step >= 0);
+  const block = wf.split('\n').slice(step, step + 6).join('\n');
+  assert.ok(/fetch-depth: 0/.test(block), `the checkout step does not fetch the full history, so scripts/ledger-name-evidence.py --prove cannot read commit ${BASE} on the runner:\n${block}`);
+  const reason = `${wf.split('\n').slice(step - 4, step).join('\n')}\n${block}`;
+  assert.ok(/ledger/i.test(reason), `nothing in the workflow says why the history is fetched, so the next edit drops it:\n${reason}`);
+});
