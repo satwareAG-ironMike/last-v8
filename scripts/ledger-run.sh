@@ -7,9 +7,11 @@
 # nobody can reproduce it, which is exactly the failure scripts/ledger-audit.mjs reports as
 # "hash ... matches no scratch file on disk" for the older rows.
 #
-# This writes the run's own stdout+stderr with the per-test durations and the run total
-# removed, plus one trailing RECORD line carrying the command, its exit code and the counts
-# node's own summary printed. Everything the oracle asserts stays byte-for-byte.
+# This writes the run's own stdout+stderr with the per-test durations - including the one a
+# `{ todo: true }` or `{ skip: true }` clause prints before its `# TODO` / `# SKIP` marker -
+# and the run total removed, plus one trailing RECORD line carrying the command, its exit
+# code and the counts node's own summary printed. Everything the oracle asserts stays
+# byte-for-byte.
 #
 # Usage: scripts/ledger-run.sh <record-file> <command> [args...]
 # Exit code: the recorded command's exit code, so a gate run fails the same way the gate
@@ -118,7 +120,15 @@ code=$?
   # / `  duration_ms: 12.3` / `# pass 6`) on a CI runner. Measured on run 43917583366:
   # the first version of this recorder only knew the spec shape, so a CI record kept the
   # TAP `duration_ms` lines and hashed differently on every re-run. Both are stripped.
-  sed -E 's/ \([0-9]+\.?[0-9]*ms\)$//; /^ℹ duration_ms/d; /^# duration_ms /d; /^ *duration_ms: /d' "$out.raw"
+  #
+  # Measured on v12 at 357eff3 (issue #43): a `{ todo: true }` or `{ skip: true }` clause
+  # prints its duration in the MIDDLE of the line - `name (569.237554ms) # TODO` - so a strip
+  # anchored on end of line never reached it, and two records of one `npm test` on a tree with
+  # 7 todo clauses hashed differently (tmp/v12-75-pair-a.out vs tmp/v12-75-pair-b.out). The
+  # marker is therefore captured together with the duration and put back, so the clause a law
+  # is about stays in the record and only the stopwatch digit goes. A duration followed by
+  # anything else is not node's shape and is left alone rather than rewritten.
+  sed -E 's/ \([0-9]+\.?[0-9]*ms\)(( # (TODO|SKIP))?)$/\2/; /^ℹ duration_ms/d; /^# duration_ms /d; /^ *duration_ms: /d' "$out.raw"
   tests=$(grep -E '^(ℹ|#) tests [0-9]+$' "$out.raw" | tail -1 | awk '{print $NF}')
   pass=$(grep -E '^(ℹ|#) pass [0-9]+$' "$out.raw" | tail -1 | awk '{print $NF}')
   fail=$(grep -E '^(ℹ|#) fail [0-9]+$' "$out.raw" | tail -1 | awk '{print $NF}')
