@@ -20,7 +20,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { SPEC } from '../src/engine/spec.js';
+import { SPEC, wrap720 } from '../src/engine/spec.js';
+import { totalAdvance } from '../src/engine/ignition.js';
+import { createEngineState } from '../src/engine/animation.js';
 import { oilModel } from '../src/engine/oil.js';
 import { bboxRadius, cutawaySpecs, explodeDirection, explodeOffsets, explodeRuleFor, explodeRules, explodeSpecs, framingRange, mountClearLift, partLabel, partBank } from '../src/engine/view.js';
 import { clampFocus, createCameraRig } from '../src/ui/cameraRig.js';
@@ -53,7 +55,8 @@ function buildWorld() {
   // assembly, exactly like the valvetrain does, so buildMembers sees each of the
   // twelve as a member. Guarded, because the laws that measure them have to be able
   // to name the missing renderer instead of taking this whole unit down with it.
-  if (plugs) engine.add(plugs(materials).group);
+  const plugUnit = plugs ? plugs(materials) : null;
+  if (plugUnit) engine.add(plugUnit.group);
   engine.updateMatrixWorld(true);
   const scene = new THREE.Scene();
   scene.add(engine);
@@ -64,11 +67,11 @@ function buildWorld() {
   const rig = createCameraRig(camera);
   rig.update(0);
   const view = createViewControls({ engine, materials, rig, camera, scene, stand });
-  return { engine, materials, scene, stand, camera, rig, view };
+  return { engine, materials, scene, stand, camera, rig, view, plugUnit };
 }
 
 const world = buildWorld();
-const { engine, materials, scene, stand, camera, rig, view } = world;
+const { engine, materials, scene, stand, camera, rig, view, plugUnit } = world;
 
 /** Fingerprint of the whole engine tree: identity, parent, and local transforms. */
 const fingerprint = () => {
@@ -881,4 +884,150 @@ test('the twelve plugs are members, menu parts, and travel with the head they ar
   ease();
   assert.equal(view.state().moved, 0, 'the plug law left the world separated: every later law in this unit reads the assembled tree');
   t.diagnostic(`${menu.length} plugs on the menu; ${rows.join('; ')}; labels ${onePerBank.map((c) => partLabel(`plug-cyl${c.num}`)).join(' | ')}`);
+});
+
+// ---- the same spark through the section and down the clock (row A2-G3) -------------
+// CUTAWAY swaps every engine mesh onto a private material clone (src/ui/viewControls.js
+// sectionClone, keyed by material NAME), and src/render/plugs.js writes its flash
+// through mesh.material rather than a captured reference. That is only a claim until
+// somebody reads the sectioned tip: this names the clone the live view really put on
+// the mesh, then drives the firing through it.
+const glowMesh = (name) => {
+  const holder = view.members.get(name);
+  assert.ok(holder, `${name} is not a member of the assembly`);
+  let out = null;
+  holder.traverse((o) => {
+    if (o.isMesh && o.userData.kind === 'spark glow') out = out ?? o;
+  });
+  assert.ok(out, `${name} carries no glow solid in the tree the view is holding`);
+  return out;
+};
+
+test('CUTAWAY sections a plug tip onto its own cloned glow material and the flash keeps firing through the clone', (t) => {
+  assert.ok(plugUnit, NO_PLUGS);
+  const bare = glowMesh('plug-cyl1');
+  const bareMat = bare.material;
+  assert.equal(bareMat.name, 'spark-cyl1', 'assembled, the tip should draw on its own named glow family');
+  const family = { transparent: bareMat.transparent, depthWrite: bareMat.depthWrite, blending: bareMat.blending, color: bareMat.color.getHex() };
+
+  view.setCutaway(true);
+  const cut = glowMesh('plug-cyl1');
+  const sectionedName = cut.material.name; // read while the section is open
+  assert.equal(cut, bare, 'CUTAWAY replaced the tip mesh instead of swapping its material: a section built out of different meshes is not the same engine sectioned');
+  assert.notEqual(cut.material, bareMat, `the sectioned tip still draws on the assembled material "${bareMat.name}": a cutaway that writes clippingPlanes into a shared family cuts whatever else shares it, and fastenerSteel is shared with the stand`);
+  assert.equal(cut.material.name, 'spark-cyl1:sectioned', `the sectioned tip draws on "${cut.material.name}"; the private clone is named <family>:sectioned`);
+  assert.ok((cut.material.clippingPlanes?.length ?? 0) === 1, `the sectioned glow carries ${cut.material.clippingPlanes?.length ?? 0} clipping planes: a glow the section plane does not reach floats outside the cutaway it is drawn in`);
+  assert.equal(materials.spark.clippingPlanes, null, 'the published spark family was clipped: the cutaway writes into private clones precisely so that the shared family stays whole');
+  for (const k of ['transparent', 'depthWrite', 'blending'])
+    assert.deepEqual(cut.material[k], family[k], `the sectioned glow changed ${k} from ${family[k]} to ${cut.material[k]}: a tip that stops being ${k} in the section is a different spark than the assembled engine shows`);
+  assert.equal(cut.material.color.getHex(), family.color, `the sectioned glow colour ${cut.material.color.getHex().toString(16)} is not the family colour ${family.color.toString(16)}`);
+
+  // Drive the firing while the section is open. The pose is the spark instant of cyl 1:
+  // crank = powerTDC - total advance, read off this tree's own ignition law.
+  const adv = totalAdvance(1600, 50);
+  const sparkTheta = wrap720(SPEC.cylinders.find((c) => c.num === 1).powerTDC - adv);
+  plugUnit.update(sparkTheta, adv);
+  const lit = [];
+  const dark = [];
+  for (const c of SPEC.cylinders) {
+    const m = glowMesh(`plug-cyl${c.num}`).material;
+    (m.opacity > 1e-9 ? lit : dark).push(c.num);
+    if (c.num !== 1) assert.equal(m.name, `spark-cyl${c.num}:sectioned`, `plug-cyl${c.num} is not sectioned while the cutaway is open`);
+  }
+  assert.deepEqual(lit, [1], `the section shows ${lit.join(', ')} burning at cyl 1's spark instant (${sparkTheta.toFixed(2)} deg crank); the sectioned clones have to read the same firing the assembled engine does`);
+  assert.ok(glowMesh('plug-cyl1').material.opacity > 0.99, `cyl 1's sectioned tip reads ${glowMesh('plug-cyl1').material.opacity} at its own spark instant`);
+  // Nothing draws on the originals any more: the assembled families stay dark while
+  // the section carries the firing.
+  assert.equal(bareMat.opacity, 0, `the assembled glow family reads ${bareMat.opacity} while the section is lit: update() would be driving a material nothing draws`);
+  for (const c of SPEC.cylinders) glowMesh(`plug-cyl${c.num}`).material.opacity = 0; // hand the live tree back dark
+  view.setCutaway(false);
+  assert.equal(glowMesh('plug-cyl1').material, bareMat, 'ASSEMBLE-back did not restore the original glow family: a section clone left on the mesh would keep the clipping planes alive');
+  t.diagnostic(`sectioned glow "${sectionedName}" over ${SPEC.cylinders.length} plugs at crank ${sparkTheta.toFixed(2)} deg (advance ${adv.toFixed(3)}): lit ${lit.join(', ')}, ${dark.length} dark; family contract ${JSON.stringify(family)} preserved`);
+});
+
+// The published slowmo ladder (1, 1/4, 1/10, 1/50 - src/engine/animation.js clamps at
+// 0.02) is a clock, not a second ignition: the flash is a pure function of crank angle,
+// so changing the clock may change how long a burn is visible and must never change
+// which plug burns or how often. Measured on a 60 fps clock like the render loop's.
+const FPS = 1 / 60;
+
+test('the spark ladder: every published slowmo factor still fires each plug once per cycle and never lights two at a frame', (t) => {
+  assert.ok(plugUnit, NO_PLUGS);
+  const rpm = 1600; // what src/main.js boots at
+  const throttle = 50; // animation.js THROTTLE_DEFAULT
+  const state = createEngineState({ rpm, throttle, running: true });
+  const adv = state.advance().total;
+  const arc = adv + SPEC.ignition.burnDeg;
+  const litPerCycle = new Map();
+  const rows = [];
+  for (const [f, reps] of [[1, 4], [1 / 4, 5], [1 / 10, 3], [1 / 50, 5]]) {
+    state.setSlowmo(f);
+    const step = rpm * 6 * state.slowmo * FPS; // crank degrees one frame travels
+    // A 60 fps walk repeats on the 720 cycle only when a whole number of cycles is an
+    // exact number of frames. At 1600 rpm a 1/1 frame travels 160 crank degrees, so
+    // 720/160 = 4.5 frames per cycle and the lattice closes only after 2 cycles (9
+    // frames). Counting on a lattice that does not close would compare different
+    // phases of the cycle against each other.
+    const framesPerCycle = 720 / step;
+    let cyclesPerPeriod = 1;
+    while (cyclesPerPeriod < 16 && Math.abs(framesPerCycle * cyclesPerPeriod - Math.round(framesPerCycle * cyclesPerPeriod)) > 1e-9) cyclesPerPeriod++;
+    assert.ok(Math.abs(framesPerCycle * cyclesPerPeriod - Math.round(framesPerCycle * cyclesPerPeriod)) <= 1e-9, `no whole number of cycles up to 16 closes on a ${step.toFixed(4)} deg lattice (720/step = ${framesPerCycle.toFixed(4)})`);
+    const lattice = Math.round(framesPerCycle * cyclesPerPeriod); // frames, and cyclesPerPeriod cycles
+    const cycles = cyclesPerPeriod * reps;
+    const frames = lattice * reps;
+    const was = new Map(SPEC.cylinders.map((c) => [c.num, false]));
+    const runs = new Map(SPEC.cylinders.map((c) => [c.num, 0]));
+    let litFrames = 0, maxLit = 0;
+    // Warm up one cycle before counting: a walk that starts inside a burn window has
+    // no history, and that first lit frame reads as a spark that never happened
+    // (measured: cyl 1 counted 4 runs for 3 cycles at 1/10 until this was added).
+    const pose = (count) => {
+      state.step(FPS);
+      plugUnit.update(state.theta, state.advance().total);
+      let lit = 0;
+      for (const c of SPEC.cylinders) {
+        const holder = view.members.get(`plug-cyl${c.num}`);
+        assert.ok(holder, `plug-cyl${c.num} is not a member: the ladder cannot be read off the live tree`);
+        let flash = null;
+        holder.traverse((o) => {
+          if (o.isMesh && o.userData.kind === 'spark glow') flash = flash ?? o;
+        });
+        const on = (flash.material.opacity ?? 0) > 1e-9;
+        if (on) {
+          lit++;
+          if (!was.get(c.num) && count) runs.set(c.num, runs.get(c.num) + 1);
+        }
+        was.set(c.num, on);
+      }
+      if (lit > maxLit) maxLit = lit;
+      return lit;
+    };
+    // Warm up one whole lattice before counting: the walk starts at theta = 0, and a
+    // burn window that straddles the 720 seam (cyl 1's opens 26 deg before the wrap)
+    // would otherwise be counted once on the way out and once on the way in. Warming
+    // up on the same lattice the counting uses puts the counted span on the phase the
+    // walk repeats on (measured: cyl 1 counted 4 runs for 3 cycles at 1/10 cold).
+    for (let i = 0; i < lattice; i++) pose(false);
+    for (let i = 0; i < frames; i++) litFrames += pose(true);
+    assert.equal(maxLit, 1, `at slowmo ${state.slowmo} a frame showed ${maxLit} plugs lit; the burn windows never overlap, so no clock may light two at one pose`);
+    // A lattice coarser than a window can step over a burn whole; it can never repeat
+    // one, because each cylinder holds exactly one window per cycle.
+    const caught = step < arc;
+    for (const c of SPEC.cylinders) {
+      const r = runs.get(c.num);
+      if (caught) assert.equal(r, cycles, `cyl ${c.num} lit ${r} times in ${cycles} cycles at slowmo ${state.slowmo}: a ${step.toFixed(2)} deg frame is finer than the ${arc.toFixed(3)} deg window, so every burn has to be seen`);
+      else assert.ok(r <= cycles, `cyl ${c.num} lit ${r} times in ${cycles} cycles at slowmo ${state.slowmo}: one spark per cycle is the model, and a ${step.toFixed(1)} deg frame can skip a ${arc.toFixed(3)} deg window but never fire it twice`);
+    }
+    const litCount = litFrames / cycles;
+    litPerCycle.set(f, litCount);
+    rows.push(`1/${Math.round(1 / f)}: ${step.toFixed(2)} deg/frame, ${lattice} frames = ${cyclesPerPeriod} cycle(s) per lattice, ${frames} frames counted over ${cycles} cycles, ${litCount.toFixed(2)} lit plug-frames per cycle, runs ${[...runs.values()].join('/')}`);
+  }
+  // Slowing the clock cannot change what burns; it can only make a burn occupy more
+  // frames. The published ladder steps 1/4 -> 1/50, twelve and a half times coarser,
+  // so the same burns have to show up as a visible streak rather than a lone frame.
+  const coarse = litPerCycle.get(1 / 4);
+  const fine = litPerCycle.get(1 / 50);
+  assert.ok(fine >= 4 * coarse, `1/50 showed ${fine.toFixed(2)} lit plug-frames per cycle against ${coarse.toFixed(2)} at 1/4: the ladder is 12.5x coarser in crank degrees per frame, so the same twelve burns have to spread over proportionally more frames`);
+  for (const c of SPEC.cylinders) glowMesh(`plug-cyl${c.num}`).material.opacity = 0; // hand the live tree back dark
+  t.diagnostic(`advance ${adv.toFixed(3)} (window ${arc.toFixed(3)} crank deg) at ${rpm} rpm / ${throttle} % load: ${rows.join('; ')}`);
 });
