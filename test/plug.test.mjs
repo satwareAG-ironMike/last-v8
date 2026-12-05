@@ -17,13 +17,16 @@ import * as THREE from 'three';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SPEC, bankPoint, bankUp, PLUG_BOSS_A } from '../src/engine/spec.js';
+import { SPEC, bankPoint, bankUp, PLUG_BOSS_A, wrap720 } from '../src/engine/spec.js';
+import { firingProgress, firingOrder } from '../src/engine/timing.js';
+import { totalAdvance, sparkAngle } from '../src/engine/ignition.js';
 import { plugStack, segRadius, stackSamples } from '../src/engine/plug.js';
 import { engineUnits, engineTriangles, triDistance, proxyMaterials } from './support/engine-triangles.mjs';
 
 const P = SPEC.plug;
 const H = SPEC.head;
 const B = SPEC.block;
+const IG = SPEC.ignition;
 
 /** Flat-crown TDC plane up the bore axis: crank throw + rod + piston compression height. */
 const TDC_CROWN = SPEC.crank.radius + SPEC.rod.length + SPEC.piston.compressionHeight;
@@ -241,4 +244,131 @@ test('every plug lights through its own material, cloned and named per plug', (t
   assert.ok(others.every((o) => o === 0), `writing 0.5 into one plug's glow left the others reading ${JSON.stringify(others)}: a plug that lights with a neighbour is not a firing indicator`);
   first.opacity = 0;
   t.diagnostic(`${seen.size} cloned glow materials, each named spark-cylN, all starting at opacity 0 (dark until the engine says otherwise)`);
+});
+
+// ---- the spark one of them shows (row A2-G3, the V12 form of P1-G5) ----------------
+/** All twelve tip opacities after one drive of the plug unit at this crank pose. */
+const flashMap = (unit, theta, advance) => {
+  unit.update(theta, advance);
+  const out = new Map();
+  for (const cyl of SPEC.cylinders) {
+    const holder = unit.group.children.find((c) => c.name === `plug-cyl${cyl.num}`);
+    let flash = null;
+    holder?.traverse((o) => {
+      if (o.isMesh && o.userData.kind === 'spark glow') flash = o;
+    });
+    assert.ok(flash, `plug-cyl${cyl.num} has no glow solid for update(theta, advance) to pose, so no reading of it means anything`);
+    assert.equal(flash.material.name, `spark-cyl${cyl.num}`, `update(theta, advance) wrote through "${flash.material.name}": a glow material that is not named per plug is shared, and a shared glow cannot show twelve separate sparks`);
+    out.set(cyl.num, flash.material.opacity);
+  }
+  return out;
+};
+/** One tip's opacity at `cyc` crank degrees off its own cylinder's power TDC. */
+const tipAt = (unit, cyl, cyc, advance) => flashMap(unit, wrap720(cyl.powerTDC + cyc), advance).get(cyl.num);
+const LIT = (v) => (v ?? 0) > 1e-12;
+/**
+ * Bisection on the DRAWN flash: the cycle position where one tip crosses between
+ * dark and lit. 60 halvings land far under a thousandth of a degree, so the arc the
+ * law compares against the published window is a measured crank width and not a
+ * count of samples.
+ */
+const tipEdge = (unit, cyl, advance, lo, hi) => {
+  let a = lo, b = hi;
+  const la = LIT(tipAt(unit, cyl, a, advance));
+  assert.notEqual(la, LIT(tipAt(unit, cyl, b, advance)), `cyl ${cyl.num} reads ${la ? 'lit' : 'dark'} at both ${lo} and ${hi} degrees off its power TDC, so its burn window does not cross this bracket`);
+  for (let i = 0; i < 60; i++) {
+    const m = (a + b) / 2;
+    if (LIT(tipAt(unit, cyl, m, advance)) === la) a = m;
+    else b = m;
+  }
+  return (a + b) / 2;
+};
+const tipArc = (unit, cyl, advance) => {
+  const open = tipEdge(unit, cyl, advance, -advance - 1, -advance + 1);
+  const close = tipEdge(unit, cyl, advance, IG.burnDeg - 1, IG.burnDeg + 1);
+  return { open, close, arc: close - open };
+};
+/** One plug from each bank, read off SPEC.cylinders rather than named here. */
+const onePerBank = ['L', 'R'].map((bank) => SPEC.cylinders.find((c) => c.bank === bank));
+
+test('the tip flash is 1 - firingProgress across the published burn window: it opens at the spark, runs through power TDC and closes burnDeg after it', (t) => {
+  assert.ok(createPlugs, NO_RENDERER);
+  const unit = createPlugs(proxyMaterials());
+  assert.ok(typeof unit.update === 'function', 'the plug unit has to hand back update(theta, advance): src/main.js is the caller this row names, and it poses the tips through it');
+  const rows = [];
+  for (const [rpm, throttle] of [[100, 100], [3200, 100], [100, 0], [4000, 0]]) {
+    const adv = totalAdvance(rpm, throttle);
+    const want = adv + IG.burnDeg;
+    for (const cyl of onePerBank) {
+      const { open, close, arc } = tipArc(unit, cyl, adv);
+      assert.ok(Math.abs(arc - want) <= 1e-6, `cyl ${cyl.num} at ${rpm} rpm at ${throttle} % throttle keeps its tip lit for ${arc.toFixed(4)} crank degrees; the published window is total advance ${adv.toFixed(4)} + burn ${IG.burnDeg} = ${want.toFixed(4)}`);
+      assert.ok(Math.abs(open + adv) <= 1e-6, `cyl ${cyl.num} opens its flash ${open.toFixed(4)} degrees off power TDC; the window opens at the spark instant, ${adv.toFixed(4)} degrees before TDC`);
+      assert.ok(Math.abs(close - IG.burnDeg) <= 1e-6, `cyl ${cyl.num} closes its flash at ${close.toFixed(4)} degrees off power TDC; it has to close ${IG.burnDeg} crank degrees after power TDC`);
+      // The grid stands on the PUBLISHED window, not on the bisected edges: a
+      // bisection converges onto the flip from the dark side, so a sample sitting
+      // exactly on its `open` is legitimately dark. The edges above gate where the
+      // tip really flips; this grid gates what it reads at the poses the ignition
+      // law publishes.
+      const seen = [];
+      for (let i = 0; i <= 40; i++) {
+        const cyc = -adv + (i / 40) * arc;
+        const got = tipAt(unit, cyl, cyc, adv);
+        const need = 1 - firingProgress(cyl, wrap720(cyl.powerTDC + cyc), adv);
+        assert.ok(Math.abs(got - (need < 0 ? 0 : need)) <= 1e-12, `cyl ${cyl.num} at ${Math.round((i / 40) * 100)} % of its window (${cyc.toFixed(4)} deg off power TDC): the material reads ${got} and firingProgress says ${need}; the contract is opacity = 1 - progress`);
+        seen.push(got);
+      }
+      assert.ok(Math.abs(seen[0] - 1) <= 1e-9, `at the instant its spark fires cyl ${cyl.num} reads ${seen[0]}; firingProgress is 0 there, so the tip owes full brightness`);
+      assert.ok(seen[seen.length - 1] <= 1e-9, `at the end of its window cyl ${cyl.num} still reads ${seen[seen.length - 1]}; progress is 1 there, so the tip has to be dark again`);
+      for (let i = 1; i < seen.length; i++) assert.ok(seen[i] <= seen[i - 1] + 1e-12, `cyl ${cyl.num} does not decay monotonically inside its window: ${seen[i - 1]} followed by ${seen[i]}`);
+      for (const cyc of [open - 0.25, close + 0.25, 90, 180, 300, 450, 600])
+        assert.equal(tipAt(unit, cyl, cyc, adv), 0, `cyl ${cyl.num} shows flash at ${cyc.toFixed(2)} degrees off its power TDC, outside its window: firingProgress is -1 there, and a glow that never goes dark is not a spark`);
+      rows.push(`${rpm} rpm at ${throttle} %: advance ${adv.toFixed(3)} -> ${arc.toFixed(3)} deg lit (cyl ${cyl.num})`);
+    }
+  }
+  t.diagnostic(`burn window measured off the drawn tips: ${rows.join('; ')}; published base ${IG.baseDeg}, burn ${IG.burnDeg}, total-advance clamp ${IG.maxTotalDeg}`);
+});
+
+test('exactly one tip burns at any crank pose, and each of the twelve burns once per 720 degrees', (t) => {
+  assert.ok(createPlugs, NO_RENDERER);
+  const unit = createPlugs(proxyMaterials());
+  const order = firingOrder();
+  const spacing = 720 / SPEC.cylinders.length; // crank degrees between successive sparks
+  const widest = IG.maxTotalDeg + IG.burnDeg;
+  assert.ok(widest < spacing, `the widest legal window is the total-advance clamp ${IG.maxTotalDeg} + burn ${IG.burnDeg} = ${widest} crank degrees against ${spacing} degrees of spark spacing: two plugs would burn at the same time and no law could tell them apart`);
+  const sweeps = [];
+  for (const [rpm, throttle] of [[4000, 0], [100, 100], [1600, 50]]) {
+    const adv = totalAdvance(rpm, throttle);
+    const arc = adv + IG.burnDeg;
+    // Spark instants, read off the ignition law rather than assumed: every one has
+    // to land inside the arc its own plug is lit for.
+    const sparks = SPEC.cylinders.map((c) => sparkAngle(c, rpm, throttle));
+    const sorted = [...sparks].sort((a, b) => a - b);
+    const gaps = sorted.map((s, i) => wrap720(sorted[(i + 1) % sorted.length] - s + 720));
+    for (const g of gaps) assert.ok(Math.abs(g - spacing) <= 1e-9, `successive sparks stand ${g.toFixed(6)} crank degrees apart; ${SPEC.cylinders.length} sparks in one 720 degree cycle stand ${spacing} apart (${order.cyls.join('-')})`);
+    // seeded one pose before the sweep so a window running across the 720 seam
+    // counts as the one cyclic burn it is
+    const seed = flashMap(unit, 719, adv);
+    const was = new Map(SPEC.cylinders.map((c) => [c.num, LIT(seed.get(c.num))]));
+    const runs = new Map(SPEC.cylinders.map((c) => [c.num, 0]));
+    let maxLit = 0, minLit = SPEC.cylinders.length;
+    for (let theta = 0; theta < 720; theta++) {
+      const m = flashMap(unit, theta, adv);
+      let lit = 0;
+      for (const c of SPEC.cylinders) {
+        const on = LIT(m.get(c.num));
+        if (on) {
+          lit++;
+          if (!was.get(c.num)) runs.set(c.num, runs.get(c.num) + 1);
+        }
+        was.set(c.num, on);
+      }
+      if (lit > maxLit) maxLit = lit;
+      if (lit < minLit) minLit = lit;
+    }
+    assert.equal(maxLit, 1, `at ${rpm} rpm at ${throttle} % throttle ${maxLit} tips are lit at once somewhere in the cycle; a ${arc.toFixed(3)} degree window inside ${spacing} degrees of spacing leaves every pose to one plug`);
+    assert.equal(minLit, 0, `every one of the 720 poses shows a lit tip at ${rpm} rpm: ${arc.toFixed(3)} deg x ${SPEC.cylinders.length} plugs would cover the whole cycle, which is the failure row P1-G3 was written to repair`);
+    for (const c of SPEC.cylinders) assert.equal(runs.get(c.num), 1, `cyl ${c.num} lights ${runs.get(c.num)} separate times in one 720 degree cycle at ${rpm} rpm: it is fired once per cycle, so its tip burns exactly once`);
+    sweeps.push(`${rpm} rpm at ${throttle} %: at most ${maxLit} tip lit, ${minLit} poses dark, window ${arc.toFixed(3)}`);
+  }
+  t.diagnostic(`tip sweeps ${sweeps.join('; ')}; published order ${order.cyls.join('-')} at ${order.angles.join('-')}, ${spacing} degrees apart`);
 });
