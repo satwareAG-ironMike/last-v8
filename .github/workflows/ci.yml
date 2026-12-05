@@ -11,7 +11,15 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # fetch-depth: 0 is load-bearing, not cosmetic: test/ledger.test.mjs runs
+      # `python3 scripts/ledger-name-evidence.py --prove`, which rebuilds this ledger from
+      # commit 345f71f through `git show 345f71f:GATES.md`. checkout@v4 defaults to
+      # fetch-depth: 1 - the head commit only - so on the runner the proof has no base object
+      # to read and aborts `fatal: invalid object name '345f71f'`. A gate that cannot run in
+      # CI is not a gate, and this branch's ledger is the one still owed two release rows.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
