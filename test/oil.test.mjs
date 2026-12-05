@@ -47,7 +47,9 @@ function routes(oil) {
 
 /** Walk a route's `from` chain; returns the ids it walked, or throws with the break. */
 function chainTo(oil, route, targetId) {
-  const byId = new Map(routes(oil).map((r) => [r.id, r]));
+  // the pump and the pan pickup are part of the network but are not bored ways, so they are
+  // resolved here and never sampled as drillings
+  const byId = new Map([...routes(oil), oil.pump, oil.pickup].map((r) => [r.id, r]));
   const seen = [];
   let cur = route;
   while (cur) {
@@ -92,12 +94,12 @@ test('A1-G10 derived for V12: the oil system is published as a model - pump, pan
     if (r.group !== 'gallery' && !r.from) bad.push(`${r.id}: a feed that names no way it is fed from is not part of a network`);
   }
   assert.equal(bad.length, 0, `route contract broken:\n  ${bad.slice(0, 6).join('\n  ')}`);
-  // connectivity: every feed walks back through its own `from` chain to the gallery, and
-  // the gallery walks back to the pump through the pickup
-  const orphans = all.filter((r) => r.group !== 'gallery' && !chainTo(oil, r, oil.gallery.id));
-  assert.equal(orphans.length, 0, `${orphans.length} route(s) do not walk back to the main gallery along their own from chain: ${orphans.slice(0, 4).map((r) => r.id).join(', ')}`);
-  const sump = chainTo(oil, oil.gallery, oil.pump.id) || chainTo(oil, oil.gallery, oil.pickup.id);
-  assert.ok(sump, `the main gallery does not walk back to the pump: a gallery with no feed side is a hole in the block, not a supply`);
+  // connectivity: every route, the gallery included, walks back along its own `from` chain to
+  // the pump it is fed by
+  const orphans = all.filter((r) => !chainTo(oil, r, oil.pump.id));
+  assert.equal(orphans.length, 0, `${orphans.length} route(s) do not walk back to the pump along their own from chain: ${orphans.slice(0, 4).map((r) => r.id).join(', ')}`);
+  const dryFeeds = all.filter((r) => r.group !== 'gallery' && !chainTo(oil, r, oil.gallery.id));
+  assert.equal(dryFeeds.length, 0, `${dryFeeds.length} feed(s) do not walk back to the main gallery: a way that reaches the pump around the gallery is not fed by it: ${dryFeeds.slice(0, 4).map((r) => r.id).join(', ')}`);
   const links = new Map();
   for (const r of all) links.set(r.group, (links.get(r.group) ?? 0) + 1);
   console.log(`oil network: ${all.length} published bored routes (${[...links].map(([k, n]) => `${n} ${k}`).join(', ')}); every one of them walks back along its own from chain to the pump at (${oil.pump.axis ? oil.pump.axis.join(',') : '-'}) through the pan pickup and the ${OIL.galleryDrill} cm gallery at r ${OIL.galleryR}`);
@@ -129,9 +131,11 @@ test('A1-G10 derived for V12: every bored route of the oil network is a drilling
       detail.push(`${r.id} ${r.kind}: through the crank's own metal, ${mid.toFixed(3)} cm off the axis mid the ${film.toFixed(2)} cm pin film`);
       continue;
     }
-    const low = [], near = { d: Infinity, who: null };
+    const low = [];
+    let near = { d: Infinity, who: null };
     for (const p of body) {
       const q = iron(p);
+      if (!Number.isFinite(q.ball)) offenders.push(`${r.id} ${r.kind}: the iron map returns no measurement at (${p.map((c) => c.toFixed(2)).join(',')})`);
       if (q.ball < r.drillR - 1e-6) low.push(`(${p.map((c) => c.toFixed(2)).join(',')}) ball ${q.ball.toFixed(3)} in ${q.who || 'VOID'}`);
       const f = clearance(p);
       if (f.d < near.d) near = f;
@@ -157,7 +161,7 @@ test('A1-G10 derived for V12: each cam bearing feed opens on the drilling of its
       assert.ok(feed, `no cam feed route for ${bank} ${valve} at x ${bx}: ${CAM.bearings.length} stations per shaft have to be fed`);
       const last = feed.path[feed.path.length - 1];
       const w = bankPoint(bank, CAM_A, O, bx); // a point on this cam line at this station
-      const d = [last[0] - w[0], last[1] - w[1], last[2] - w[2]];
+      const d = [last[0] - w.x, last[1] - w.y, last[2] - w.z];
       const dot = (v) => d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
       // the cap point's offset off the cam line, in the same bank frame the shell laws use
       const dAlong = dot(bankUp(bank)), dOut = dot(bankOut(bank));
@@ -166,6 +170,7 @@ test('A1-G10 derived for V12: each cam bearing feed opens on the drilling of its
       const cand = [az.cradle, az.cradle + 360, az.cap, az.cap + 360].map((c) => Math.abs(psi - c));
       const best = Math.min(...cand);
       const wantR = SPEC.cam.bearing.boreR + SPEC.head.bossClr + OIL.feedDrill;
+      if (!Number.isFinite(r) || !Number.isFinite(best)) off.push(`${feed.id}: its cap point is not measurable off the cam line (r ${r}, azimuth offset ${best})`);
       if (Math.abs(r - wantR) > 1e-3) off.push(`${feed.id}: its cap stands ${r.toFixed(4)} cm off the cam line, the machined ${wantR.toFixed(4)} cm tunnel bore is where a feed has to land`);
       if (best > 1e-6) off.push(`${feed.id}: its cap arrives at azimuth ${psi.toFixed(4)} deg off the cam line while this cam line's shells are drilled at ${az.cradle.toFixed(4)}/${az.cap.toFixed(4)} deg - the oil would leave the riser beside a closed wall`);
       if (!chainTo(oil, feed, oil.gallery.id)) off.push(`${feed.id}: not fed from the gallery`);
@@ -244,10 +249,11 @@ test('A1-G10 derived for V12: the crank this build turns carries the drilled way
   assert.ok(crank, 'no drawn cranktrain unit to measure');
   const drilled = [];
   crank.traverse((o) => { if (o.isMesh && /drill|bore-holes|oil|way/i.test(o.name)) drilled.push(o.name); });
-  const journals = 0, pins = [];
+  let journals = 0;
+  const pins = [];
   crank.traverse((o) => {
     if (!o.isMesh) return;
-    if (/^journal-/.test(o.name)) journals += 1;
+    if (/^main-/.test(o.name)) journals += 1;
     if (/^pin-s/.test(o.name)) pins.push(o.name);
   });
   console.log(`crank drilling audit: the drawn crank turns ${journals} main journals and ${pins.length} pins with ${drilled.length} drilled/void-named solid(s) on it; ${SPEC.cylinders.length} rod feeds are published through its metal, each ending ${C.pinRadius + (SPEC.rod.bigEndRadius - C.pinRadius) / 2} cm off the axis mid the ${SPEC.rod.bigEndRadius - C.pinRadius} cm pin film`);
