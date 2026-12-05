@@ -275,35 +275,70 @@ test('A1-G10 derived for V12: the oil network is drawn as inspectable parts, one
   assert.equal(extra.length, 0, `${meshes.size} drawn oil meshes and ${extra.length} of them name no published way: ${extra.join(', ')}`);
   assert.equal(notOil.length, 0, `${notOil.length} meshes of the oil unit are not named as oil: ${notOil.join(', ')}`);
 
-  const distToPath = (p, path) => {
+  // A bored way IS the surface at its published radius around its own centrelines, so the
+  // solid named for it is measured on its own world vertices: every wall vertex at that
+  // radius, every published stand with a wall vertex beside it, and both way ends opening at
+  // their published mouths. NOT on the eight corners of its Box3 - tmp/probe-oildraw-metric.mjs
+  // (output-sha256 9744ed432d4f441cbe2cd120364c571a18e2f2e074bb83ae343f134cc2f06c6c) measured
+  // what a corner costs: a perfectly straight 0.50 cm gallery 64 cm long already puts a Box3
+  // corner 0.702 cm off its own centrelines, because a corner is two radii at right angles,
+  // and one elbow puts a corner 6.106 cm off a 0.25 cm way. That record also picked the
+  // primitive: a CatmullRom pipe through the published stands wanders up to 0.950 cm off a
+  // 0.25 cm elbow and stands 0.110 cm inside the r 10.50 band the model publishes (1881 of
+  // 2001 samples of it inside it), while an exact polyline tube wanders 0.018 cm at most and
+  // leaves 0 of its centrelines samples without a wall vertex beside it.
+  const WALL_TOL = 0.05; // how far a drawn wall vertex may sit off the drilling it is the wall of
+  const COVER_TOL = 0.1; // how far a published stand may be from the nearest drawn wall vertex
+  const near = (p, list) => {
     let best = Infinity;
-    for (const q of samples(path)) best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+    for (const q of list) best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
     return best;
   };
+  const worldVerts = (mesh) => {
+    mesh.updateWorldMatrix(true, false);
+    const m = mesh.matrixWorld, v = new THREE.Vector3(), out = [];
+    const a = mesh.geometry.attributes.position;
+    for (let i = 0; i < a.count; i++) out.push(v.fromBufferAttribute(a, i).applyMatrix4(m).toArray());
+    return out;
+  };
   const offModel = [];
+  let worstWall = 0, worstCover = 0;
   for (const r of all) {
     const mesh = meshes.get(r.id);
-    mesh.updateWorldMatrix(true, false);
+    if (Number(mesh.userData?.drillR) !== r.drillR)
+      offModel.push(`${r.id}: the drawn solid names drillR ${JSON.stringify(mesh.userData?.drillR)} for a way the model publishes at ${r.drillR} cm`);
+    if (r.from && mesh.userData?.from !== r.from)
+      offModel.push(`${r.id}: the drawn solid names its supply ${JSON.stringify(mesh.userData?.from)} where the model publishes ${r.from}`);
+    const verts = worldVerts(mesh);
+    if (!verts.length) { offModel.push(`${r.id}: its drawn solid carries no vertices`); continue; }
     const box = new THREE.Box3().setFromObject(mesh);
-    const corners = [];
-    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push([x, y, z]);
     if (r.drillR > 0) {
-      // a bored way is a cylinder of its own published radius around its own centrelines:
-      // every corner of the solid it draws has to sit at that radius from them
-      const worst = Math.max(...corners.map((c) => distToPath(c, r.path)));
-      if (worst > r.drillR + 0.1) offModel.push(`${r.id}: its drawn solid stands up to ${worst.toFixed(3)} cm from the centrelines of the ${r.drillR} cm way it is named for`);
-      const span = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
-      const want = Math.hypot(r.path[r.path.length - 1][0] - r.path[0][0], r.path[r.path.length - 1][1] - r.path[0][1], r.path[r.path.length - 1][2] - r.path[0][2]);
-      if (span < want - r.drillR) offModel.push(`${r.id}: its drawn solid spans ${span.toFixed(2)} cm of a way whose ends stand ${want.toFixed(2)} cm apart`);
-      if (along < r.drillR) offModel.push(`${r.id}: its drawn solid is ${along.toFixed(3)} cm across, under the ${r.drillR} cm drilling it is named for`);
+      const s = samples(r.path);
+      const worst = Math.max(...verts.map((p) => near(p, s)));
+      const tight = Math.min(...verts.map((p) => near(p, s)));
+      const uncovered = s.filter((q) => near(q, verts) > r.drillR + COVER_TOL);
+      worstWall = Math.max(worstWall, worst - r.drillR);
+      worstCover = Math.max(worstCover, ...uncovered.map((q) => near(q, verts) - r.drillR));
+      if (worst > r.drillR + WALL_TOL) offModel.push(`${r.id}: its drawn wall stands up to ${worst.toFixed(3)} cm off the centrelines of the ${r.drillR} cm way it is named for`);
+      if (tight < r.drillR - WALL_TOL) offModel.push(`${r.id}: its drawn wall collapses to ${tight.toFixed(3)} cm inside the ${r.drillR} cm drilling it is named for`);
+      if (uncovered.length) offModel.push(`${r.id}: ${uncovered.length} of ${s.length} stands of the published way have no drawn wall within ${(r.drillR + COVER_TOL).toFixed(3)} cm of them`);
+      for (const [tag, end] of [['entry', r.path[0]], ['mouth', r.path[r.path.length - 1]]]) {
+        const d = near(end, verts);
+        if (d > r.drillR + WALL_TOL) offModel.push(`${r.id}: its ${tag} stands ${d.toFixed(3)} cm from the nearest drawn wall, while the way opens at ${r.drillR} cm there`);
+      }
     } else {
       const anchor = r.axis ?? r.screen;
-      const centre = [(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2];
-      const d = Math.hypot(centre[0] - anchor[0], centre[1] - anchor[1], centre[2] - anchor[2]);
-      if (d > 1.0) offModel.push(`${r.id}: its drawn body is centred ${d.toFixed(3)} cm off the published stand (${anchor.join(',')})`);
+      if (!anchor) { offModel.push(`${r.id}: a way with no drilling radius has no published stand to be drawn at`); continue; }
+      if (box.min.x > anchor[0] || box.max.x < anchor[0] || box.min.y > anchor[1] || box.max.y < anchor[1] || box.min.z > anchor[2] || box.max.z < anchor[2])
+        offModel.push(`${r.id}: its drawn body does not reach the published stand (${anchor.join(',')})`);
+      const air = verts.filter((p) => iron(p).hosts.length);
+      if (air.length)
+        offModel.push(`${r.id}: ${air.length} of ${verts.length} vertices of the drawn body stand in ${air.map((p) => iron(p).who).filter((w, i, l) => l.indexOf(w) === i).join(', ')}: the pump and its pickup hang in the sump, and a body cast into the iron is not a pump`);
+      const widest = Math.max(...verts.map((p) => Math.hypot(p[0] - anchor[0], p[1] - anchor[1]))) ?? 0;
+      if (widest < OIL.feedDrill) offModel.push(`${r.id}: its drawn body is ${widest.toFixed(3)} cm across at best, under the ${OIL.feedDrill} cm drilling it has to feed`);
     }
   }
-  console.log(`oil drawing audit: ${meshes.size} drawn meshes in the oil unit against ${all.length} published ways (${all.filter((r) => r.drillR > 0).length} bored at a published radius)`);
+  console.log(`oil drawing audit: ${meshes.size} drawn meshes in the oil unit against ${all.length} published ways (${all.filter((r) => r.drillR > 0).length} bored at a published radius); worst wall vertex ${worstWall.toFixed(3)} cm off its drilling, worst uncovered stand ${worstCover.toFixed(3)} cm past its wall`);
   assert.equal(offModel.length, 0, `${offModel.length} drawn oil part(s) do not stand on the way they are named for:\n  ${offModel.slice(0, 6).join('\n  ')}`);
 });
 
