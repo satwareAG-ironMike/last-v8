@@ -234,6 +234,13 @@ test('every plug lights through its own material, cloned and named per plug', (t
     assert.equal(flashes.length, 1, `plug-cyl${cyl.num} carries ${flashes.length} glow solids; the row asks for exactly one additive tip per cylinder`);
     const flash = flashes[0];
     assert.ok(flash.castShadow === false && flash.receiveShadow === false, `plug-cyl${cyl.num}-flash casts or receives shadows: an additive tip is light, and a glowing sphere that shades the piston beside it is not a spark`);
+    // The published flash family is M.spark: additive, transparent, depthWrite off.
+    // A clone that drops any of the three either occludes the parts it glows over or
+    // never reads as dark.
+    assert.equal(flash.material.transparent, true, `plug-cyl${cyl.num}'s glow material is not transparent, so an opacity of 0 would not read as dark`);
+    assert.equal(flash.material.depthWrite, false, `plug-cyl${cyl.num}'s glow material writes depth: an additive glow must not occlude the parts it glows over`);
+    assert.equal(flash.material.blending, THREE.AdditiveBlending, `plug-cyl${cyl.num}'s glow material blends as ${flash.material.blending}, not AdditiveBlending: a tip that paints over the chamber instead of adding light to it is not a spark`);
+    assert.ok(flash.material.color.getHex() === materials.spark.color.getHex(), `plug-cyl${cyl.num}'s glow colour ${flash.material.color.getHex().toString(16)} is not the published M.spark colour ${materials.spark.color.getHex().toString(16)}`);
     assert.ok(Number.isFinite(P.glowR), 'SPEC.plug.glowR is not published, so a tip glow would be a radius the renderer invented');
     assert.equal(flash.material.name, `spark-cyl${cyl.num}`, `plug-cyl${cyl.num}-flash draws on a material named "${flash.material.name}": the cutaway clones materials by NAME (src/ui/viewControls.js), so plugs sharing a name share one opacity and every plug lights when any one fires`);
     assert.notEqual(flash.material, materials.spark, `plug-cyl${cyl.num} draws on the shared M.spark object itself: writing its opacity would write all ${SPEC.cylinders.length} plugs at once`);
