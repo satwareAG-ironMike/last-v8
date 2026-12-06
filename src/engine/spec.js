@@ -113,6 +113,7 @@ export const SPEC = {
     boreStartA: 5.5, // bottom of the bore tunnel
     boreRadius: 5.1,
     boreShellRadius: 5.3,
+    linerWallCm: 0.15, // wall of the liner pressed into that shell: OD 5.45, the face the water land starts at
     stations: STATIONS, // front -> rear
     pitch: PITCH,
     crankcaseRadius: 9.4,
@@ -137,11 +138,11 @@ export const SPEC = {
   head: {
     deckA: 24.1,
     seatA: 24.1, // valve seat face is the deck plane
-    seatOffset: 2.2, // inboard(-) / outboard(+) of the bore axis
-    valveAngle: 15, // valve axis tilt away from the bore axis, toward its cam
+    seatOffset: 3.12, // inboard(-) / outboard(+) of the bore axis
+    valveAngle: 10, // valve axis tilt away from the bore axis, toward its cam
     stemToTip: 8.4, // seat -> valve tip along the axis, zero lift
     stemRadius: 0.34,
-    headDia: { intake: 5.4, exhaust: 4.8 },
+    headDia: { intake: 3.6, exhaust: 3.4 },
     headThickness: 0.7,
     guideLength: 3.0,
     bucketRadius: 1.9,
@@ -168,6 +169,13 @@ export const SPEC = {
     floorT: 0.6, // spring-seat floor thickness; its top plane = guideLength
     bucketBoreR: 2.25, // bucket/guide bore: 0.10 over the 2.15 bucket flange,
     // 0.68 over the 1.57 spring coil OD - the spring rides inside this bore
+    // ---- valve-row casting extents, derived from the bores and discs they hold
+    // (issue #119: with the row spread wide enough for a plug channel the towers
+    // are what stands beside it, so each one is published as its bore plus the
+    // iron it keeps, and heads.js draws exactly that) ----
+    seatMargin: 0.15, // seat insert OD over its own valve disc
+    floorWall: 0.15, // iron the spring-seat floor casts outside the bucket bore
+    collarWall: 0.55, // iron the bucket-bore collar casts outside its bore
     bossClr: 0.05, // cam-bearing running clearance inside each head boss
     coverPlate: 0.7, // cam-cover plate thickness; ceiling = top - coverPlate
   },
@@ -184,6 +192,18 @@ export const SPEC = {
     wallCasting: 0.25, // aluminium a head keeps around the bore it is machined into
     crownAir: 0.5,     // the plug's lowest point stays this far above the TDC crown plane
     seatOff: 3.5,      // consequence, not choice: see PLUG_BOSS_A below
+    // The head iron the plug screws into: a boss cast in the slot between the two
+    // valve towers of its cylinder, bored along the bore axis for the whole
+    // threaded reach and counterbored for the hex. Its flange is overlapped into
+    // both bucket-bore collars: on cyl 1 the collar iron stands 1.3610 cm off the
+    // bore axis and the collar's machined bore face 1.9027, so a 1.75 flange is
+    // fused 0.389 cm into cast iron while keeping 0.1527 cm of air from the bucket
+    // bore it must not choke. The iron left beside the machined bore is 0.4021 to
+    // the seat insert and 0.3757 to the spring floor, both over the 0.25 casting
+    // wall (measured on the drawn meshes in tmp/v12-104-boss.out).
+    boreR: 0.8,        // machined plug bore: thread 0.7 + 0.08 running fit
+    wellR: 1.2,        // counterbore the plug's hex stands in: 1.05 corner + 0.15
+    boss: { flangeR: 1.75, flangeLen: 1.0 }, // flange OD/height fused into the collars
     // The additive tip glow is a sphere of this radius standing on the spark gap (the
     // stack's lowest point) and faded by firingProgress over the burn window only. The
     // value is inherited from the V8's measured derivation; on THIS tree it is verified
@@ -778,3 +798,108 @@ SPEC.oil = {
   pumpClr: 1.6, // the pump body stands this far off the floor, 1.40 below the 11.60 drum OD
   sumpDischargeXs: [0, 12, 18, 24], // bored radially in from the 11.60 drum OD to the gallery: 4/4 hold 0.3
 };
+
+/**
+ * The V12 water jackets and the coolant that keeps going through the heads (issue #125,
+ * slice 2M, derived from issue #8 row A1-G4 as v8 closed it at 647db5d).
+ *
+ * Like SPEC.oil, this table only routes and dimensions cavities: it adds no geometry of
+ * its own, and src/render/coolant.js will draw exactly what src/engine/coolant.js publishes
+ * from it. Every value below is either a published casting plane read off this file or a
+ * cast wall the row claims, and the geometry they place was measured against the drawn iron
+ * before a single number was written down:
+ *
+ *   jacket band  tmp/v12-219-jacket-walk2.out (six-face walk out of every face in 0.02 cm:
+ *                land 0.41, skin 0.47, crown 1.01, floor 1.95 at its thinnest, both ends
+ *                0.45 or more, nothing anywhere under 0.25),
+ *                tmp/v12-223-window-inside.out (65340 samples inside the band: 100.00 %
+ *                casting iron, nearest off-limits volume 0.60 cm),
+ *                tmp/v12-222-window-hardware3.out-window-hardware3.out (0 drawn functional parts inside the
+ *                valley window against 12 oil flank risers inside the outboard one - that
+ *                census is why this build casts one band per bank side and not three)
+ *   head trough  tmp/v12-239-head-fit4.out (the rail band is whole at a 24.40..24.55 and
+ *                splits into 0.60 / 0.65 cm slivers at the oil gallery level 24.60..25.40),
+ *                tmp/v12-250-trough-tall.out (the published shape, all six troughs of each
+ *                bank four ways at a 24.375..24.575: 100 % iron interior, 0 samples in open
+ *                air, gallery cavity 0.125 cm, head deck face 0.125 cm, gasket row 0.125,
+ *                liner 0.49, cam feed cavity 0.70, seat row 0.78, valve row 0.94, head bolt
+ *                1.43), tmp/v12-247-trough-pockets.out (the same six at a 24.40..24.55)
+ *   feed bore    tmp/v12-240-leg-open.out-leg-open.out (no bore 0.35 cm or wider reaches the pocket above
+ *                the gallery: -0.21 into the oil cavity, or 264 samples in open air past
+ *                out 7.00, so the head passage is a deck-level trough under that gallery),
+ *                tmp/v12-241-riser-scan.out-riser-scan.out plus tmp/v12-246-riser-mid.out-riser-mid.out (the 0.70 cm bore
+ *                is legal at every one of the 12 cylinder stations: fore run x 22.82..32.02,
+ *                aft mirror, and four runs x 0.80..10.20, 11.80..21.20 and their mirrors
+ *                between the cam feed riser cavities at x 0, +-11, +-22).
+ *
+ * The walls come in two kinds, the way v8's do: the placement walls (landInCm, skinCm,
+ * bayClrCm, deckBandCm, floorClrCm, railClrCm, throatCm) say where a cavity sits and are
+ * measured to the drawn face, the closure claims (wallMinCm, floorWallCm) say what the row
+ * guarantees and are each published thinner than the iron the walk found behind that face.
+ */
+// The V12 coolant walls, written ONCE (issue #125 slice 2M). Every plane in the table below is a
+// published casting plane plus one of these, so editing a wall moves the water it places instead of
+// leaving the cavity where it was while the table starts claiming something else: the first draft
+// typed each wall twice and the warrant controls read a clean pass on a 0.45 -> -0.2 skin edit
+// (tmp/v12-288-W1-open-air.out). Placement walls are measured to a drawn face; the closure claims
+// are each published thinner than the iron the walk found behind that face.
+const COOLANT_WALLS = {
+  land: 0.4, // cast land between the press-fit liner OD and the water (walk 0.41)
+  skin: 0.45, // casting skin between the water and the valley face of the block (walk 0.47)
+  bay: 0.3, // cast end wall between the jacket and the counter bay mouth
+  deckBand: 1.0, // iron between the jacket crown and the machined deck face (walk 1.01)
+  floorClr: 0.4, // between the jacket floor plane and the crankcase drum it stands over
+  railClr: 0.125, // between the trough roof and the head oil gallery cavity it passes under
+  throat: 0.125, // feed throat bored down from the head's own deck face into the trough
+  railWall: 0.35, // between the trough and the machined inboard face of the head's clamping rail (walk 0.37)
+  wallMin: 0.25, // least wall any jacket or trough face may claim (thinnest walk 0.37)
+  floorWall: 1.5, // wall behind the jacket floor: the walk measured 1.95 at its thinnest
+  bandMin: 0.2, // the narrowest way this row is willing to call a passage
+};
+SPEC.coolant = {
+  // ---- placement walls: where the cavity sits, measured to the drawn face ----
+  landInCm: COOLANT_WALLS.land,
+  skinCm: COOLANT_WALLS.skin,
+  bayClrCm: COOLANT_WALLS.bay,
+  deckBandCm: COOLANT_WALLS.deckBand,
+  floorClrCm: COOLANT_WALLS.floorClr,
+  railClrCm: COOLANT_WALLS.railClr,
+  throatCm: COOLANT_WALLS.throat,
+  railWallCm: COOLANT_WALLS.railWall,
+  // ---- closure claims: each one thinner than the iron measured behind that face ----
+  wallMinCm: COOLANT_WALLS.wallMin,
+  floorWallCm: COOLANT_WALLS.floorWall,
+  bandMinCm: COOLANT_WALLS.bandMin,
+  // ---- the planes the passages are bored between ----
+  linerOdCm: SPEC.block.boreShellRadius + SPEC.block.linerWallCm, // 5.45: liner OD in the bore wall column
+  waterInCm: SPEC.block.boreShellRadius + SPEC.block.linerWallCm + COOLANT_WALLS.land, // 5.85 off the bore axis
+  waterOutCm: SPEC.block.deckHalfWidth - COOLANT_WALLS.skin, // 6.55, under the casting skin
+  jacketFloorA: SPEC.block.caseOuterRadius + COOLANT_WALLS.floorClr, // 12.0 up the bore axis, clear of the drum
+  jacketCrownA: SPEC.block.deckA - COOLANT_WALLS.deckBand, // 23.1, below the deck band
+  jacketXHalfCm: SPEC.block.counterBayHalfX - COOLANT_WALLS.bay, // 30.2, inside the counter bay mouths
+  deckA: SPEC.block.deckA, // 24.1: the block face a riser is bored up to
+  headFloorA: SPEC.block.deckA + SPEC.head.gasketT, // 24.25: the head's own deck face
+  headTroughFloorA: SPEC.block.deckA + SPEC.head.gasketT + COOLANT_WALLS.throat, // 24.375: one throat above the head deck face
+  headCrownA: SPEC.oil.headGalleryA - SPEC.oil.feedDrill - COOLANT_WALLS.railClr, // 24.575: one roof under the gallery cavity floor
+  headTroughHalfXcm: 4.5, // a trough spans its own cylinder station +- 4.5, inside the measured legal runs
+  portHalfXcm: 0.35, // the 0.70 cm feed bore tmp/v12-241-riser-scan.out and tmp/v12-246-riser-mid.out scanned as legal
+  // ---- the bands each bank casts water in ----
+  // filled in right below from the two published water planes, so a band and the planes it is made
+  // of cannot end up being different numbers
+  bands: [],
+  // what this row does NOT model, stated so the open gates are read for what they are
+  // missing rather than as a closed jacket (the way v8 writes its own list).
+  pending: {
+    drawnHoles: [],
+    open: [
+      'outboard band: 12 drawn oil flank risers occupy out 5.85..6.55 at a 12..23.1 (tmp/v12-222-window-hardware3.out), so this build waters the valley half of each bore only and widening it is an oil re-layout, not a coolant number',
+      'the pocket above the head oil gallery (a 25.45..25.85, 100 % iron in tmp/v12-231-head-window.out) is provably there, but no bore 0.35 cm or wider reaches it without cutting the gallery cavity or breaking out of the casting (tmp/v12-240-leg-open.out)',
+      'trough depth: the published head oil gallery (axis SPEC.oil.headGalleryA 25.00 bored at radius SPEC.oil.feedDrill 0.30) and the head gasket leave 0.45 cm, so with the 0.125 cm wall this slice measures against the trough is exactly bandMinCm 0.2 cm tall and its roof and floor walls sit at that 0.125 cm minimum; deepening it means moving SPEC.oil.headGalleryA and re-proving the oil laws, which is an oil re-layout, not a coolant number',
+      'water pump', 'thermostat', 'radiator and hose routes', 'jacket drain',
+      'coolant flow or pressure (nothing in SPEC models a pump drive or a temperature)',
+    ],
+    issues: { outboardBand: '#125', headPocket: '#125', pump: '#125', externalLoop: '#125' },
+  },
+};
+// the one band each bank side casts water in, spelled out of the two published water planes
+SPEC.coolant.bands.push({ id: 'valley', o0: -SPEC.coolant.waterOutCm, o1: -SPEC.coolant.waterInCm });

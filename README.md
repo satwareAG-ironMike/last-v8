@@ -65,15 +65,17 @@ lives):
 
 And the artifact itself, measured at the `v12.0.0` cut (GATES.md row G12's recorded
 run - `tests 111 pass 111 fail 0`), each row pointing at the gate that earned it:
+71736ed (docs(v12-2k): README publishes the counts the recorded runs measured)
 
 | Metric | Value |
 |---|---|
-| Unit tests | 111 pass / 0 fail (`npm test`, `test/v12.test.mjs` + `test/release.test.mjs` are new) |
-| Boot frame | 2235 draw calls, 1280x713, 0 console errors (G9) |
-| PART INSPECTION menu | 187 parts, equal to the count the scene publishes (G10) |
-| Teardown | 149 members separated by the published table, nothing under the floor law (G10) |
-| Materials | 1118 meshes, 31 families, 1173 texture maps, all canvas (G11) |
-| Evidence | `GATES.md` rows G1..G16 (27 rows), recomputable gate-sigs |
+| Unit tests | 150 tests / 144 pass / 0 fail / 6 todo (`npm test`; every todo clause prints what blocks it) |
+| Boot frame | 3567 draw calls, 1280x713, 0 console errors (`npm run smoke`, G9) |
+| PART INSPECTION menu | 281 parts, equal to the 281 menu entries the scene publishes, 12 of them spark plugs (`node --test test/view.test.mjs`, G10) |
+| Teardown | 219 members hoisted 34.251 cm by the published table, nothing under the floor law (`node test/screenshots.mjs`, G10) |
+| Materials | 1790 meshes, 45 families, 1310 texture maps, all canvas (`node test/screenshots.mjs`, G11) |
+| Spark | 12 of 12 in assembled, 12 of 12 in exploded and 6 of 12 in cutaway (the section keeps one bank whole) - plug tips changing the frame at their own crank instant (`node test/screenshots.mjs`, row P2-G3) |
+| Evidence | `GATES.md` rows G1..G16 plus the ten Phase-2 rows, 32 of the 35 rows that declare a gate-sig recompute, of 37 indexed rows (`node scripts/ledger-audit.mjs`) |
 
 ## Run it
 
@@ -163,6 +165,7 @@ label that disagrees with the geometry cannot exist.
 |---|---|
 | `npm test` | the unit gates: V12 architecture, kinematics, timing, ignition, heads, plugs, manifolds, stand, camera rig, view controls, oil, release identity, ledger self-check. The suite prints its own `tests` / `pass` / `fail` / `todo` counts, and `scripts/ledger-run.sh` puts them in the `RECORD` line of every recorded run - this table names the gate, not a copy of that output. The laws still declared `todo` are the open half of GATES.md rows P2-G2 / A2-G2 |
 | `npm run smoke` | the page loads in headless Chromium with zero console errors and a rendered WebGL frame (G9) |
+71736ed (docs(v12-2k): README publishes the counts the recorded runs measured)
 | `node test/controls.smoke.mjs` | G10: every control driven through real CDP mouse/key events (V8 row: G6) |
 | `node test/screenshots.mjs` | G11: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/` (V8 row: G7) |
 | `node scripts/ledger-audit.mjs` | recomputes every `gate-sig` from the recipe and resolves every cited `output-sha256` to the file it names |

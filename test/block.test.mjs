@@ -79,9 +79,9 @@ test('inboard webs bridge the banks with exact tangency at the void edge', () =>
 });
 
 test('liner bottom is buried in the drum wall, not floating in the bay', () => {
-  const a = idHalfDepth(B.boreShellRadius + 0.15); // liner OD slips 0.15 into the walls
+  const a = idHalfDepth(B.boreShellRadius + B.linerWallCm); // the liner OD slips into the walls
   // just above the ID crossing the liner OD sits inside the casting annulus
-  const r = Math.hypot(a + 0.5, B.boreShellRadius + 0.15);
+  const r = Math.hypot(a + 0.5, B.boreShellRadius + B.linerWallCm);
   assert.ok(r > ID && r < OD, `liner embed point r=${r} not in annulus`);
   // liner top is flush with the deck
   assert.ok(near(B.deckA, SPEC.head.seatA), 'liner top must end at the deck/seat plane');
@@ -127,12 +127,50 @@ test('union sanity: every block solid family is anchored on the drum shell', () 
 });
 
 // ---- derived from issue #8 row A1-G4 (closed water jackets, coolant through the heads)
-test('A1-G4 derived for V12: SPEC publishes the walls a water jacket is cast in, so a jacket has a land, a skin, a web, a floor plane and a crown plane', { todo: true }, () => {
+// Slice 2M (issue #125) closes the todo: every plane below was measured on the drawn tree first -
+// the jacket band and its six walls in tmp/v12-219-jacket-walk2.out, tmp/v12-222-window-hardware3.out, tmp/v12-223-window-inside.out, the head troughs and
+// their feed bores in tmp/v12-240-leg-open.out, tmp/v12-241-riser-scan.out, tmp/v12-246-riser-mid.out, tmp/v12-247.
+test('A1-G4 derived for V12: SPEC publishes the walls a water jacket is cast in, so a jacket has a land, a skin, a web, a floor plane and a crown plane', () => {
   const C = SPEC.coolant;
+  const H = SPEC.head;
+  const OIL = SPEC.oil;
   assert.ok(C, `SPEC.coolant is ${JSON.stringify(C)} on this tree: a closed water jacket has no land, skin, web, jacket floor or crown plane to be cast to, and no coolant passage to carry through the heads. Issue #8's v8 row A1-G4 closes on exactly this row plus the block and head casting built to it (measured here: grep -niE "jacket|coolant|water" src/ hits nothing in src/engine or src/render but a gauge label)`);
   for (const k of ['landInCm', 'waterOutCm', 'waterInCm', 'floorClrCm', 'floorWallCm', 'deckBandCm', 'jacketFloorA', 'jacketCrownA'])
     assert.ok(typeof C[k] === 'number' && C[k] > 0, `SPEC.coolant.${k} is ${JSON.stringify(C[k])}: a casting wall a jacket is closed by has to be a positive number`);
   assert.ok(C.waterOutCm - C.waterInCm > 0.5, `the jacket would be ${C.waterOutCm - C.waterInCm} cm wide between land and skin: no water`);
+  // Every plane is a published casting plane plus a published cast wall, so the jacket cannot be
+  // moved by editing one number into a place the drawn iron does not have.
+  assert.ok(near(B.linerWallCm, 0.15), `SPEC.block.linerWallCm is ${B.linerWallCm}: the drawn liner wall this tree presses into the bore wall columns is 0.15 (src/render/block.js, test/support/oil-iron.mjs)`);
+  assert.ok(near(C.linerOdCm, B.boreShellRadius + B.linerWallCm), `the water land has to start at the press-fit liner OD: boreShellRadius ${B.boreShellRadius} + linerWallCm ${B.linerWallCm} = ${B.boreShellRadius + B.linerWallCm}, SPEC says ${C.linerOdCm}`);
+  assert.ok(near(C.waterInCm, C.linerOdCm + C.landInCm), `water starts ${C.waterInCm} off the bore axis, the liner OD is ${C.linerOdCm} and the cast land claims ${C.landInCm}`);
+  assert.ok(near(C.waterOutCm, B.deckHalfWidth - C.skinCm), `water stops at ${C.waterOutCm} out, the deck face is ${B.deckHalfWidth} wide and the casting skin claims ${C.skinCm}`);
+  assert.ok(near(C.jacketFloorA, B.caseOuterRadius + C.floorClrCm), `the jacket floor plane is ${C.jacketFloorA}, the crankcase drum stands ${B.caseOuterRadius} and the clearance under the jacket claims ${C.floorClrCm}`);
+  assert.ok(near(C.jacketCrownA, B.deckA - C.deckBandCm), `the jacket crown is ${C.jacketCrownA}, the machined deck face is ${B.deckA} and the deck band claims ${C.deckBandCm}`);
+  assert.ok(near(C.jacketXHalfCm, B.counterBayHalfX - C.bayClrCm), `the jacket ends at x ${C.jacketXHalfCm}, the counter bay mouth opens at ${B.counterBayHalfX} and the end wall claims ${C.bayClrCm}`);
+  // the closure claims the row measures: each one thinner than the iron the walk found behind it
+  // (tmp/v12-219-jacket-walk2.out: land 0.41, skin 0.47, crown 1.01, floor 1.95 min, ends >= 0.45)
+  assert.ok(C.wallMinCm > 0 && C.wallMinCm < C.landInCm && C.wallMinCm < C.skinCm, `wallMinCm ${C.wallMinCm} has to stand under both the land (${C.landInCm}) and the skin (${C.skinCm}) it is the closure claim for`);
+  assert.ok(C.floorWallCm > 0 && C.floorWallCm < 1.95, `the jacket floor walk measured 1.95 cm of iron as its thinnest point (tmp/v12-219-jacket-walk2.out), so the row may not claim ${C.floorWallCm} of wall below the floor plane`);
+  assert.ok(C.bandMinCm > 0 && C.bandMinCm <= C.waterOutCm - C.waterInCm, `a way narrower than ${C.bandMinCm} is not called a passage, and the jacket band is ${C.waterOutCm - C.waterInCm} wide`);
+  assert.ok(C.railWallCm > 0 && C.railWallCm < 0.37, `the trough's rail-side wall is claimed at ${C.railWallCm}: tmp/v12-250-trough-tall.out walked 0.37 cm of iron between the water and the machined inboard face of the head rail, so the row may not claim more`);
+  // the head half: a deck-level trough per cylinder, bored under the published head oil gallery
+  assert.ok(near(C.headFloorA, B.deckA + H.gasketT), `the head's own deck face is ${B.deckA} + ${H.gasketT} of gasket = ${B.deckA + H.gasketT}, SPEC says ${C.headFloorA}`);
+  assert.ok(near(C.headCrownA, OIL.headGalleryA - OIL.feedDrill - C.railClrCm), `the trough roof is ${C.headCrownA}: the head gallery axis sits at ${OIL.headGalleryA} bored at radius ${OIL.feedDrill}, so its cavity floor is ${OIL.headGalleryA - OIL.feedDrill} and the roof clearance claims ${C.railClrCm}`);
+  assert.ok(near(C.headTroughFloorA, C.headFloorA + C.throatCm), `the trough floor is ${C.headTroughFloorA}: it is the head deck face ${C.headFloorA} plus the ${C.throatCm} cm feed throat bored down from it`);
+  // Both walls that bound the trough in `a` are the 0.125 cm walk target this slice measured
+  // against everywhere: tmp/v12-250-trough-tall.out-trough-tall.out reads 0.125 cm of iron from the floor down to
+  // the head's own deck face and 0.125 cm from the roof up to the gallery cavity. So the passage is
+  // exactly as tall as the published oil layout allows, which is what the pending line names.
+  assert.ok(near(C.railClrCm, 0.125) && near(C.throatCm, 0.125), `the trough is closed by a ${C.throatCm} cm floor wall and a ${C.railClrCm} cm roof wall: the walk measured 0.125 cm of iron on both faces (tmp/v12-250-trough-tall.out), so the row may not claim more`);
+  const troughHeight = C.headCrownA - C.headTroughFloorA;
+  assert.ok(troughHeight + 1e-9 >= C.bandMinCm, `the trough would be ${troughHeight} cm tall between its floor ${C.headTroughFloorA} and its roof ${C.headCrownA}: below the ${C.bandMinCm} cm way this row is willing to call a passage`);
+  assert.ok(C.pending.open.some((l) => /headGalleryA/.test(l)), `SPEC.coolant.pending.open has to name the published plane that caps the trough depth (${JSON.stringify(C.pending.open)})`);
+  assert.ok(C.headTroughHalfXcm > C.portHalfXcm, `a trough ${C.headTroughHalfXcm} cm half-wide has to be wider than the ${C.portHalfXcm} cm half-width of the bore that feeds it`);
+  // the valley side only: the outboard band carries the 12 drawn oil flank risers (tmp/v12-222-window-hardware3.out)
+  assert.equal(C.bands.length, 1, `this build casts one jacket band per bank side; the outboard band is in SPEC.coolant.pending, not in the network`);
+  assert.equal(C.bands[0].id, 'valley', `the band has to be the valley side, measured free of drawn hardware in tmp/v12-222-window-hardware3.out`);
+  assert.ok(near(C.bands[0].o0, -C.waterOutCm) && near(C.bands[0].o1, -C.waterInCm), `the valley band spans out ${C.bands[0].o0}..${C.bands[0].o1}, want ${-C.waterOutCm}..${-C.waterInCm}`);
+  assert.ok(Array.isArray(C.pending.open) && C.pending.open.length > 0, `SPEC.coolant.pending.open is ${JSON.stringify(C.pending.open)}: what this row does not model has to be stated in the table that places the water`);
 });
 
 test('renderer instantiation: block builds as one group inside the design envelope', async () => {

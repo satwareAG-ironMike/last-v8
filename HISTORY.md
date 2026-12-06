@@ -93,3 +93,14 @@ The V8 ledger rows G1..G7 stay verbatim - `scripts/ledger-name-evidence.py
 --prove` pins them against commit `345f71f` - and the V12 work closed into the
 same file as G8..G11, including the row that honestly declares which V8
 screenshot hashes the browser-gate re-runs overwrote.
+
+Phase 2 is the same work done a second time on purpose. The V8 rows G1..G16 and the annotated
+`v8.0.0` are frozen, and `v12` was recreated from `v12.0.0` behind a ruleset that forbids direct
+push, force push, delete and an unreviewed merge. Nothing was merged or cherry-picked across: the
+V8 evidence was re-derived on the V12's own rows - twelve cylinders, 60-degree spacing, 24 lobes,
+nine journals per DOHC cam, counts measured off the live scene - which is how the cam-bearing
+shells and caps, the ledger self-check laws, the re-proportioned valve row with a bored plug boss
+per cylinder and the twelve drawn spark plugs each arrived with their own measurement and their own
+negative controls. Where a claim cannot be measured on this tree it is written as a blocked `todo`
+clause that prints its audit - coolant jackets, the crank's own oil drilling, follower contact, the
+section plane that keeps no plug - instead of being loosened until it passes.

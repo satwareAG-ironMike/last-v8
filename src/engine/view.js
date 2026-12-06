@@ -23,10 +23,12 @@
 //
 //    which is exactly what a service manual draws, and what makes an exploded
 //    view legible rather than a pile.
-import { SPEC, bankOut, bankUp } from './spec.js';
+import { SPEC, bankOut, bankUp, bankPoint } from './spec.js';
+import { plugStack } from './plug.js';
 
 const V = SPEC.view;
 const OIL = SPEC.oil;
+const COOL = SPEC.coolant;
 
 // ---------------------------------------------------------------- vectors ----
 // Plain arrays: cm, world frame (X = crank axis, Z up). Same convention as
@@ -41,6 +43,55 @@ export const proj = dot;
 
 // ---------------------------------------------------------------- cutaway ----
 /**
+ * Azimuth arcs a section plane through the crank axis may stand in.
+ *
+ * One convention, the one cutawaySpecs already publishes: azimuthDeg = atan2(normal.y, normal.z), so
+ * normal = (0, sin th, cos th) and a point p is on the kept side where f(th) = sin th * p.y +
+ * cos th * p.z is positive. Writing f(th) = r * sin(th + a) with r = hypot(p.y, p.z) and
+ * a = atan2(p.z, p.y), the points standing at least `clear` cm off the face are exactly
+ * th in [-a + asin(clear / r), 180 - a - asin(clear / r)].
+ */
+const DEG = (r) => (r * 180) / Math.PI;
+const keepArc = (p, clear) => {
+  const r = Math.hypot(p.y, p.z);
+  const a = Math.atan2(p.z, p.y);
+  const s = Math.asin(Math.min(1, clear / r));
+  return { fromDeg: DEG(-a + s), toDeg: DEG(Math.PI - a - s), radiusCm: r, containsDeg: DEG(-a), point: p };
+};
+// the camera's own half has to stay the removed one, with the same clearance so a clamp can never
+// park the eye on the section face: f(th) <= -clear  <=>  th in [180 - a + s, 360 - a - s]
+const clippedArc = (p, clear) => {
+  const r = Math.hypot(p.y, p.z);
+  const a = Math.atan2(p.z, p.y);
+  const s = Math.asin(Math.min(1, clear / r));
+  return { fromDeg: DEG(Math.PI - a + s), toDeg: DEG(2 * Math.PI - a - s), radiusCm: r, containsDeg: DEG(-a), point: p };
+};
+export const inArc = (th, arc) => {
+  const width = (((arc.toDeg - arc.fromDeg) % 360) + 360) % 360;
+  const off = (((th - arc.fromDeg) % 360) + 360) % 360;
+  return off <= width + 1e-9;
+};
+export const signedOff = (th, centre) => (((th - centre + 180) % 360) + 360) % 360 - 180;
+
+/**
+ * The section's admissible azimuths for one camera pose, measured against the plugs this tree draws.
+ * A flash can only be pictured in CUTAWAY for a plug the plane keeps, and the glow sphere must not be
+ * sliced in half, so at least one bank's spark gap has to stand `SPEC.plug.glowR` clear of the face
+ * while the camera itself stays in the removed half.
+ */
+export function cutawayWindow(pose = {}) {
+  const pos = pose.eye ?? V.homePos;
+  const target = pose.target ?? V.homeTarget;
+  const glow = SPEC.plug.glowR;
+  const st = plugStack();
+  const banks = Object.keys(SPEC.banks).map((id) => {
+    const p = bankPoint(id, st.bottom, 0, 0);
+    return { bank: id, ...keepArc(p, glow) };
+  });
+  const eye = clippedArc({ y: pos[1] - target[1], z: pos[2] - target[2] }, glow);
+  return { glowCm: glow, banks, eye, admissibleAt: (th) => banks.some((b) => inArc(th, b)) && inArc(th, eye) };
+}
+/**
  * The cutaway plane.
  *
  * A plane through the crank centreline has no X term in its normal (the crank
@@ -51,7 +102,9 @@ export const proj = dot;
  * The azimuth is not chosen by taste: it is the home view's own direction. The
  * eye-to-focus vector is projected into the YZ plane and flipped, so the half
  * space the camera is standing in is the one that gets cut away, and the section
- * face turns towards the camera that asked for it.
+ * face turns towards the camera that asked for it - unless the plugs this tree
+ * draws cannot survive that cut, in which case cutawayWindow() turns it to the
+ * nearest azimuth that keeps one bank's spark gap whole (issue #133).
  *
  * three clips the half space where normal.p + constant < 0 (the kept side is
  * where it is positive), so the normal points AWAY from the camera.
@@ -61,7 +114,29 @@ export function cutawaySpecs(opts = {}) {
   const target = opts.target ?? V.homeTarget;
   const eyeToFocus = [pos[0] - target[0], pos[1] - target[1], pos[2] - target[2]];
   const lateral = norm([0, eyeToFocus[1], eyeToFocus[2]]);
-  const normal = [-lateral[0], -lateral[1], -lateral[2]]; // points into the kept half
+  const raw = [-lateral[0], -lateral[1], -lateral[2]]; // the camera's own direction, into the kept half
+  const wantedDeg = (Math.atan2(raw[1], raw[2]) * 180) / Math.PI;
+  const win = cutawayWindow({ eye: pos, target });
+  // The camera's direction is used as-is whenever the plugs can survive it. When they cannot, the
+  // face turns to the nearest azimuth that keeps one bank whole - a boundary is the only candidate,
+  // because every constraint here is one arc and the nearest admissible azimuth to a forbidden one
+  // lies on an arc boundary.
+  let azimuthDeg = wantedDeg;
+  let clamped = false;
+  let admissible = win.admissibleAt(wantedDeg);
+  if (!admissible) {
+    const bounds = win.banks.flatMap((b) => [b.fromDeg, b.toDeg]).concat([win.eye.fromDeg, win.eye.toDeg]);
+    const legal = bounds
+      .filter((th) => win.admissibleAt(th))
+      .sort((a, b) => Math.abs(signedOff(a, wantedDeg)) - Math.abs(signedOff(b, wantedDeg)));
+    if (legal.length) {
+      azimuthDeg = ((legal[0] + 180) % 360 + 360) % 360 - 180; // the published azimuth convention
+      clamped = true;
+      admissible = true;
+    }
+  }
+  const th = (azimuthDeg * Math.PI) / 180;
+  const normal = [0, Math.sin(th), Math.cos(th)];
   const lift = opts.lift ?? 0;
   // the plane passes through the crank axis; when the assembly is hoisted by the
   // explode lift, the cut follows the assembly instead of cutting through mid-part
@@ -70,7 +145,11 @@ export function cutawaySpecs(opts = {}) {
     normal,
     constant,
     lift,
-    azimuthDeg: (Math.atan2(normal[1], normal[2]) * 180) / Math.PI,
+    azimuthDeg,
+    wantedDeg, // the camera's own lateral azimuth, before the window
+    clamped, // true when the camera wanted a cut the drawn plugs cannot survive
+    admissible, // false when no azimuth keeps a plug bank whole AND keeps the camera removed
+    azimuthWindow: { glowCm: win.glowCm, banks: win.banks, eye: win.eye },
     // which side survives: the far side from the home eye
     keeps: (p) => dot(normal, p) + constant >= 0,
     source: 'SPEC.view.homePos/homeTarget projected into the YZ plane (the plane contains the crank axis)',
@@ -145,8 +224,9 @@ const rule = (re, family, stage) => ({ re, family, stage });
  * webs and support columns, cylinder liners (press-fit in the bore tunnel), the
  * main bearing necks/shells of the case itself (main-neck-*), the pan rails, which
  * are cast integral with the block, and the oil drillings bored in the casting
- * (oil-gallery, oil-sump-*, oil-main-*, oil-flank-*): a hole cannot be separated
- * from the metal it is bored in.
+ * (oil-gallery, oil-sump-*, oil-main-*, oil-flank-*) and the coolant passages cast or bored in
+ * it (coolant-jacket-*, coolant-port-cyl*-block): a hole cannot be separated from the metal it
+ * is bored in.
  */
 export function explodeRules() {
   return [
@@ -160,6 +240,11 @@ export function explodeRules() {
     rule(/^rod-cyl\d+$/, (n) => `bank-${partBank(n)}`, 1),
     rule(/^piston-cyl\d+$/, (n) => `bank-${partBank(n)}`, 2),
     rule(/^gasket-[LR]$/, (n) => `bank-${partBank(n)}`, 3),
+    // A spark plug is threaded into the head casting through the bored plug boss
+    // (issue #119), so it leaves with that head: same family, same stage. Siblings of
+    // one level get one distance from explodeOffsets(), which is what makes the plug
+    // and its head travel together - measured in test/view.test.mjs.
+    rule(/^plug-cyl\d+$/, (n) => `bank-${partBank(n)}`, 4),
     rule(/^head-[LR]$/, (n) => `bank-${partBank(n)}`, 4),
     rule(/^valve-cyl\d+-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 5),
     rule(/^spring-cyl\d+-(intake|exhaust)$/, (n) => `bank-${partBank(n)}`, 6),
@@ -197,6 +282,13 @@ export function explodeRules() {
     rule(/^oil-(head|cross|cam)-/, (n) => `bank-${partBank(n)}`, 4),
     rule(/^oil-rod-cyl\d+$/, (n) => `bank-${partBank(n)}`, 1),
     rule(/^oil-(pump|pickup)$/, 'down', 5),
+
+    // Coolant passages (issue #125 slice 2M). Same law as the drillings: a water passage cast
+    // or bored in the reference casting - the jackets and the block half of each feed bore -
+    // gets no rule, and each head's trough plus its throat leaves with that head at the head's
+    // stage, so a hoisted head carries the water holes bored in it instead of leaving them
+    // hanging where the head was.
+    rule(/^coolant-(port-cyl\d+-head|trough-)/, (n) => `bank-${partBank(n)}`, 4),
   ];
 }
 
@@ -328,10 +420,10 @@ export function mountClearLift(box, shift, mount, at = 0, clearance = SPEC.stand
 // --------------------------------------------------------------- inspection ---
 /** Human-readable identity of a pickable part, read from its name. */
 export function partLabel(name) {
-  const perCyl = /^(piston|rod|valve|spring|bucket)-cyl(\d+)(?:-(intake|exhaust))?$/.exec(name);
+  const perCyl = /^(piston|rod|valve|spring|bucket|plug)-cyl(\d+)(?:-(intake|exhaust))?$/.exec(name);
   if (perCyl) {
     const c = SPEC.cylinders.find((k) => k.num === Number(perCyl[2]));
-    const what = { piston: 'Piston', rod: 'Connecting rod', valve: 'Valve', spring: 'Valve spring', bucket: 'Spring bucket (tappet)' }[perCyl[1]];
+    const what = { piston: 'Piston', rod: 'Connecting rod', valve: 'Valve', spring: 'Valve spring', bucket: 'Spring bucket (tappet)', plug: 'Spark plug' }[perCyl[1]];
     const side = perCyl[3] ? ` ${perCyl[3]}` : '';
     const station = c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank, fire ${c.powerTDC}\u00b0` : '';
     return `${what} - cylinder ${perCyl[2]}${side} - ${station}`;
@@ -401,6 +493,22 @@ export function partLabel(name) {
     const c = SPEC.cylinders.find((k) => k.num === Number(rodFeed[1]));
     return `Rod bearing oil feed - cylinder ${rodFeed[1]} - ${c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank` : ''} (${OIL.feedDrill} cm drilling through the crank to the ${SPEC.rod.bigEndRadius} cm big end)`;
   }
+  // The coolant network (issue #125 slice 2M). Labels are generated from SPEC.coolant the way
+  // the oil ones come from SPEC.oil: a passage that moves cannot leave a menu entry naming a
+  // number the table no longer publishes.
+  const jacket = /^coolant-jacket-([LR])-(\w+)$/.exec(name);
+  if (jacket)
+    return `Water jacket - ${jacket[1] === 'L' ? 'left' : 'right'} bank ${jacket[2]} side (water at ${COOL.waterInCm}-${COOL.waterOutCm} cm off the bore axis, cast from along ${COOL.jacketFloorA} to ${COOL.jacketCrownA}, ${COOL.skinCm} cm casting skin, every wall claims at least ${COOL.wallMinCm} cm)`;
+  const port = /^coolant-port-cyl(\d+)-(block|head)$/.exec(name);
+  if (port) {
+    const side = partBank(name) === 'L' ? 'left' : 'right';
+    return port[2] === 'block'
+      ? `Cylinder ${port[1]} coolant feed bore - ${side} bank block riser (${(COOL.deckA - COOL.jacketCrownA).toFixed(2)} cm climbed through the deck band from the jacket crown at along ${COOL.jacketCrownA}, ${2 * COOL.portHalfXcm} cm wide)`
+      : `Cylinder ${port[1]} coolant feed bore - ${side} bank head throat (from the head deck face down ${COOL.throatCm} cm to the trough floor at along ${COOL.headTroughFloorA}, ${2 * COOL.portHalfXcm} cm wide)`;
+  }
+  const trough = /^coolant-trough-cyl(\d+)$/.exec(name);
+  if (trough)
+    return `Deck coolant trough - cylinder ${trough[1]} (${COOL.headTroughFloorA}-${COOL.headCrownA} cm, bored under the head's ${SPEC.oil.headGalleryA} cm oil gallery, ${2 * COOL.headTroughHalfXcm} cm across its station)`;
   if (/^liner-cyl/.test(name)) return `Cylinder liner - cylinder ${name.slice(9)}`;
   if (/^column-/.test(name)) return `Bank support column (${name})`;
   if (/^web-/.test(name)) return `Block web (${name})`;

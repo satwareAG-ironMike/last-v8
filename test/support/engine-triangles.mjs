@@ -11,6 +11,7 @@ import { createValvetrain } from '../../src/render/valvetrain.js';
 import { createHeads } from '../../src/render/heads.js';
 import { createManifolds } from '../../src/render/manifolds.js';
 import { createOil } from '../../src/render/oil.js';
+import { createCoolant } from '../../src/render/coolant.js';
 import { createDrive } from '../../src/render/drive.js';
 
 export const TRI_CELL = 4.0;
@@ -28,6 +29,7 @@ export function engineUnits(materials) {
     heads: createHeads(materials).group,
     manifolds: createManifolds(materials).group,
     oil: createOil(materials).group,
+    coolant: createCoolant(materials).group,
     drive: createDrive(materials).group,
   };
 }

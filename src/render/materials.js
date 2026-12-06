@@ -364,6 +364,10 @@ export function createMaterials() {
   mk('brass', { color: 0xb99a52, metalness: 1, roughness: 0.28, envMapIntensity: 1.4 });
   mk('ceramic', { color: 0xd8d2c4, metalness: 0.05, roughness: 0.55, envMapIntensity: 0.6 });
   mk('oilFilm', { color: 0x2a2418, metalness: 0.2, roughness: 0.35, envMapIntensity: 0.7 });
+  // The drawn coolant cavities (issue #125 slice 2M): a passage is a hole, so it reads as a
+  // translucent volume that lets the viewer see how far the water reaches when the cutaway opens
+  // on it. Double-sided: the inside of a cavity is what the section shows.
+  mk('coolant', { color: 0x2e7d8c, metalness: 0.1, roughness: 0.4, envMapIntensity: 1.1, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
 
   // decals / dials (colour maps)
   const hazard = M.paintedYellow;
@@ -393,7 +397,19 @@ export function createMaterials() {
   M.dialTorque = new THREE.MeshStandardMaterial({ name: 'dialTorque', map: tex(dialCanvas({ label: 'TORQUE', unit: 'Nm', max: 400, ticks: 9, redline: 0.95 }), { repeat: 1, srgb: true }), metalness: 0.1, roughness: 0.55 });
 
   // spark / combustion glow, additive
-  M.spark = new THREE.MeshBasicMaterial({ name: 'spark', color: 0xfff3c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  //
+  // The spark family is the one family not answered by the depth test. Its sphere stands on
+  // the spark gap, which is the lowest point of the published plug stack (src/render/plugs.js
+  // builds it at bankPoint(cyl.bank, st.bottom, 0, x) and that point sits inside the
+  // plug's own nose (SPEC.plug.nose r 0.45 / rTip 0.3) and electrode (r 0.25 / rTip 0.15)
+  // segments, so a depth test rejects every fragment of the light the housing contains.
+  // Measured over the twelve tips in EXPLODED, one lit at a time against an all-dark
+  // reference frame read through a THREE.WebGLRenderTarget: 3 of 12 read with the test on,
+  // 9 of 12 with it off (tmp/probe-spark-pixels9.mjs, tmp/v12-141-probe-spark9.out; the same
+  // split the V8 measured 3-of-8 / 8-of-8 and published depth-test-free under issue #52).
+  // Light is not occluded by the housing it emits from. flame and exhaustGlow are effects
+  // inside the chamber and the ports and stay depth-tested.
+  M.spark = new THREE.MeshBasicMaterial({ name: 'spark', color: 0xfff3c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
   M.flame = new THREE.MeshBasicMaterial({ name: 'flame', color: 0xff9a3c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   M.exhaustGlow = new THREE.MeshBasicMaterial({ name: 'exhaustGlow', color: 0xff6a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 

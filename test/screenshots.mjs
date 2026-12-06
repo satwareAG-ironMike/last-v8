@@ -22,6 +22,7 @@
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
 import { ROOT, withPage } from './support/browser.mjs';
+import { coolantNetwork } from '../src/engine/coolant.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -316,6 +317,7 @@ const MEASURE = `(async () => {
   const mapKinds = {};
   let meshCount = 0, noMaterial = 0, nonStandard = 0, mapsTotal = 0;
   const notCanvas = [];
+  const glowRows = [];
   v.scene.traverse((o) => {
     if (!o.isMesh) return;
     meshCount += 1;
@@ -323,7 +325,15 @@ const MEASURE = `(async () => {
     for (const mt of list) {
       if (!mt) { noMaterial += 1; continue; }
       typeCounts[mt.type] = (typeCounts[mt.type] || 0) + 1;
-      if (!mt.isMeshStandardMaterial) nonStandard += 1;
+      if (!mt.isMeshStandardMaterial) {
+        nonStandard += 1;
+        glowRows.push({
+          mesh: o.name || '(unnamed)', material: mt.name || '(unnamed)', type: mt.type,
+          additive: mt.blending === THREE.AdditiveBlending, transparent: !!mt.transparent,
+          depthWriteOff: mt.depthWrite === false, depthTest: mt.depthTest !== false,
+          color: mt.color ? mt.color.getHex() : null,
+        });
+      }
       const key = mt.name || '(unnamed)';
       let f = fams.get(key);
       if (!f) {
@@ -347,9 +357,23 @@ const MEASURE = `(async () => {
     name: x.name, type: x.type, meshes: x.meshes, metalness: x.metalness, roughness: x.roughness,
     maps: x.maps, canvasMaps: x.canvasMaps,
   }));
+  // The additive families the app publishes, read off its own live material set: the
+  // Node side derives the PBR exemption from this, so the law cannot drift from
+  // src/render/materials.js the way a hand-copied list does.
+  const glowFamilies = {};
+  for (const [key, mt] of Object.entries(v.materials || {})) {
+    if (!mt || mt.isMeshStandardMaterial) continue;
+    glowFamilies[key] = {
+      type: mt.type, additive: mt.blending === THREE.AdditiveBlending, transparent: !!mt.transparent,
+      depthWriteOff: mt.depthWrite === false, depthTest: mt.depthTest !== false,
+      color: mt.color ? mt.color.getHex() : null, meshes: 0,
+    };
+  }
+  for (const g of glowRows) if (glowFamilies[g.material]) glowFamilies[g.material].meshes += 1;
   const mats = {
     meshCount, noMaterial, nonStandard, mapsTotal, families: famRows.length,
     types: typeCounts, mapKinds, notCanvas, rows: famRows,
+    glow: glowRows, glowFamilies, cyls: S.cylinders.map((c) => c.num),
   };
 
   return {
@@ -368,6 +392,180 @@ const MEASURE = `(async () => {
     },
   };
 })()`;
+
+// ---- page-side: the plug tip flash, as a frame differential, one plug at a time ------
+// For every cylinder the app is put at THAT cylinder's own spark instant (src/engine/
+// ignition.js sparkAngle), the published caller (src/main.js:247 plugs.update) writes the
+// twelve tip opacities, the other eleven are darkened, and the frame is compared against
+// the identical pose with this plug's tip dark as well. The animation loop is stopped for
+// the pair so nothing moves between the two reads, and a third read of the same darkened
+// pose is this run's noise control.
+//
+// Three measurement facts bought this shape:
+//   - the pair has to be read from the renderer's own call inside the same task. A
+//     readPixels of an animation-frame buffer returned byte-identical frames while a tip
+//     was lit, dark, hidden or scaled 6x (tmp/probe-spark-pixels.mjs, tmp/probe-spark-pixels2.mjs);
+//     render-then-readPixels in one task is live (tmp/v12-153-probe-gatepath5.out: 12 of 12
+//     plugs change the frame in ASSEMBLED and 12 of 12 in EXPLODED at 1280x713).
+//   - readPixels rows are bottom-up while Vector3.project NDC is top-down. Converting the
+//     tip centre in the framebuffer's own row order is what makes the locality clause hold:
+//     with the naive conversion the brightest change read 193 px away from the plug that
+//     caused it (tmp/v12-152-probe-gatepath4.out) instead of 0.1..2.1 px (tmp/v12-153-probe-gatepath5.out).
+//   - the rasteriser is reproducible but not always: two identical darkened renders differed
+//     on 7524 of 912,640 samples once (tmp/v12-153-probe-gatepath5.out, cyl 4 exploded), and
+//     an earlier run read 5455 changed pixels for a tip worth 7 (tmp/v12-149-probe-gatepath.out,
+//     not reproducible in tmp/v12-150-probe-gatepath2.out). So the differential is re-measured
+//     up to three times until every changed pixel lies on the plug that was lit.
+const SPARKPIX = `((viewName) => {
+  const v = window.__v12, THREE = v.THREE, S = v.SPEC;
+  const lum = (b, i) => 0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2];
+  const read = () => {
+    v.renderer.render(v.scene, v.camera);
+    const gl = v.renderer.getContext();
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return { px, w, h };
+  };
+  return (async () => {
+    const { sparkAngle } = await import('/src/engine/ignition.js');
+    v.stop();
+    const tips = new Map();
+    for (const c of S.cylinders) {
+      let holder = null;
+      v.engine.traverse((o) => { if (!holder && o.isGroup && o.name === 'plug-cyl' + c.num) holder = o; });
+      let tip = null;
+      if (holder) holder.traverse((o) => { if (o.isMesh && o.userData.kind === 'spark glow') tip = tip || o; });
+      if (tip) tips.set(c.num, tip);
+    }
+    const rpm = v.state.rpm, thr = v.state.throttle, advance = v.state.advance().total;
+    // the plane the renderer clips with, read off a material it actually clips
+    let plane = null;
+    v.engine.traverse((o) => {
+      if (plane || !o.isMesh || !o.material) return;
+      const cp = o.material.clippingPlanes;
+      if (cp && cp.length === 1) plane = { normal: cp[0].normal.toArray().map((x) => Math.round(x * 1e4) / 1e4), constant: Math.round(cp[0].constant * 1e4) / 1e4, mat: o.material.name };
+    });
+    const planeObj = plane ? new THREE.Plane(new THREE.Vector3(...plane.normal), plane.constant) : null;
+    const camPos = new THREE.Vector3(); v.camera.getWorldPosition(camPos);
+    const out = [];
+    for (const c of S.cylinders) {
+      const tip = tips.get(c.num);
+      if (!tip) continue;
+      const theta = sparkAngle(c, rpm, thr);
+      tip.updateWorldMatrix(true, false);
+      const world = new THREE.Vector3().setFromMatrixPosition(tip.matrixWorld);
+      const ndc = world.clone().project(v.camera);
+      tip.material.opacity = 0;
+      let got = null, attempts = 0;
+      while (attempts < 3 && !(got && got.changed > 0 && got.within === got.changed)) {
+        attempts += 1;
+        v.state.theta = theta;
+        v.plugs.update(theta, advance);
+        for (const [n, t] of tips) if (n !== c.num) t.material.opacity = 0;
+        tip.material.opacity = 1;
+        const a = read();
+        tip.material.opacity = 0;
+        const b = read();
+        const again = read();
+        let changed = 0, within = 0, maxDelta = 0, peakPx = null, noise = 0;
+        for (let i = 0; i < a.px.length; i += 4) {
+          const d = Math.abs(lum(a.px, i) - lum(b.px, i));
+          if (d > 0) {
+            changed += 1;
+            const q = i / 4;
+            const dq = Math.hypot((q % a.w) - (ndc.x * 0.5 + 0.5) * a.w, Math.floor(q / a.w) - (ndc.y * 0.5 + 0.5) * a.h);
+            if (dq <= 12) within += 1;
+            if (d > maxDelta) { maxDelta = d; peakPx = Math.round(dq * 10) / 10; }
+          }
+        }
+        for (let i = 0; i < b.px.length; i += 4) if (Math.abs(lum(b.px, i) - lum(again.px, i)) > 0) noise += 1;
+        got = {
+          changed, within, maxDelta: Math.round(maxDelta), peakPx, noise,
+          buffer: a.w + 'x' + a.h,
+          tipPx: [Math.round((ndc.x * 0.5 + 0.5) * a.w), Math.round((ndc.y * 0.5 + 0.5) * a.h)],
+        };
+      }
+      out.push({
+        cyl: c.num,
+        theta: Math.round(theta * 100) / 100,
+        attempts,
+        material: tip.material.name,
+        depthTest: tip.material.depthTest,
+        tipCm: world.toArray().map((x) => Math.round(x * 10) / 10),
+        tipDistCm: Math.round(world.distanceTo(camPos) * 10) / 10,
+        planeDistCm: planeObj ? Math.round(planeObj.distanceToPoint(world) * 100) / 100 : null,
+        ...got,
+      });
+    }
+    // hand the twelve tips back to the product's own firing law and restart the loop
+    v.plugs.update(v.state.theta, advance);
+    v.start();
+    const one = [...tips.values()][0];
+    return {
+      view: viewName, rpm, throttle: thr, advance: Math.round(advance * 100) / 100,
+      color: one ? one.material.color.getHex() : null,
+      glowR: S.plug.glowR,
+      plane,
+      camera: camPos.toArray().map((x) => Math.round(x * 10) / 10),
+      tips: out,
+    };
+  })();
+})`
+
+// ---- page-side: the drawn coolant network as live inspectable members ------------
+// Row A2-G3's picture claim for the water (issue #125 slice 2M), in the shape v8's
+// A1-G5 row closed with: the LIVE page, not a test build, must carry every published
+// leg as its own named member, standing in the window the network publishes, drawn
+// with the one coolant material. This reads the app the way the inspector does.
+const COOL_MEMBERS = coolantNetwork().counts.members;
+const COOLCENSUS = `(async () => {
+  const v = window.__v12, THREE = v.THREE;
+  const { coolantNetwork } = await import('/src/engine/coolant.js');
+  const n = coolantNetwork();
+  const bankInv = (bank) => new THREE.Matrix4()
+    .makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(...v.bankUp(bank)), new THREE.Vector3(...v.bankOut(bank)))
+    .invert();
+  const published = new Map();
+  for (const j of n.jackets) published.set(j.member, { role: 'jacket', leg: j.leg, bank: j.bank });
+  for (const pm of n.ports) for (const L of pm.legs) published.set(L.member, { role: 'riser', leg: L.leg, bank: pm.bank });
+  for (const tr of n.troughs) published.set(tr.member, { role: 'trough', leg: tr.leg, bank: tr.bank });
+  const rows = [];
+  let shared = null, hex = null, transparent = null;
+  const v3 = new THREE.Vector3();
+  for (const [name, want] of published) {
+    const o = v.view.members.get(name);
+    if (!o) { rows.push({ name, missing: true }); continue; }
+    o.updateWorldMatrix(true, true);
+    const inv = bankInv(want.bank);
+    let b = null;
+    o.traverse((m) => {
+      if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+      if (m.material.name === 'coolant' || m.material.name === 'coolant:sectioned') {
+        shared = m.material.name; hex = m.material.color.getHexString(); transparent = !!m.material.transparent;
+      }
+      const pos = m.geometry.attributes.position;
+      m.updateWorldMatrix(true, false);
+      for (let i = 0; i < pos.count; i++) {
+        v3.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+        // the bank frame reads along off local y and out off local z (the same basis the
+        // head/bore extents law above measures with)
+        if (!b) b = { a0: v3.y, a1: v3.y, o0: v3.z, o1: v3.z, x0: v3.x, x1: v3.x };
+        b.a0 = Math.min(b.a0, v3.y); b.a1 = Math.max(b.a1, v3.y);
+        b.o0 = Math.min(b.o0, v3.z); b.o1 = Math.max(b.o1, v3.z);
+        b.x0 = Math.min(b.x0, v3.x); b.x1 = Math.max(b.x1, v3.x);
+      }
+    });
+    const legs = ['a0', 'a1', 'o0', 'o1', 'x0', 'x1'];
+    const worst = b ? Math.max(...legs.map((k) => Math.abs(b[k] - want.leg[k]))) : null;
+    const bb = new THREE.Box3().setFromObject(o);
+    rows.push({ name, role: o.userData.role === want.role ? 'role-ok' : String(o.userData.role), worst,
+      vol: +((bb.max.x - bb.min.x) * (bb.max.y - bb.min.y) * (bb.max.z - bb.min.z)).toFixed(2) });
+  }
+  let liveCoolant = 0;
+  for (const name of v.view.members.keys()) if (name.startsWith('coolant-')) liveCoolant += 1;
+  return { published: published.size, liveCoolant, shared, hex, transparent, rows };
+})()`
 
 // ---- page-side: pixel stats over the drawing buffer, rendered in this call ------
 const PIXELS = `(() => {
@@ -520,14 +718,70 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // rodSteel 32, crankShaft 29, camShaft 32, camLobe 32, valveIntake 24, valveExhaust 24,
   // bucket 32, springSteel 32, ringSteel 24, headerSteel 32).
   const NAMED_METAL_MESHES = { pistonAlloy: 8, rodSteel: 8, crankShaft: 1, camShaft: 4, camLobe: 4, valveIntake: 8, valveExhaust: 8, bucket: 8, springSteel: 8, ringSteel: 8, headerSteel: 8 };
+  // The only thing in this engine that is not a surface is light, so the PBR law grants
+  // exactly one exemption, and it is a NAMED census measured off the live tree, never a
+  // blind count: every mesh drawn with something that is not metal/roughness PBR has to be
+  // a published spark-plug tip - the solid is named plug-cylN-flash (src/render/plugs.js)
+  // and is lit by its OWN per-cylinder clone spark-cylN (or the cutaway's
+  // spark-cylN:sectioned rename) of a family the app publishes as additive
+  // (src/render/materials.js). A MeshBasicMaterial standing in for an unfinished metal part
+  // fails here, and it fails BY NAME; a tip lit by another cylinder's clone fails too,
+  // because src/ui/viewControls.js keys its cutaway clones by material name, so a shared
+  // name lets one plug's flash drive another plug's opacity.
+  const GLOW_TIP = /^plug-cyl(\d+)-flash$/;
   const materialLaw = (mm, theta) => {
     if (mm.noMaterial !== 0)
       bad.push(`crank ${theta}: ${mm.noMaterial} meshes carry no material at all - three draws those with its default MeshBasicMaterial, which is not PBR`);
-    if (mm.nonStandard !== 0)
-      bad.push(`crank ${theta}: ${mm.nonStandard} meshes are drawn with something that is not a metal/roughness PBR material (${JSON.stringify(mm.types)})`);
-    for (const k of Object.keys(mm.types))
-      if (k !== 'MeshStandardMaterial' && k !== 'MeshPhysicalMaterial')
+    const families = Object.keys(mm.glowFamilies);
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const cloneOf = (name) => {
+      const bare = String(name).replace(/:sectioned$/, '');
+      if (families.length === 0) return null;
+      const m = new RegExp('^(' + families.map(esc).join('|') + ')-cyl(\\d+)$').exec(bare);
+      return m ? { family: m[1], cyl: Number(m[2]) } : null;
+    };
+    const litBy = families.map((f) => `${f}-cyl<N>`).join(' or ');
+    if (mm.glow.length !== mm.cyls.length)
+      bad.push(`crank ${theta}: ${mm.nonStandard} of ${mm.meshCount} meshes are drawn with something that is not a metal/roughness PBR material, and the exemption covers exactly ${mm.cyls.length} spark-plug tips (one per published cylinder) - the census found ${mm.glow.length}: ${JSON.stringify(mm.glow.map((g) => `${g.mesh}=${g.material}/${g.type}`))}`);
+    for (const g of mm.glow) {
+      const tip = GLOW_TIP.exec(g.mesh);
+      const spec = tip && cloneOf(g.material);
+      if (!tip || !spec) {
+        bad.push(`crank ${theta}: ${g.mesh} (${g.material}/${g.type}) is drawn with something that is not a PBR metal and is not exempt - the only exempt parts are ${litBy} lighting the meshes named plug-cyl<N>-flash`);
+        continue;
+      }
+      const cyl = Number(tip[1]);
+      if (!mm.cyls.includes(cyl)) {
+        bad.push(`crank ${theta}: the glow mesh ${g.mesh} names cylinder ${cyl}, which this engine does not publish (${mm.cyls.join(', ')})`);
+        continue;
+      }
+      if (spec.cyl !== cyl) {
+        bad.push(`crank ${theta}: ${g.mesh} is lit by ${g.material}, a glow cloned for cylinder ${spec.cyl} - one plug's flash would drive another plug's opacity`);
+        continue;
+      }
+      const f = mm.glowFamilies[spec.family];
+      if (!f) {
+        bad.push(`crank ${theta}: ${g.mesh} is lit by ${g.material}, not a per-cylinder clone of a family the app publishes as a glow (${families.join(', ') || 'none'})`);
+        continue;
+      }
+      if (!f.additive) {
+        bad.push(`crank ${theta}: ${g.mesh} is lit by the clone ${g.material} of the family ${spec.family}, which the app publishes with blending ${f.type} that is not additive - light has to add to the picture, not replace it`);
+        continue;
+      }
+      if (!(g.additive && g.transparent && g.depthWriteOff))
+        bad.push(`crank ${theta}: ${g.mesh} carries the glow clone ${g.material} but does not behave like light (additive=${g.additive}, transparent=${g.transparent}, depthWrite off=${g.depthWriteOff}) - a glow that writes depth hides the parts behind it, which is what CUTAWAY and EXPLODED exist to show`);
+      if (g.depthTest !== f.depthTest)
+        bad.push(`crank ${theta}: ${g.mesh} answers the depth test ${g.depthTest} while the family it was cloned from (${spec.family}) publishes ${f.depthTest} - the tip stands on the spark gap inside its own nose and electrode, so the exemption has to reach the clone (issue #132)`);
+    }
+    for (const k of Object.keys(mm.types)) {
+      if (k === 'MeshStandardMaterial' || k === 'MeshPhysicalMaterial') continue;
+      if (k !== 'MeshBasicMaterial') {
         bad.push(`crank ${theta}: the material type ${k} is not a PBR metal/roughness model, and it is on ${mm.types[k]} meshes`);
+        continue;
+      }
+      if (mm.types[k] !== mm.glow.length)
+        bad.push(`crank ${theta}: ${mm.types[k]} meshes are drawn with MeshBasicMaterial while only ${mm.glow.length} of them are named plug tips - ${mm.types[k] - mm.glow.length} of them are a non-PBR surface, not light`);
+    }
     if (mm.notCanvas.length !== 0)
       bad.push(`crank ${theta}: ${mm.notCanvas.length} texture maps were not drawn by this codebase (${mm.notCanvas.join(', ')}) - the objective forbids downloaded models and image assets`);
     if (!(mm.mapsTotal > 0))
@@ -646,6 +900,11 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
     `material audit at crank 0: ${mm.meshCount} meshes drawn by ${mm.families} material families, ` +
     `${mm.nonStandard} not metal/roughness PBR, ${mm.noMaterial} with no material at all, ` +
     `${mm.mapsTotal} texture maps (${JSON.stringify(mm.mapKinds)}), types ${JSON.stringify(mm.types)}`
+  );
+  console.log(
+    `PBR exemption at crank 0: ${mm.glow.length} of ${mm.meshCount} meshes are not metal/roughness PBR and each one is ` +
+    `checked against the published plug tips - ${mm.glow.map((g) => `${g.mesh}=${g.material}(${g.type}, additive=${g.additive}, transparent=${g.transparent}, depthWrite off=${g.depthWriteOff}, depthTest=${g.depthTest})`).join(', ')} - ` +
+    `cloned from the families the app publishes as glows: ${JSON.stringify(mm.glowFamilies)}`
   );
   console.log('material families: ' + mm.rows.map((r) => `${r.name} ${r.metalness}/${r.roughness} x${r.meshes}${r.maps ? ` maps ${r.canvasMaps}/${r.maps}` : ''}`).join(', '));
 
@@ -843,6 +1102,128 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   );
   await evalJs('window.__v12.clearInspect(); window.__v12.rig.reset(); "ok"');
   await sleep(1400);
+
+  // ---- the spark: the drawn plug's flash has to put light on the picture (row A2-G3) --
+  // test/plug.test.mjs measures the solid, the per-plug material and the burn window; this
+  // is the claim about the rendered picture: a plug inside its burn window changes the
+  // frame AT the plug. The floor is derived from the colour the live app publishes for the
+  // family, not from a remembered brightness: an additive MeshBasicMaterial at opacity 1
+  // adds its colour luminance to the framebuffer, and the outermost fragments of a 0.4 cm
+  // sphere are only partly covered, so the floor is 0.4 of that luminance. Measured peaks
+  // over the 24 plug/view pairs of tmp/v12-153-probe-gatepath5.out: 118..226 against the
+  // floor this formula gives (97 for the published 0xfff3c8).
+  const glowLuminance = (hex) =>
+    0.2126 * ((hex >> 16) & 255) + 0.7152 * ((hex >> 8) & 255) + 0.0722 * (hex & 255);
+  const spark = {};
+  for (const [view, open] of [
+    ['assembled', ''],
+    ['exploded', 'window.__v12.explode();'],
+    ['cutaway', 'window.__v12.cutaway(true);'],
+  ]) {
+    await resetView();
+    if (open) { await evalJs(open + ' "ok"'); await sleep(1800); await evalJs('window.__v12.settleView(); "ok"'); }
+    // Pinned to a driving state, not to whatever the previous law left behind: the first
+    // run of this law reached the spark block with the engine parked at rpm 0 and read
+    // advance 20.51 (tmp/v12-158-shots-spark.out). The crank instants the law walks have
+    // to be the same ones the suite publishes, so the clock is set before the pair is read.
+    await evalJs('window.__v12.setRpm(1600); "ok"');
+    await sleep(700);
+    const r = await evalJs('(' + SPARKPIX + ')(' + JSON.stringify(view) + ')', { timeoutMs: 240000 });
+    spark[view] = r;
+    const glow = Math.round(glowLuminance(r.color) * 100) / 100;
+    const floor = Math.round(glow * 40) / 100;
+    const lit = r.tips.filter((q) => q.changed > 0);
+    console.log(
+      `spark ${view}: ${lit.length} of ${r.tips.length} plugs changed the frame at their own spark instant ` +
+      `(${r.tips.map((q) => 'cyl' + q.cyl + '@' + q.theta).join(' ')}) on ${r.tips[0].buffer}, ` +
+      `rpm ${r.rpm} throttle ${r.throttle} advance ${r.advance}, peak-delta floor ${floor} = 0.4 x the published ` +
+      `glow colour 0x${r.color.toString(16).padStart(6, '0')} (${glow}), re-measured to at most ` +
+      `${Math.max(...r.tips.map((q) => q.attempts))} attempts, noise control at most ` +
+      `${Math.max(...r.tips.map((q) => q.noise))} px`
+    );
+    if (r.tips.length !== 12) bad.push(`${view}: the live tree offers ${r.tips.length} plug tips to measure the spark on, want 12`);
+    for (const q of r.tips) {
+      if (view === 'cutaway' && q.planeDistCm !== null && q.planeDistCm < 0) continue;
+      if (!(q.changed > 0)) {
+        bad.push(`${view}: cyl ${q.cyl} stands at its own spark instant (crank ${q.theta}) with its tip drawn and changes not one pixel of ${q.buffer} - the flash is not on the picture`);
+        continue;
+      }
+      if (q.within !== q.changed)
+        bad.push(`${view}: cyl ${q.cyl} moved ${q.changed - q.within} of its ${q.changed} changed pixels further than 12 px from its own projected tip - that frame pair is not this plug's light`);
+      if (!(q.maxDelta >= floor))
+        bad.push(`${view}: cyl ${q.cyl} peaks at ${q.maxDelta} luminance while the published additive glow is worth ${glow}, so the declared floor is ${floor}`);
+      if (!(q.peakPx <= 3))
+        bad.push(`${view}: cyl ${q.cyl} put its brightest change ${q.peakPx} px away from its own projected tip`);
+    }
+    if (view !== 'cutaway') continue;
+    // The section census, printed rather than assumed: the picture claim in CUTAWAY only
+    // exists for the plugs the published plane keeps.
+    if (!r.plane) { bad.push('CUTAWAY rendered no clipping plane on any material, so the section cannot be measured at all'); continue; }
+    const kept = r.tips.filter((q) => q.planeDistCm !== null && q.planeDistCm >= 0);
+    console.log(
+      `spark cutaway census: the plane the renderer clips with (${JSON.stringify(r.plane)}) keeps ${kept.length} of 12 plugs - ` +
+      `${r.tips.map((q) => 'cyl' + q.cyl + ' ' + q.planeDistCm).join(', ')} - and the twelve tips draw with ` +
+      `${[...new Set(r.tips.map((q) => q.material))].join(', ')}`
+    );
+    if (kept.length < 6)
+      bad.push(
+        `cutaway: the section plane the renderer clips with keeps ${kept.length} of 12 plugs, under the one ` +
+        `bank (6) the azimuth window in src/engine/view.js cutawayWindow() exists to guarantee (issue #133)`
+      );
+  }
+
+  // ---- the coolant network as live inspectable members (row A2-G3, issue #125) ----
+  // The suite (test/coolant.test.mjs) measures the assembly a proxy tree builds; this
+  // reads the LIVE page the inspector runs: every published leg must be a named member
+  // of the app's own member map, standing in its published window (bank-local vertex
+  // extents, not a world AABB), drawn with the single shared coolant material. A leg
+  // that lost its mesh, its name, its role tag or its place in the casting fails here.
+  await resetView();
+  {
+    const c = await evalJs(COOLCENSUS);
+    const missing = c.rows.filter((r) => r.missing);
+    const off = c.rows.filter((r) => !r.missing && !(r.worst <= 0.01));
+    const wrongRole = c.rows.filter((r) => !r.missing && r.role !== 'role-ok');
+    console.log(
+      `coolant live census: ${c.published - missing.length} of ${c.published} published legs are live members, ` +
+      `${c.liveCoolant} members named coolant-* in the app's member map; material ${c.shared} colour #${c.hex} ` +
+      `transparent ${c.transparent}; worst bank-local window deviation ${Math.max(...c.rows.filter((r) => !r.missing).map((r) => r.worst)).toFixed(5)} cm`
+    );
+    if (c.published !== COOL_MEMBERS) bad.push(`the live page publishes ${c.published} coolant legs, the node side sees ${COOL_MEMBERS}: two networks`);
+    if (missing.length) bad.push(`${missing.length} published coolant legs are NOT members of the live page: ${missing.map((r) => r.name).join(', ')}`);
+    if (c.liveCoolant !== COOL_MEMBERS) bad.push(`the live member map holds ${c.liveCoolant} coolant-* members for ${COOL_MEMBERS} published legs`);
+    if (wrongRole.length) bad.push(`${wrongRole.length} coolant members carry the wrong role tag: ${wrongRole.map((r) => `${r.name}=${r.role}`).join(', ')}`);
+    if (off.length) bad.push(`${off.length} coolant members stand off their published window in the live page: ${off.map((r) => `${r.name} dev ${r.worst}`).join(', ')}`);
+    if (!(c.shared === 'coolant' && c.hex === '2e7d8c' && c.transparent))
+      bad.push(`the coolant material on the live page reads ${c.shared} #${c.hex} transparent ${c.transparent}, want the published coolant material`);
+  }
+  // the section law: with the cutaway open, the coolant materials carry the SAME clipping
+  // plane the castings do - the water sections with the iron. The valley-side jacket sits
+  // on the removed side of the published window (measured: hiding the unit changes 0
+  // pixels of the cutaway, tmp/v12-308-teal-probe.out); what the cutaway proves is that
+  // the passages are clipped by the one plane, never drawn over the section.
+  {
+    await evalJs('window.__v12.cutaway(true); "ok"');
+    await sleep(1800);
+    await evalJs('window.__v12.settleView(); "ok"');
+    const sec = await evalJs(`(() => {
+      const v = window.__v12;
+      let root = null;
+      v.scene.traverse((o) => { if (!root && o.isGroup && o.name === 'coolant') root = o; });
+      if (!root) return { missing: true };
+      let clipped = 0, meshes = 0; const names = new Set();
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        meshes += 1;
+        names.add(o.material.name);
+        if ((o.material.clippingPlanes || []).length === 1) clipped += 1;
+      });
+      return { meshes, clipped, materials: [...names] };
+    })()`);
+    console.log(`coolant section census: ${sec.clipped} of ${sec.meshes} coolant solids carry the cutaway's one clipping plane, materials ${JSON.stringify(sec.materials)}`);
+    if (sec.clipped !== sec.meshes) bad.push(`${sec.meshes - sec.clipped} coolant solids ignore the cutaway clipping plane: the water would draw over the section instead of through it`);
+    await evalJs('window.__v12.cutaway(false); window.__v12.settleView(); "ok"');
+  }
 
   for (const [name, s] of Object.entries(shots)) {
     if (s.pixels.samples < 1000) bad.push(`shot ${name}: only ${s.pixels.samples} pixels sampled`);
