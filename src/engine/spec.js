@@ -452,6 +452,20 @@ export const SPEC = {
     // running a 0.05 cm clearance in a 2.00 cm bore - inside the head's 2.25
     // bucket-bore lip row. The pushrod is a 0.8 cm steel rod; its drawn mesh
     // carries the whole deck-to-shaft-plane line ohvPushrods() publishes.
+    // The 2N-4b rocker iron: shafts stand ON the 2N-3 rows (plane 33.672,
+    // hubs 1.234 / 6.394) and span beyond the outermost stations (+-27.5),
+    // the envelope measured in tmp/v12-447-2n4-envelope.out. The levers carry
+    // the rows' own torque arms as perpendicular feet onto the rod line and
+    // the valve axis; the covers close that swept iron at published air.
+    rockerDrawn: {
+      shaftR: 0.85, // drawn shaft under the published 0.9 cm bearing bore
+      shaftFore: 28.75, // 0.05-step iron: past the +-27.5 station row
+      shaftAft: -28.75,
+      coverWall: 0.35,
+      castAir: 0.5, // cover iron keeps half a cm off the swept lever iron
+      cupBore: 1.0, // pushrod cup over the 0.8 cm rod
+      leverR: 0.45,
+    },
     follower: {
       bodyR: 1.95, // face flange = head.bucketRadius, 0.05 in the 2.00 bore
       skirtR: 0.75, // guide barrel above the face. tmp/v12-457-2n4-boreline2

@@ -99,18 +99,31 @@ test(`${LAW}: every shaft stands on its published row - plane 33.672, hubs 1.234
   }
 });
 
-test(`${LAW}: each lever is straight iron through its shaft - tip, journal and cup collinear at the 1.5 arm ratio`, async () => {
+test(`${LAW}: each lever is the bent iron of its rows - perpendicular feet on both force lines at the published torque arms`, async () => {
   const group = await build();
   const lines = ohvPushrods();
   for (const m of meshes(group, 'lever')) {
     const row = ohvRockerRows().find((r) => r.bank === m.userData.bank && r.valve === m.userData.valve);
+    // the feet are the lever's REST geometry: pose it at its own cylinder's
+    // zero-lift crank angle first (lift@0 is 0.6618 for cyl2 intake - the
+    // just-built pose is not a rest pose, tmp/v12-488 record)
+    const cylObj = SPEC.cylinders.find((c) => c.num === m.userData.cyl);
+    const zeroTh = (() => {
+      for (let th = 0; th < 720; th += 1) if (ohvLift(cylObj, m.userData.valve, th) === 0) return th;
+      return -1;
+    })();
+    assert.ok(zeroTh >= 0, `${m.userData.id}: cylinder has no zero-lift pose`);
+    group.userData.setLift(zeroTh);
     const [tip, cup] = [m.userData.tipPoint, m.userData.cupPoint];
     assert.ok(tip && cup, `${m.userData.id}: must publish tipPoint and cupPoint`);
     const v1 = [tip[0] - m.userData.axisFrom[0], tip[1] - m.userData.axisFrom[1], tip[2] - m.userData.axisFrom[2]];
     const v2 = [cup[0] - m.userData.axisFrom[0], cup[1] - m.userData.axisFrom[1], cup[2] - m.userData.axisFrom[2]];
     const n1 = Math.hypot(...v1), n2 = Math.hypot(...v2);
-    const cos = dot3(v1, v2) / (n1 * n2);
-    assert.ok(cos < -0.999, `${m.userData.id}: arms ${Math.acos(Math.max(-1, Math.min(1, cos)) * 180 / Math.PI).toFixed(1)} deg off collinear`);
+    // the two force lines meet at H.valveAngle, so the arms stand ~170 deg apart
+    // at the journal - straight-through iron was the first (infeasible) draft of
+    // this law; the tmp probe at this head found the feet-only solution.
+    const elbow = Math.acos(Math.max(-1, Math.min(1, dot3(v1, v2) / (n1 * n2)))) * 180 / Math.PI;
+    assert.ok(elbow >= 160, `${m.userData.id}: arms ${elbow.toFixed(1)} deg - folded, not a rocker`);
     assert.ok(Math.abs(n1 / n2 - V.rockerRatio) < 1e-6,
       `${m.userData.id}: arm ratio ${n1 / n2} is not the published ${V.rockerRatio}`);
     assert.ok(Math.abs(n1 - row.armValve) < 1e-6 && Math.abs(n2 - row.armCup) < 1e-6,
@@ -165,24 +178,33 @@ test(`${LAW}: lift kinematics - the cup rides the pushrod lift, the tip the 1.5x
     for (const th of [zeroPose, peak.th - 40, peak.th - 20, peak.th, peak.th + 20, peak.th + 40]) {
       group.userData.setLift(th);
       const lift = ohvLift(cyl, 'intake', th);
-      // intake lines run d=(1,0) in the bank frame (tmp probe at this head):
-      // the cup's along coordinate IS its support distance, so along travel is
-      // exact lift, and both arms share the pivot so the chord ratio is exact.
+      // intake lines run d=(1,0) in the bank frame (probe at this head): the
+      // cup's along coordinate IS its support distance, so exact-bisection
+      // rotation puts the cup's along travel at exactly the published lift.
+      const up = bankUp(lever.userData.bank), outv = bankOut(lever.userData.bank);
+      const H = SPEC.head;
+      const va = [
+        Math.cos(H.valveAngle * Math.PI / 180) * up[0] - Math.sin(H.valveAngle * Math.PI / 180) * outv[0],
+        Math.cos(H.valveAngle * Math.PI / 180) * up[1] - Math.sin(H.valveAngle * Math.PI / 180) * outv[1],
+        Math.cos(H.valveAngle * Math.PI / 180) * up[2] - Math.sin(H.valveAngle * Math.PI / 180) * outv[2],
+      ];
       const alongCup = dot3([0, lever.userData.cupPoint[1], lever.userData.cupPoint[2]], up);
-      const alongTip = dot3([0, lever.userData.tipPoint[1], lever.userData.tipPoint[2]], up);
+      const tipAxial = dot3(lever.userData.tipPoint, va);
       if (zero === null) {
         assert.equal(lift, 0, 'the zero pose must read zero lift for this cylinder');
-        zero = { alongCup, alongTip };
+        zero = { alongCup, tipAxial };
         continue;
       }
       const dCup = alongCup - zero.alongCup;
-      const dTip = alongTip - zero.alongTip;
-      if (lift < 0.4) {
-        assert.ok(Math.abs(dCup - lift) < 0.02,
-          `cyl${cyl.num}@${th}: cup travelled ${dCup.toFixed(4)} vs lift ${lift.toFixed(4)}`);
-      }
-      assert.ok(Math.abs(dTip + V.rockerRatio * dCup) < 1e-9,
-        `cyl${cyl.num}@${th}: tip ${dTip.toFixed(4)} is not -${V.rockerRatio} x cup ${dCup.toFixed(4)}`);
+      assert.ok(Math.abs(dCup - lift) < 0.02,
+        `cyl${cyl.num}@${th}: cup travelled ${dCup.toFixed(4)} vs lift ${lift.toFixed(4)}`);
+      // the valve side: the rigid elbow carries its tip arm through the same
+      // angle, so the tip's travel along the valve axis is the 1.5x valve lift
+      // (chord of that arc - the chord/arc split at alpha ~ 0.2 rad is 0.003 cm,
+      // inside the 0.02 tolerance the law carries).
+      const dTip = Math.abs(tipAxial - zero.tipAxial);
+      assert.ok(Math.abs(dTip - V.rockerRatio * lift) < 0.02,
+        `cyl${cyl.num}@${th}: valve side travelled ${dTip.toFixed(4)} vs ${V.rockerRatio} x lift ${(V.rockerRatio * lift).toFixed(4)}`);
     }
   }
 });
@@ -195,7 +217,7 @@ test(`${LAW}: covers close the lever iron - cast air over the swept levers, feet
   for (let th = 0; th < 720; th += 15) {
     group.userData.setLift(th);
     for (const m of meshes(group, 'lever')) {
-      for (const p of [...m.userData.tipPoint, ...m.userData.cupPoint, ...m.userData.axisFrom]) {
+      for (const p of [m.userData.tipPoint, m.userData.cupPoint, m.userData.axisFrom]) {
         const up = bankUp(m.userData.bank), outv = bankOut(m.userData.bank);
         swept[m.userData.bank].push({
           along: dot3([0, p[1], p[2]], up),
