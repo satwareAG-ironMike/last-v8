@@ -396,17 +396,43 @@ evidence.
   clause's RED as well: 0 of 12 tips lit in ASSEMBLED and 5 of 12 in EXPLODED, twelve named refusals
   (tmp/v12-161-control-S4.out output-sha256=d589c4ab6cd28eaf604bb302976c0652078cd2dba852435a40e064855f05b49f).
 
-  TWO REASONS THE ROW STAYS OPEN. (1) The flash cannot be pictured in CUTAWAY: the plane the
-  renderer clips with (normal [0,0.7776990125022718,-0.6286368156201092], constant 0, azimuth
-  128.950 deg) keeps 0 of 12 spark gaps - every bank-L gap at -21.37 cm, every bank-R gap at -3.56
-  cm. The gate prints that census as a named audit line instead of asserting a picture nobody can
-  take, and the claim is gated as a blocked `todo` law in test/view.test.mjs
-  (tmp/v12-162-view-cutaway-todo.out output-sha256=99b4cfcbcd885916318c4a905554a899e135414359521fe7ee643c2e9154e19c: 17 tests, 16 pass, 0 fail, 1 todo)
-  whose recorded control re-derives the plane to [0,1,0] and moves the census to 6 of 12 at +/-11.45 cm,
-  turning that clause from a failing TODO into a passing one
-  (tmp/v12-163-view-cutaway-control.out output-sha256=22e7803026fadb0ba92ecee38a2f5ff1aaef60175c1dec7e6d9712f502cc2463). Issue #133 owns
-  the fix. (2) The row also asks for the OHV variant and this tree has not drawn one: `grep -rin ohv
-  src/` finds exactly one hit, a comment (src/engine/drive.js:369), and no OHV geometry at all, while
+  THE CUTAWAY HALF IS MEASURED NOW, on this branch (issue #133). `cutawaySpecs()` derived its normal
+  from the home eye-to-focus vector and kept the eye's elevation together with its lateral part, so the
+  face boundary fell between the two bore axes of a 60 deg V and both banks landed on the removed
+  side: bank L at -21.37 cm, bank R at -3.56 cm, 0 of 12 spark gaps. The claim was made RED before it
+  was fixed - `node --test test/view.test.mjs` tmp/v12-201-view-red-2l.out output-sha256=e93e467444dd98f7c8f7752ec5eaf8fb76af45e24542427d6db34d1f13ed050f: 17 tests, 16 pass, 1 fail, "keeps 0 of
+  12 spark gaps against a floor of one bank (6)"; `node test/screenshots.mjs` tmp/v12-202-shots-red-2l.out output-sha256=cadc7f0acb47435b5a4a4dc8b3d0840e7718007d00fde0fdf796537de3daad0c: exit 1,
+  "the section plane the renderer clips with keeps 0 of 12 plugs, under the one bank (6)".
+
+  The fix derives the admissible azimuths from this tree's own geometry, in `src/engine/view.js
+  cutawayWindow()`. For each bank it takes the spark gap `plug.js plugStack().bottom` - the point
+  `src/render/plugs.js` stands the `SPEC.plug.glowR` sphere on, measured at r 22.900 and a 60.000 /
+  120.000 deg - and the exact arc in which that gap stands at least `glowR` clear of the face,
+  `th in [-a + asin(glowR / r), 180 - a - asin(glowR / r)]`, plus the camera's own arc at the same
+  clearance so a clamp can never park the eye on the section face. Measured at the published home
+  pose: bank R arc [-58.999, 118.999], bank L arc [-118.999, 58.999], camera arc [39.097, 218.802].
+  The camera wants 128.949621 deg - inside its own arc, 9.950471 deg past the bank R arc - so no plug bank
+  survives it, and the nearest admissible bound is 118.999149 deg: the normal becomes
+  [0,0.8746269039128138,-0.4847966366961362] and `constant` does not move.
+
+  Green at this tree: `node --test test/view.test.mjs` tmp/v12-206-view-docfix.out output-sha256=e3e0fe46930d4ba507850b68dc8e004442bcece6cd5d9d31b5b0749c8fab0982: 18 tests, 18 pass, 0 fail, 0 todo -
+  "cutaway plug census ... keeps 6 of 12 spark gaps against a floor of one bank (6)" and "section
+  clearance: R gap at 0.400000 cm, L at -19.628956 cm against glowR 0.4 cm", i.e. the kept gap stands
+  exactly on the tangent the arc was built on, the other bank stands 19.628956 cm on the
+  clipped side, and the home eye stays 163 cm on the clipped side too. This row's own oracle `node test/screenshots.mjs`
+  tmp/v12-207-shots-green2-2l.out output-sha256=d9422a2a9cfd3de616f4f2fefac5ce2f47e35898f90aa355804861b2a5702b84: `SHOTS OK`, exit 0, "spark cutaway census: ... keeps 6 of 12 plugs" and "spark
+  cutaway: 6 of 12 plugs changed the frame at their own spark instant", beside the 12 of
+  12 in ASSEMBLED and 12 of 12 in EXPLODED the row already carried.
+
+  SIX NEGATIVE CONTROLS, each its own recorded run, all fired: the clamp disabled (census 0 of 12);
+  the arcs built at 0 cm clearance while the published glow stays 0.4 cm (a gap at 0.000000 cm would
+  saw the glow sphere in half); the clamp searching to the farthest instead of the nearest bound (the
+  home eye moves onto the kept side); the arcs derived from the plug top instead of the spark gap
+  (0.25 cm of clearance left); the section ignoring the hoist lift; and the gate's census floor
+  measured with the clamp absent. SUMMARY: controls recorded 6, fired 6, no record 0.
+
+  ONE REASON THE ROW STAYS OPEN. The row asks for the spark AND the OHV variant, and this tree has not
+  drawn an OHV one: `grep -rin ohv src/` finds exactly one hit, a comment (src/engine/drive.js:369), and no OHV geometry at all, while
   v8.0.0 carries `src/engine/ohv.js` beside six OHV test files (`test/ohv-cam`, `-covers`, `-drive`,
   `-head`, `-pushrod`, `-valve.test.mjs`). The V12 leg of that work is the open half of issue #8;
   #16 measures that this casting's valley tunnel floor stands 2.0 cm below the pan rail and cannot
@@ -661,7 +687,10 @@ evidence.
   published piston-pin axis, and refuses a small end outside the piston it drives; the cam drive - the
   chain law refuses a cam that turns anything but half the crank (`:863`), and the audit line of that
   same run prints `cam rot at crank 0: cam-L-intake 0 cam deg, cam-L-exhaust 0 cam deg, cam-R-intake
-  0 cam deg, cam-R-exhaust 0 cam deg`; and the twelve plug tips measured above.
+  0 cam deg, cam-R-exhaust 0 cam deg`; the 12 of 12 plug tips measured above in ASSEMBLED and the
+  12 of 12 in EXPLODED; and those tips inside the CUTAWAY section, where the same run keeps 6 of
+  12 plugs whole (the six cylinders of bank R), so the flash reads through the section face too:
+  tmp/v12-207-shots-green2-2l.out output-sha256=d9422a2a9cfd3de616f4f2fefac5ce2f47e35898f90aa355804861b2a5702b84.
 
   NOT MEASURABLE ON THIS TREE YET, named instead of skipped: water jackets - `SPEC` publishes no
   coolant row at all (`'coolant' in SPEC` is false on this tree), so the jacket claim is the `todo`

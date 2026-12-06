@@ -74,7 +74,7 @@ run - `tests 111 pass 111 fail 0`), each row pointing at the gate that earned it
 | PART INSPECTION menu | 281 parts, equal to the 281 menu entries the scene publishes, 12 of them spark plugs (`node --test test/view.test.mjs`, G10) |
 | Teardown | 219 members hoisted 34.251 cm by the published table, nothing under the floor law (`node test/screenshots.mjs`, G10) |
 | Materials | 1790 meshes, 45 families, 1310 texture maps, all canvas (`node test/screenshots.mjs`, G11) |
-| Spark | 12 of 12 in assembled and 12 of 12 in exploded - plug tips changing the frame at their own crank instant (`node test/screenshots.mjs`, row P2-G3) |
+| Spark | 12 of 12 in assembled, 12 of 12 in exploded and 6 of 12 in cutaway (the section keeps one bank whole) - plug tips changing the frame at their own crank instant (`node test/screenshots.mjs`, row P2-G3) |
 | Evidence | `GATES.md` rows G1..G16 plus the ten Phase-2 rows, 32 of the 35 rows that declare a gate-sig recompute, of 37 indexed rows (`node scripts/ledger-audit.mjs`) |
 
 ## Run it
