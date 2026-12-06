@@ -837,37 +837,56 @@ SPEC.oil = {
  * measured to the drawn face, the closure claims (wallMinCm, floorWallCm) say what the row
  * guarantees and are each published thinner than the iron the walk found behind that face.
  */
+// The V12 coolant walls, written ONCE (issue #125 slice 2M). Every plane in the table below is a
+// published casting plane plus one of these, so editing a wall moves the water it places instead of
+// leaving the cavity where it was while the table starts claiming something else: the first draft
+// typed each wall twice and the warrant controls read a clean pass on a 0.45 -> -0.2 skin edit
+// (tmp/v12-288-W1-open-air.out). Placement walls are measured to a drawn face; the closure claims
+// are each published thinner than the iron the walk found behind that face.
+const COOLANT_WALLS = {
+  land: 0.4, // cast land between the press-fit liner OD and the water (walk 0.41)
+  skin: 0.45, // casting skin between the water and the valley face of the block (walk 0.47)
+  bay: 0.3, // cast end wall between the jacket and the counter bay mouth
+  deckBand: 1.0, // iron between the jacket crown and the machined deck face (walk 1.01)
+  floorClr: 0.4, // between the jacket floor plane and the crankcase drum it stands over
+  railClr: 0.125, // between the trough roof and the head oil gallery cavity it passes under
+  throat: 0.125, // feed throat bored down from the head's own deck face into the trough
+  railWall: 0.35, // between the trough and the machined inboard face of the head's clamping rail (walk 0.37)
+  wallMin: 0.25, // least wall any jacket or trough face may claim (thinnest walk 0.37)
+  floorWall: 1.5, // wall behind the jacket floor: the walk measured 1.95 at its thinnest
+  bandMin: 0.2, // the narrowest way this row is willing to call a passage
+};
 SPEC.coolant = {
   // ---- placement walls: where the cavity sits, measured to the drawn face ----
-  landInCm: 0.4, // cast land between the press-fit liner OD and the water (walk 0.41)
-  skinCm: 0.45, // casting skin between the water and the valley face of the block (walk 0.47)
-  bayClrCm: 0.3, // cast end wall between the jacket and the counter bay mouth
-  deckBandCm: 1.0, // iron between the jacket crown and the machined deck face (walk 1.01)
-  floorClrCm: 0.4, // between the jacket floor plane and the crankcase drum it stands over
-  railClrCm: 0.125, // between the trough roof and the head oil gallery cavity it passes under
-  throatCm: 0.125, // feed throat bored down from the head's own deck face into the trough
-  railWallCm: 0.35, // between the trough and the machined inboard face of the head's clamping rail (walk 0.37)
+  landInCm: COOLANT_WALLS.land,
+  skinCm: COOLANT_WALLS.skin,
+  bayClrCm: COOLANT_WALLS.bay,
+  deckBandCm: COOLANT_WALLS.deckBand,
+  floorClrCm: COOLANT_WALLS.floorClr,
+  railClrCm: COOLANT_WALLS.railClr,
+  throatCm: COOLANT_WALLS.throat,
+  railWallCm: COOLANT_WALLS.railWall,
   // ---- closure claims: each one thinner than the iron measured behind that face ----
-  wallMinCm: 0.25, // least wall any jacket or trough face may claim (thinnest walk 0.37)
-  floorWallCm: 1.5, // wall behind the jacket floor: the walk measured 1.95 at its thinnest
-  bandMinCm: 0.2, // the narrowest way this row is willing to call a passage
+  wallMinCm: COOLANT_WALLS.wallMin,
+  floorWallCm: COOLANT_WALLS.floorWall,
+  bandMinCm: COOLANT_WALLS.bandMin,
   // ---- the planes the passages are bored between ----
   linerOdCm: SPEC.block.boreShellRadius + SPEC.block.linerWallCm, // 5.45: liner OD in the bore wall column
-  waterInCm: SPEC.block.boreShellRadius + SPEC.block.linerWallCm + 0.4, // 5.85 off the bore axis
-  waterOutCm: SPEC.block.deckHalfWidth - 0.45, // 6.55, under the casting skin
-  jacketFloorA: SPEC.block.caseOuterRadius + 0.4, // 12.0 up the bore axis, clear of the drum
-  jacketCrownA: SPEC.block.deckA - 1.0, // 23.1, below the deck band
-  jacketXHalfCm: SPEC.block.counterBayHalfX - 0.3, // 30.2, inside the counter bay mouths
+  waterInCm: SPEC.block.boreShellRadius + SPEC.block.linerWallCm + COOLANT_WALLS.land, // 5.85 off the bore axis
+  waterOutCm: SPEC.block.deckHalfWidth - COOLANT_WALLS.skin, // 6.55, under the casting skin
+  jacketFloorA: SPEC.block.caseOuterRadius + COOLANT_WALLS.floorClr, // 12.0 up the bore axis, clear of the drum
+  jacketCrownA: SPEC.block.deckA - COOLANT_WALLS.deckBand, // 23.1, below the deck band
+  jacketXHalfCm: SPEC.block.counterBayHalfX - COOLANT_WALLS.bay, // 30.2, inside the counter bay mouths
   deckA: SPEC.block.deckA, // 24.1: the block face a riser is bored up to
   headFloorA: SPEC.block.deckA + SPEC.head.gasketT, // 24.25: the head's own deck face
-  headTroughFloorA: SPEC.block.deckA + SPEC.head.gasketT + 0.125, // 24.375: 0.125 above the head deck face
-  headCrownA: SPEC.oil.headGalleryA - SPEC.oil.feedDrill - 0.125, // 24.575: 0.125 under the gallery cavity floor
+  headTroughFloorA: SPEC.block.deckA + SPEC.head.gasketT + COOLANT_WALLS.throat, // 24.375: one throat above the head deck face
+  headCrownA: SPEC.oil.headGalleryA - SPEC.oil.feedDrill - COOLANT_WALLS.railClr, // 24.575: one roof under the gallery cavity floor
   headTroughHalfXcm: 4.5, // a trough spans its own cylinder station +- 4.5, inside the measured legal runs
   portHalfXcm: 0.35, // the 0.70 cm feed bore tmp/v12-241-riser-scan.out and tmp/v12-246-riser-mid.out scanned as legal
   // ---- the bands each bank casts water in ----
-  bands: [
-    { id: 'valley', o0: -(SPEC.block.deckHalfWidth - 0.45), o1: -(SPEC.block.boreShellRadius + SPEC.block.linerWallCm + 0.4) },
-  ],
+  // filled in right below from the two published water planes, so a band and the planes it is made
+  // of cannot end up being different numbers
+  bands: [],
   // what this row does NOT model, stated so the open gates are read for what they are
   // missing rather than as a closed jacket (the way v8 writes its own list).
   pending: {
@@ -882,3 +901,5 @@ SPEC.coolant = {
     issues: { outboardBand: '#125', headPocket: '#125', pump: '#125', externalLoop: '#125' },
   },
 };
+// the one band each bank side casts water in, spelled out of the two published water planes
+SPEC.coolant.bands.push({ id: 'valley', o0: -SPEC.coolant.waterOutCm, o1: -SPEC.coolant.waterInCm });
