@@ -35,7 +35,7 @@ test('the variant rows are published, and honesty flags what is not yet drawn', 
   // 2N-1 is the data layer: until the block tunnel, lifters, pushrods, rockers
   // and covers exist, drawn must read false and name every gap.
   assert.equal(V.ohv.drawn, false);
-  assert.deepEqual(V.ohv.pendingHardware, ['block cam tunnel', 'lifters', 'pushrods', 'rockers', 'rocker covers']);
+  assert.deepEqual(V.ohv.pendingHardware, ['lifters', 'pushrods', 'rockers', 'rocker covers']);
 });
 
 test('the cam grind is derived through the lever, never typed beside it', () => {
@@ -180,4 +180,62 @@ test('seven journals stand the six lobe groups with no axial overlap', () => {
   for (let i = 1; i < sorted.length; i++) {
     assert.ok(sorted[i - 1].x1 <= sorted[i].x0 + 1e-9, 'journals must not overlap each other');
   }
+});
+
+test('the variant block housing is drawn: cam boss, seven press-fit rings, front-insert retainer', async () => {
+  const mod = await import('../src/render/ohv-block.js');
+  assert.equal(typeof mod.createOhvHousing, 'function', 'src/render/ohv-block.js must build the variant housing');
+  const THREE = await import('three');
+  const fakeMats = {};
+  for (const name of ['castIronBlock', 'bearingShell', 'fastenerDark']) fakeMats[name] = new THREE.MeshStandardMaterial({ name });
+  const housing = mod.createOhvHousing(fakeMats);
+  const meshes = [];
+  housing.traverse((o) => o.isMesh && meshes.push(o));
+  const byName = new Map(meshes.map((m) => [m.name, m]));
+  const st = OHV.ohvCamStack();
+  const { journals } = OHV.ohvCamJournals();
+  const D = V.ohv.camBelowCrankCm;
+
+  // radial stats of a mesh about the cam axis (0, -D)
+  const radial = (m) => {
+    const pos = m.geometry.attributes.position;
+    let lo = Infinity, hi = -Infinity, x0 = Infinity, x1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(pos.getY(i), pos.getZ(i) + D);
+      lo = Math.min(lo, r); hi = Math.max(hi, r);
+      x0 = Math.min(x0, pos.getX(i)); x1 = Math.max(x1, pos.getX(i));
+    }
+    return { lo, hi, x0, x1 };
+  };
+
+  const boss = byName.get('ohv-cam-boss');
+  assert.ok(boss, 'the housing must carry the bored cam boss');
+  const br = radial(boss);
+  assert.ok(Math.abs(br.hi - st.skinEnv) < 1e-6, `boss outer ${br.hi.toFixed(4)} must be the published skin envelope ${st.skinEnv}`);
+  assert.ok(Math.abs(br.lo - st.tunnelBore) < 1e-6, `boss bore ${br.lo.toFixed(4)} must be the machined tunnel bore ${st.tunnelBore}`);
+  assert.ok(br.x0 <= journals[0].x0 + 1e-9 && br.x1 >= journals[journals.length - 1].x1 - 1e-9,
+    'the tunnel bore must run past every journal it carries');
+  const envelope = SPEC.crank.radius + SPEC.rod.bigEndRadius;
+  assert.ok(D - br.hi >= envelope + 0.3 - 1e-9,
+    `boss outer reaches ${br.hi.toFixed(3)} toward the crank: ${(D - br.hi).toFixed(3)} cm left against the ${envelope} cm big-end circle (needs 0.3)`);
+  assert.ok(Math.abs(D + st.skinEnv - st.towerR) < 0.05 + 1e-9,
+    `the boss tower extent ${D + st.skinEnv} must sit on the published ${st.towerR} within its 0.05 step`);
+
+  const rings = journals.map((_, i) => byName.get(`ohv-cam-ring-${i + 1}`));
+  assert.ok(rings.every(Boolean), `every journal needs its press-fit ring: ${rings.map((r, i) => r ? '' : i + 1).join(',')}`);
+  rings.forEach((ring, i) => {
+    const rr = radial(ring);
+    assert.ok(Math.abs(rr.hi - st.tunnelBore) < 1e-6, `ring ${i + 1} outer ${rr.hi.toFixed(4)} must press-fit the ${st.tunnelBore} bore`);
+    assert.ok(Math.abs(rr.lo - st.ringId) < 1e-6, `ring ${i + 1} ID ${rr.lo.toFixed(4)} must be the ${st.ringId} journal bore`);
+    const centre = (rr.x0 + rr.x1) / 2;
+    assert.ok(Math.abs(centre - journals[i].centre) < 1e-6, `ring ${i + 1} stands at x ${centre.toFixed(2)}, journal at ${journals[i].centre}`);
+  });
+
+  const retainer = byName.get('ohv-cam-retainer');
+  assert.ok(retainer, 'the fore face needs the front-insert retainer plate A1-G7 names');
+  const tr = radial(retainer);
+  assert.ok(tr.lo >= st.nose + 0.05 - 1e-9,
+    `retainer opening ${tr.lo.toFixed(4)}: a ${st.nose} cm nose must slide through it with clearance`);
+  const fore = journals[journals.length - 1];
+  assert.ok(Math.abs(tr.x0 - fore.x1) < 1e-6, `retainer must stand right aft of the fore journal (${fore.x1})`);
 });
