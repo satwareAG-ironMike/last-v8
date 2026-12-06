@@ -1,11 +1,11 @@
 // The V12 coolant network - written RED first, issue #125 slice 2M, derived from issue #8's
 // v8 row A1-G4 as it closed at 647db5d. Adapted, never merged: this tree has no SPEC.build.variant
 // to switch on, no outboard feed boss for v8's three-band split (12 drawn oil flank risers stand
-// in that band, tmp/v12-222-window-hardware3.out), and none of v8's SPEC.oil.railOut /
+// in that band, tmp/v12-222-window-hardware3.out-window-hardware3.out), and none of v8's SPEC.oil.railOut /
 // railBand / feedDrillR keys. What v12 does have is measured: the valley jacket band
-// (tmp/v12-219, tmp/v12-222, tmp/v12-223), the deck-level head trough under the published head
-// oil gallery (tmp/v12-250) and a 0.70 cm feed bore legal at all 12 cylinder stations
-// (tmp/v12-241, tmp/v12-246).
+// (tmp/v12-219-jacket-walk2.out, tmp/v12-222-window-hardware3.out, tmp/v12-223-window-inside.out), the deck-level head trough under the published head
+// oil gallery (tmp/v12-250-trough-tall.out) and a 0.70 cm feed bore legal at all 12 cylinder stations
+// (tmp/v12-241-riser-scan.out, tmp/v12-246-riser-mid.out).
 //
 // Contract these laws hold the module to:
 //   - one jacket per bank side, one feed bore per cylinder, one trough per cylinder head,
@@ -55,6 +55,8 @@ test('the V12 publishes its coolant as passages: one jacket per bank side, one f
   for (const p of n.ports) assert.equal(p.legs.length, 2, `feed bore ${p.id} has ${p.legs.length} legs: it is bored in the block AND in the head, one leg per casting`);
   assert.equal(n.counts.legs, n.jackets.length + n.troughs.length + n.ports.length * 2, `${n.counts.legs} legs is not ${n.jackets.length} jackets + ${n.troughs.length} troughs + 2 legs for each of ${n.ports.length} bores`);
   assert.deepEqual(n.pending, C.pending, 'the network has to carry SPEC.coolant.pending, the things this row does not model');
+  const mod = await network();
+  assert.throws(() => mod.coolantNetwork('ohv'), /no measured jacket/, `coolantNetwork("ohv") has to refuse: the OHV block of issue #108 puts its cam in the V, and no jacket window has been measured in that casting yet`);
 });
 
 test('every coolant window is derived from a published SPEC.coolant plane, so moving water means moving the table', async () => {
