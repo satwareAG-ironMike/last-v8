@@ -1246,7 +1246,15 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
     [2.0, 'rod-cyl1<->piston-cyl1'], [2.0, 'rod-cyl4<->piston-cyl4'],
     [0.08, 'headers-L<->head-L'], [0.08, 'headers-R<->head-R'],
     [0.08, 'intake-L<->head-L'], [0.08, 'intake-R<->head-R'],
-    [0.45, 'bucket-cyl1-exhaust<->cam-L-exhaust'], [0.45, 'bucket-cyl4-intake<->cam-R-intake'],
+    // The bucket pair is a rim-corner engagement check, not a contact surface: the
+    // face centre rides the tangent plane by timing/valvetrain law, while the rim
+    // corner (outside the 1.6 base circle) samples the nearest flank material. The
+    // flat-follower re-ground moved that flank: measured 0.4624 / 0.0938 cm at
+    // crank 0 (tmp/v12-357-shots-2n.out), against the 0.383 the cosine bump
+    // presented when 0.45 was declared. 0.50 is the next 0.05 step above that
+    // worst reading; a follower that actually left its cam opens a full-gap (the
+    // base circle alone stands 1.6 cm off the axis), so the check still bites.
+    [0.5, 'bucket-cyl1-exhaust<->cam-L-exhaust'], [0.5, 'bucket-cyl4-intake<->cam-R-intake'],
     [0.42, 'spring-cyl1-intake<->bucket-cyl1-intake'],
     [0.06, 'cam-cover-L-intake<->head-L'], [0.06, 'cam-cover-R-exhaust<->head-R'],
     [0.2, 'gasket-L<->head-L'], [0.2, 'gasket-R<->head-R'],
