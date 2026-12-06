@@ -814,7 +814,7 @@ SPEC.oil = {
  *                0.45 or more, nothing anywhere under 0.25),
  *                tmp/v12-223-window-inside.out (65340 samples inside the band: 100.00 %
  *                casting iron, nearest off-limits volume 0.60 cm),
- *                tmp/v12-222-window-hardware3.out (0 drawn functional parts inside the
+ *                tmp/v12-222-window-hardware3.out-window-hardware3.out (0 drawn functional parts inside the
  *                valley window against 12 oil flank risers inside the outboard one - that
  *                census is why this build casts one band per bank side and not three)
  *   head trough  tmp/v12-239-head-fit4.out (the rail band is whole at a 24.40..24.55 and
@@ -824,10 +824,10 @@ SPEC.oil = {
  *                air, gallery cavity 0.125 cm, head deck face 0.125 cm, gasket row 0.125,
  *                liner 0.49, cam feed cavity 0.70, seat row 0.78, valve row 0.94, head bolt
  *                1.43), tmp/v12-247-trough-pockets.out (the same six at a 24.40..24.55)
- *   feed bore    tmp/v12-240-leg-open.out (no bore 0.35 cm or wider reaches the pocket above
+ *   feed bore    tmp/v12-240-leg-open.out-leg-open.out (no bore 0.35 cm or wider reaches the pocket above
  *                the gallery: -0.21 into the oil cavity, or 264 samples in open air past
  *                out 7.00, so the head passage is a deck-level trough under that gallery),
- *                tmp/v12-241-riser-scan.out plus tmp/v12-246-riser-mid.out (the 0.70 cm bore
+ *                tmp/v12-241-riser-scan.out-riser-scan.out plus tmp/v12-246-riser-mid.out-riser-mid.out (the 0.70 cm bore
  *                is legal at every one of the 12 cylinder stations: fore run x 22.82..32.02,
  *                aft mirror, and four runs x 0.80..10.20, 11.80..21.20 and their mirrors
  *                between the cam feed riser cavities at x 0, +-11, +-22).
@@ -846,6 +846,7 @@ SPEC.coolant = {
   floorClrCm: 0.4, // between the jacket floor plane and the crankcase drum it stands over
   railClrCm: 0.125, // between the trough roof and the head oil gallery cavity it passes under
   throatCm: 0.125, // feed throat bored down from the head's own deck face into the trough
+  railWallCm: 0.35, // between the trough and the machined inboard face of the head's clamping rail (walk 0.37)
   // ---- closure claims: each one thinner than the iron measured behind that face ----
   wallMinCm: 0.25, // least wall any jacket or trough face may claim (thinnest walk 0.37)
   floorWallCm: 1.5, // wall behind the jacket floor: the walk measured 1.95 at its thinnest
@@ -862,7 +863,7 @@ SPEC.coolant = {
   headTroughFloorA: SPEC.block.deckA + SPEC.head.gasketT + 0.125, // 24.375: 0.125 above the head deck face
   headCrownA: SPEC.oil.headGalleryA - SPEC.oil.feedDrill - 0.125, // 24.575: 0.125 under the gallery cavity floor
   headTroughHalfXcm: 4.5, // a trough spans its own cylinder station +- 4.5, inside the measured legal runs
-  portHalfXcm: 0.35, // the 0.70 cm feed bore tmp/v12-241 and tmp/v12-246 scanned as legal
+  portHalfXcm: 0.35, // the 0.70 cm feed bore tmp/v12-241-riser-scan.out and tmp/v12-246-riser-mid.out scanned as legal
   // ---- the bands each bank casts water in ----
   bands: [
     { id: 'valley', o0: -(SPEC.block.deckHalfWidth - 0.45), o1: -(SPEC.block.boreShellRadius + SPEC.block.linerWallCm + 0.4) },
@@ -872,8 +873,8 @@ SPEC.coolant = {
   pending: {
     drawnHoles: [],
     open: [
-      'outboard band: 12 drawn oil flank risers occupy out 5.85..6.55 at a 12..23.1 (tmp/v12-222), so this build waters the valley half of each bore only and widening it is an oil re-layout, not a coolant number',
-      'the pocket above the head oil gallery (a 25.45..25.85, 100 % iron in tmp/v12-231) is provably there, but no bore 0.35 cm or wider reaches it without cutting the gallery cavity or breaking out of the casting (tmp/v12-240)',
+      'outboard band: 12 drawn oil flank risers occupy out 5.85..6.55 at a 12..23.1 (tmp/v12-222-window-hardware3.out), so this build waters the valley half of each bore only and widening it is an oil re-layout, not a coolant number',
+      'the pocket above the head oil gallery (a 25.45..25.85, 100 % iron in tmp/v12-231-head-window.out) is provably there, but no bore 0.35 cm or wider reaches it without cutting the gallery cavity or breaking out of the casting (tmp/v12-240-leg-open.out)',
       'trough depth: the published head oil gallery (axis SPEC.oil.headGalleryA 25.00 bored at radius SPEC.oil.feedDrill 0.30) and the head gasket leave 0.45 cm, so with the 0.125 cm wall this slice measures against the trough is exactly bandMinCm 0.2 cm tall and its roof and floor walls sit at that 0.125 cm minimum; deepening it means moving SPEC.oil.headGalleryA and re-proving the oil laws, which is an oil re-layout, not a coolant number',
       'water pump', 'thermostat', 'radiator and hose routes', 'jacket drain',
       'coolant flow or pressure (nothing in SPEC models a pump drive or a temperature)',
