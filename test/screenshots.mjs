@@ -648,7 +648,7 @@ const PIXELS = `(() => {
 // server measured at 273% CPU), the page runs at 1.6 fps under software rasterisation
 // (tmp/hud-fps-probe.out), and the hang guard has to sit above the measured wall time
 // of the gate rather than below it. No measured threshold in any law changed.
-await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async ({ evalJs, capture, errors, warnings }) => {
+await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async ({ evalJs, capture, errors, warnings }) => {
   const bad = [];
   const shot = async (file) => {
     const png = await capture();
