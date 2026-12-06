@@ -316,6 +316,7 @@ const MEASURE = `(async () => {
   const mapKinds = {};
   let meshCount = 0, noMaterial = 0, nonStandard = 0, mapsTotal = 0;
   const notCanvas = [];
+  const glowRows = [];
   v.scene.traverse((o) => {
     if (!o.isMesh) return;
     meshCount += 1;
@@ -323,7 +324,15 @@ const MEASURE = `(async () => {
     for (const mt of list) {
       if (!mt) { noMaterial += 1; continue; }
       typeCounts[mt.type] = (typeCounts[mt.type] || 0) + 1;
-      if (!mt.isMeshStandardMaterial) nonStandard += 1;
+      if (!mt.isMeshStandardMaterial) {
+        nonStandard += 1;
+        glowRows.push({
+          mesh: o.name || '(unnamed)', material: mt.name || '(unnamed)', type: mt.type,
+          additive: mt.blending === THREE.AdditiveBlending, transparent: !!mt.transparent,
+          depthWriteOff: mt.depthWrite === false, depthTest: mt.depthTest !== false,
+          color: mt.color ? mt.color.getHex() : null,
+        });
+      }
       const key = mt.name || '(unnamed)';
       let f = fams.get(key);
       if (!f) {
@@ -347,9 +356,23 @@ const MEASURE = `(async () => {
     name: x.name, type: x.type, meshes: x.meshes, metalness: x.metalness, roughness: x.roughness,
     maps: x.maps, canvasMaps: x.canvasMaps,
   }));
+  // The additive families the app publishes, read off its own live material set: the
+  // Node side derives the PBR exemption from this, so the law cannot drift from
+  // src/render/materials.js the way a hand-copied list does.
+  const glowFamilies = {};
+  for (const [key, mt] of Object.entries(v.materials || {})) {
+    if (!mt || mt.isMeshStandardMaterial) continue;
+    glowFamilies[key] = {
+      type: mt.type, additive: mt.blending === THREE.AdditiveBlending, transparent: !!mt.transparent,
+      depthWriteOff: mt.depthWrite === false, depthTest: mt.depthTest !== false,
+      color: mt.color ? mt.color.getHex() : null, meshes: 0,
+    };
+  }
+  for (const g of glowRows) if (glowFamilies[g.material]) glowFamilies[g.material].meshes += 1;
   const mats = {
     meshCount, noMaterial, nonStandard, mapsTotal, families: famRows.length,
     types: typeCounts, mapKinds, notCanvas, rows: famRows,
+    glow: glowRows, glowFamilies, cyls: S.cylinders.map((c) => c.num),
   };
 
   return {
@@ -640,14 +663,70 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // rodSteel 32, crankShaft 29, camShaft 32, camLobe 32, valveIntake 24, valveExhaust 24,
   // bucket 32, springSteel 32, ringSteel 24, headerSteel 32).
   const NAMED_METAL_MESHES = { pistonAlloy: 8, rodSteel: 8, crankShaft: 1, camShaft: 4, camLobe: 4, valveIntake: 8, valveExhaust: 8, bucket: 8, springSteel: 8, ringSteel: 8, headerSteel: 8 };
+  // The only thing in this engine that is not a surface is light, so the PBR law grants
+  // exactly one exemption, and it is a NAMED census measured off the live tree, never a
+  // blind count: every mesh drawn with something that is not metal/roughness PBR has to be
+  // a published spark-plug tip - the solid is named plug-cylN-flash (src/render/plugs.js)
+  // and is lit by its OWN per-cylinder clone spark-cylN (or the cutaway's
+  // spark-cylN:sectioned rename) of a family the app publishes as additive
+  // (src/render/materials.js). A MeshBasicMaterial standing in for an unfinished metal part
+  // fails here, and it fails BY NAME; a tip lit by another cylinder's clone fails too,
+  // because src/ui/viewControls.js keys its cutaway clones by material name, so a shared
+  // name lets one plug's flash drive another plug's opacity.
+  const GLOW_TIP = /^plug-cyl(\d+)-flash$/;
   const materialLaw = (mm, theta) => {
     if (mm.noMaterial !== 0)
       bad.push(`crank ${theta}: ${mm.noMaterial} meshes carry no material at all - three draws those with its default MeshBasicMaterial, which is not PBR`);
-    if (mm.nonStandard !== 0)
-      bad.push(`crank ${theta}: ${mm.nonStandard} meshes are drawn with something that is not a metal/roughness PBR material (${JSON.stringify(mm.types)})`);
-    for (const k of Object.keys(mm.types))
-      if (k !== 'MeshStandardMaterial' && k !== 'MeshPhysicalMaterial')
+    const families = Object.keys(mm.glowFamilies);
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const cloneOf = (name) => {
+      const bare = String(name).replace(/:sectioned$/, '');
+      if (families.length === 0) return null;
+      const m = new RegExp('^(' + families.map(esc).join('|') + ')-cyl(\\d+)$').exec(bare);
+      return m ? { family: m[1], cyl: Number(m[2]) } : null;
+    };
+    const litBy = families.map((f) => `${f}-cyl<N>`).join(' or ');
+    if (mm.glow.length !== mm.cyls.length)
+      bad.push(`crank ${theta}: ${mm.nonStandard} of ${mm.meshCount} meshes are drawn with something that is not a metal/roughness PBR material, and the exemption covers exactly ${mm.cyls.length} spark-plug tips (one per published cylinder) - the census found ${mm.glow.length}: ${JSON.stringify(mm.glow.map((g) => `${g.mesh}=${g.material}/${g.type}`))}`);
+    for (const g of mm.glow) {
+      const tip = GLOW_TIP.exec(g.mesh);
+      const spec = tip && cloneOf(g.material);
+      if (!tip || !spec) {
+        bad.push(`crank ${theta}: ${g.mesh} (${g.material}/${g.type}) is drawn with something that is not a PBR metal and is not exempt - the only exempt parts are ${litBy} lighting the meshes named plug-cyl<N>-flash`);
+        continue;
+      }
+      const cyl = Number(tip[1]);
+      if (!mm.cyls.includes(cyl)) {
+        bad.push(`crank ${theta}: the glow mesh ${g.mesh} names cylinder ${cyl}, which this engine does not publish (${mm.cyls.join(', ')})`);
+        continue;
+      }
+      if (spec.cyl !== cyl) {
+        bad.push(`crank ${theta}: ${g.mesh} is lit by ${g.material}, a glow cloned for cylinder ${spec.cyl} - one plug's flash would drive another plug's opacity`);
+        continue;
+      }
+      const f = mm.glowFamilies[spec.family];
+      if (!f) {
+        bad.push(`crank ${theta}: ${g.mesh} is lit by ${g.material}, not a per-cylinder clone of a family the app publishes as a glow (${families.join(', ') || 'none'})`);
+        continue;
+      }
+      if (!f.additive) {
+        bad.push(`crank ${theta}: ${g.mesh} is lit by the clone ${g.material} of the family ${spec.family}, which the app publishes with blending ${f.type} that is not additive - light has to add to the picture, not replace it`);
+        continue;
+      }
+      if (!(g.additive && g.transparent && g.depthWriteOff))
+        bad.push(`crank ${theta}: ${g.mesh} carries the glow clone ${g.material} but does not behave like light (additive=${g.additive}, transparent=${g.transparent}, depthWrite off=${g.depthWriteOff}) - a glow that writes depth hides the parts behind it, which is what CUTAWAY and EXPLODED exist to show`);
+      if (g.depthTest !== f.depthTest)
+        bad.push(`crank ${theta}: ${g.mesh} answers the depth test ${g.depthTest} while the family it was cloned from (${spec.family}) publishes ${f.depthTest} - the tip stands on the spark gap inside its own nose and electrode, so the exemption has to reach the clone (issue #132)`);
+    }
+    for (const k of Object.keys(mm.types)) {
+      if (k === 'MeshStandardMaterial' || k === 'MeshPhysicalMaterial') continue;
+      if (k !== 'MeshBasicMaterial') {
         bad.push(`crank ${theta}: the material type ${k} is not a PBR metal/roughness model, and it is on ${mm.types[k]} meshes`);
+        continue;
+      }
+      if (mm.types[k] !== mm.glow.length)
+        bad.push(`crank ${theta}: ${mm.types[k]} meshes are drawn with MeshBasicMaterial while only ${mm.glow.length} of them are named plug tips - ${mm.types[k] - mm.glow.length} of them are a non-PBR surface, not light`);
+    }
     if (mm.notCanvas.length !== 0)
       bad.push(`crank ${theta}: ${mm.notCanvas.length} texture maps were not drawn by this codebase (${mm.notCanvas.join(', ')}) - the objective forbids downloaded models and image assets`);
     if (!(mm.mapsTotal > 0))
@@ -766,6 +845,11 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
     `material audit at crank 0: ${mm.meshCount} meshes drawn by ${mm.families} material families, ` +
     `${mm.nonStandard} not metal/roughness PBR, ${mm.noMaterial} with no material at all, ` +
     `${mm.mapsTotal} texture maps (${JSON.stringify(mm.mapKinds)}), types ${JSON.stringify(mm.types)}`
+  );
+  console.log(
+    `PBR exemption at crank 0: ${mm.glow.length} of ${mm.meshCount} meshes are not metal/roughness PBR and each one is ` +
+    `checked against the published plug tips - ${mm.glow.map((g) => `${g.mesh}=${g.material}(${g.type}, additive=${g.additive}, transparent=${g.transparent}, depthWrite off=${g.depthWriteOff}, depthTest=${g.depthTest})`).join(', ')} - ` +
+    `cloned from the families the app publishes as glows: ${JSON.stringify(mm.glowFamilies)}`
   );
   console.log('material families: ' + mm.rows.map((r) => `${r.name} ${r.metalness}/${r.roughness} x${r.meshes}${r.maps ? ` maps ${r.canvasMaps}/${r.maps}` : ''}`).join(', '));
 
