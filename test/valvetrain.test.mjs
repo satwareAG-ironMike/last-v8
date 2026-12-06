@@ -10,7 +10,7 @@ import { SPEC, camAxisStation, wrap360, signedAngle, endDiscFaceX } from '../src
 import { bandIndexOf, chainPose, driveContract, rootRadius, wrapRadius } from '../src/engine/drive.js';
 import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
 import {
-  lobeProfileRadius, lobeIndexAngle, lobeAzimuth, followerAzimuth,
+  lobeProfileRadius, lobeIndexAngle, lobeAzimuth, followerAzimuth, lobeContactLift,
   valveLift, valveAxisPoint, valveSeatPoint, valveAxisDir, camAxisPoint,
   eventMid, crankEvent, cycleAngle,
 } from '../src/engine/timing.js';
@@ -391,9 +391,29 @@ test('lobes are machined from lobeProfileRadius: base circle, maxLift nose, cent
         `cyl ${cyl.num} ${valve}: lobe centre x ${(minX + maxX) / 2} not at station ${s}`);
       assert.ok(maxX - minX <= H.camLobeWidth + 0.45, `cyl ${cyl.num} ${valve}: lobe width ${maxX - minX}`);
       // the flank is the machined profile: half-way to the nose it still carries most
-      // of the lift, and exactly past the half-width it is back on the base circle
+      // of the lift, and exactly past the half-width it is back on the base circle.
+      // It is measured as LIFT AT THE FOLLOWER, which is what a cam table reads and
+      // what this valve train renders. Half-way out to the nose a flat follower is
+      // lifted 0.8696 cm of its 1.20 cm (72 %), while the machined outline at that
+      // polar angle has only risen 0.2475 cm off its 1.60 cm base circle: the contact
+      // normal swings against the polar angle as the lobe turns (lobeProfileRadius),
+      // so the radial number is not a lift. Reading the radial rise against a lift
+      // bar is what made v8's row fail after #8 item 3; the bar itself is unchanged.
       const hw = (valve === 'intake' ? V.intakeClose - V.intakeOpen : V.exhaustClose - V.exhaustOpen) / 4;
-      assert.ok(lobeProfileRadius(valve, hw * 0.5) - H.camBaseRadius > 0.3 * V.maxLift, `${valve} flank must rise onto the nose`);
+      const flankLift = lobeContactLift(valve, hw * 0.5);
+      assert.ok(flankLift > 0.3 * V.maxLift,
+        `${valve} flank must rise onto the nose: ${flankLift.toFixed(4)} cm of lift at half the lobe half-width, bar ${(0.3 * V.maxLift).toFixed(4)}`);
+      let prev = lobeProfileRadius(valve, hw + 10);
+      for (let a = hw + 10; a > 0; a -= 0.25) {
+        const r = lobeProfileRadius(valve, a);
+        assert.ok(r >= prev - 1e-9,
+          `${valve} outline runs back on the way to the nose at ${a} cam deg: ${r.toFixed(6)} < ${prev.toFixed(6)}`);
+        prev = r;
+      }
+      assert.ok(Math.abs(lobeProfileRadius(valve, 0) - (H.camBaseRadius + V.maxLift)) < 1e-6,
+        `${valve} outline does not end on the maxLift nose: ${lobeProfileRadius(valve, 0)} at psi 0`);
+      assert.ok(prev < H.camBaseRadius + V.maxLift,
+        `${valve} outline reaches its nose radius before the polar angle does (${prev} at ${hw + 10} cam deg)`);
       assert.equal(lobeProfileRadius(valve, hw + 10), H.camBaseRadius, `${valve} flank past hw must fall back to base circle`);
     }
   }

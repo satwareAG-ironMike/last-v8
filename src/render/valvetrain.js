@@ -44,8 +44,14 @@ function lobeShape(valve, idx) {
   const shape = new THREE.Shape();
   // Sampling runs forward FROM the nose, so vertex 0 is the machined nose tip:
   // the outline's max-radius vertex lands exactly on the index azimuth.
-  for (let i = 0; i < 180; i++) {
-    const alpha = i * 2;
+  // 360 steps, not the 180 (2 cam deg) the cosine bump was cut at: the ground
+  // flank's contact normal swings against the polar angle (timing.js
+  // lobeContactAzimuth), so a 2 deg chord sags 0.0406 cm under the follower
+  // plane near half flank - measured by test/valvetrain.test.mjs A1-G6 before
+  // this line changed. At 1 deg the drawn mesh holds the published plane
+  // inside a smaller gap (its audit prints the worst one each run).
+  for (let i = 0; i < 360; i++) {
+    const alpha = i;
     const az = idx + alpha;
     const r = lobeProfileRadius(valve, signedAngle(alpha));
     const u = -r * Math.cos(az * DEG);
@@ -59,7 +65,7 @@ function lobeShape(valve, idx) {
 
 /** Lobe solid baked in cam-group local coords, centred on its crank station. */
 function lobeSolid(cyl, valve) {
-  const g = extrude(lobeShape(valve, lobeIndexAngle(cyl, valve)), H.camLobeWidth, { bevel: 0.12, bevelSegments: 2 });
+  const g = extrude(lobeShape(valve, lobeIndexAngle(cyl, valve)), H.camLobeWidth, { bevel: 0 });
   alignX(g);
   // same bbox-recentre discipline as the crank webs: land the measured centre on the station
   g.computeBoundingBox();

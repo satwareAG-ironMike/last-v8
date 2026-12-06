@@ -145,7 +145,17 @@ export const SPEC = {
     headDia: { intake: 3.6, exhaust: 3.4 },
     headThickness: 0.7,
     guideLength: 3.0,
-    bucketRadius: 1.9,
+    // The face the cam grinds against: the published grind's contact patch
+    // slides 1.7737 cm off axis at the nose of the closing ramp, and the A1-G1
+    // bar keeps a flat follower with 0.15 cm edge reserve: 1.7737 + 0.15 ->
+    // 1.95, the smallest 0.05 step that carries it. The 1.90 face this line
+    // held before cannot carry ANY convex grind of the published lift/duration
+    // (the least slide a convex profile reaches is 1.7632 cm, 0.15 short:
+    // tmp/v12-342-2n-walk-probe.out). The guide lip below (2.15) and the head's
+    // bucket bore (bucketBoreR 2.25) still lead the bore; the face stays inside
+    // the skirt.
+    bucketRadius: 1.95,
+
     bucketHeight: 1.6,
     shim: 0.3,
     camBaseRadius: 1.6,
@@ -396,6 +406,19 @@ export const SPEC = {
 
   valves: {
     maxLift: 1.2,
+    // The ground nose arc radius (issue #8 item 3, V12 form): the ONE machined
+    // value the lobe's grinder exponent derives from (src/engine/timing.js
+    // lobeNoseExponent), so it is stepped 0.05 cm like everything turned. v12
+    // grinds the flattest nose the step allows, 0.05 - its 1.2 cm lift inside
+    // the published 240 deg events needs the exponent's flank to close onto the
+    // base circle fast: at v8's 0.40 grind the closing slope decays as
+    // u^0.1195 and the lobe still stands 6.3e-4 cm proud of the base circle at
+    // float64 precision (its zero-lift duration bleeds 6 cam deg:
+    // tmp/v12-342-2n-walk-probe.out, tmp/v12-344-2n-contact-green.out), while at
+    // p 1.2566 the same floor is 7.4e-8 cm (tmp/v12-345-2n-edge-probe2.out).
+    // The cost is a 0.05 cm ground nose - positive curvature, the sharpest
+    // convex grind this tree can lawfully claim, walk 1.774 cm measured.
+    lobeNoseRadius: 0.05,
     // Cycle angles in CRANK degrees, c = 0 at power TDC:
     //   0..180 POWER | 180..360 EXHAUST | 360..540 INTAKE | 540..720 COMPRESSION
     // 240 deg duration, symmetric about the exhaust-stroke mid (270): the
