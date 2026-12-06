@@ -20,7 +20,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-import { SPEC, wrap720 } from '../src/engine/spec.js';
+import { SPEC, bankPoint, wrap720 } from '../src/engine/spec.js';
+import { plugStack } from '../src/engine/plug.js';
 import { totalAdvance } from '../src/engine/ignition.js';
 import { createEngineState } from '../src/engine/animation.js';
 import { oilModel } from '../src/engine/oil.js';
@@ -150,6 +151,41 @@ test('cutaway: one plane through the crank axis, derived from the home view', ()
   const other = rig.state();
   const c2 = cutawaySpecs({ eye: other.eye.toArray(), target: other.focus.toArray() });
   assert.ok(new THREE.Plane(new THREE.Vector3(...c2.normal), c2.constant).distanceToPoint(other.eye) <= EPS);
+});
+
+// Rows P2-G3 / A2-G3 ask for a spark flash that reads in CUTAWAY, and a flash can only be
+// pictured for a plug the section keeps. Measured in this tree's own Node form: the plane is
+// the one src/engine/view.js publishes for the home view, the point is the spark gap
+// src/engine/plug.js stands the glow sphere on (SPEC.plug.glowR at plugStack().bottom on
+// each published cylinder axis). Blocked by issue #133: the derivation keeps the home eye's
+// elevation as well as its lateral part, so the boundary of that plane in the upper half
+// space falls between the two bore axes of a 60 deg V and BOTH banks land on the removed
+// side. The floor is written at one bank, which is what issue #133's decision delivers, so
+// the law does not have to be loosened when the plane is re-derived.
+test('cutaway: the published section keeps one bank of spark plugs whole, so a tip flash can be pictured in the section', { todo: true }, (t) => {
+  const c = cutawaySpecs();
+  const plane = new THREE.Plane(new THREE.Vector3(...c.normal), c.constant);
+  const st = plugStack();
+  const rows = [];
+  let kept = 0;
+  for (const cyl of SPEC.cylinders) {
+    const gap = bankPoint(cyl.bank, st.bottom, 0, SPEC.block.stations[cyl.station]);
+    const dist = plane.distanceToPoint(new THREE.Vector3(gap.x, gap.y, gap.z));
+    if (dist >= 0) kept += 1;
+    rows.push(`cyl${cyl.num} ${cyl.bank} gap ${gap.x.toFixed(1)},${gap.y.toFixed(1)},${gap.z.toFixed(1)} at ${dist.toFixed(2)} cm`);
+  }
+  const bankWhole = Math.max(SPEC.banks.L.cyls.length, SPEC.banks.R.cyls.length);
+  t.diagnostic(
+    `cutaway plug census: normal ${JSON.stringify(c.normal)} constant ${c.constant} (azimuth ${c.azimuthDeg.toFixed(3)} deg) keeps ` +
+      `${kept} of ${SPEC.cylinders.length} spark gaps against a floor of one bank (${bankWhole}) - ${rows.join('; ')}`
+  );
+  assert.ok(
+    kept >= bankWhole,
+    `the published section keeps ${kept} of ${SPEC.cylinders.length} spark plugs: a flash can only be pictured in CUTAWAY for a ` +
+      `plug the plane keeps, and this plane's normal azimuth is ${c.azimuthDeg.toFixed(3)} deg while the two bank axes stand at ` +
+      `${SPEC.banks.L.az} and +${SPEC.banks.R.az} deg. Issue #133: re-derive cutawaySpecs() so the cut takes the bank the home ` +
+      `view stands over and leaves the other bank whole (rows P2-G3 / A2-G3)`
+  );
 });
 
 // ================================================= 2. clipping stays in engine ===
