@@ -12,6 +12,7 @@ import { createHeads } from './render/heads.js';
 import { createManifolds } from './render/manifolds.js';
 import { createOil } from './render/oil.js';
 import { createCoolant } from './render/coolant.js';
+import { createOhvHousing } from './render/ohv-block.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
 import { createStand } from './render/stand.js';
@@ -100,6 +101,20 @@ engine.add(oil.group);
 // shows (issue #125 slice 2M).
 const coolant = createCoolant(materials);
 engine.add(coolant.group);
+
+// The OHV variant's housing solids (slice 2N-2b): cast FOR the variant, not
+// re-cut from the DOHC drum. Dormant while the DOHC is active; setVariant
+// lights the boss, rings and retainer (issue #8 item 2, switchable variant).
+const ohvHousing = createOhvHousing(materials);
+ohvHousing.visible = false;
+engine.add(ohvHousing);
+let activeVariant = SPEC.variants.dohc.id;
+function setVariant(id) {
+  if (!SPEC.variants[id]) throw new Error(`unknown engine variant "${id}"`);
+  activeVariant = id;
+  ohvHousing.visible = id === SPEC.variants.ohv.id;
+  return activeVariant;
+}
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
 // poses both: src/engine/drive.js is the only source of either path.
 const drive = createDrive(materials);
@@ -346,6 +361,8 @@ window.__v12 = {
   view,
   start: () => state.start(),
   stop: () => state.stop(),
+  setVariant,
+  variant: () => activeVariant,
   setRpm: (v) => state.setRpm(v),
   setSlowmo: (f) => state.setSlowmo(f),
   orbitBy: (dx, dy) => rig.orbit(dx, dy),

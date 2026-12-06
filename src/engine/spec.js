@@ -430,7 +430,7 @@ export const SPEC = {
       badgeWord: 'OHV',
       centralCam: true,
       drawn: false,
-      pendingHardware: ['block cam tunnel', 'lifters', 'pushrods', 'rockers', 'rocker covers'],
+      pendingHardware: ['lifters', 'pushrods', 'rockers', 'rocker covers'],
       rockerRatio: 1.5,
       camBelowCrankCm: 10.4,
       lifterFaceRadius: 1.7,
