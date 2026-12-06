@@ -156,7 +156,14 @@ test('A1-G4 derived for V12: SPEC publishes the walls a water jacket is cast in,
   assert.ok(near(C.headFloorA, B.deckA + H.gasketT), `the head's own deck face is ${B.deckA} + ${H.gasketT} of gasket = ${B.deckA + H.gasketT}, SPEC says ${C.headFloorA}`);
   assert.ok(near(C.headCrownA, OIL.headGalleryA - OIL.feedDrill - C.railClrCm), `the trough roof is ${C.headCrownA}: the head gallery axis sits at ${OIL.headGalleryA} bored at radius ${OIL.feedDrill}, so its cavity floor is ${OIL.headGalleryA - OIL.feedDrill} and the roof clearance claims ${C.railClrCm}`);
   assert.ok(near(C.headTroughFloorA, C.headFloorA + C.throatCm), `the trough floor is ${C.headTroughFloorA}: it is the head deck face ${C.headFloorA} plus the ${C.throatCm} cm feed throat bored down from it`);
-  assert.ok(C.headCrownA - C.headTroughFloorA >= C.bandMinCm, `the trough would be ${C.headCrownA - C.headTroughFloorA} cm tall between its floor and roof: below the ${C.bandMinCm} cm minimum way`);
+  // Both walls that bound the trough in `a` are the 0.125 cm walk target this slice measured
+  // against everywhere: tmp/v12-250-trough-tall.out reads 0.125 cm of iron from the floor down to
+  // the head's own deck face and 0.125 cm from the roof up to the gallery cavity. So the passage is
+  // exactly as tall as the published oil layout allows, which is what the pending line names.
+  assert.ok(near(C.railClrCm, 0.125) && near(C.throatCm, 0.125), `the trough is closed by a ${C.throatCm} cm floor wall and a ${C.railClrCm} cm roof wall: the walk measured 0.125 cm of iron on both faces (tmp/v12-250), so the row may not claim more`);
+  const troughHeight = C.headCrownA - C.headTroughFloorA;
+  assert.ok(troughHeight + 1e-9 >= C.bandMinCm, `the trough would be ${troughHeight} cm tall between its floor ${C.headTroughFloorA} and its roof ${C.headCrownA}: below the ${C.bandMinCm} cm way this row is willing to call a passage`);
+  assert.ok(C.pending.open.some((l) => /headGalleryA/.test(l)), `SPEC.coolant.pending.open has to name the published plane that caps the trough depth (${JSON.stringify(C.pending.open)})`);
   assert.ok(C.headTroughHalfXcm > C.portHalfXcm, `a trough ${C.headTroughHalfXcm} cm half-wide has to be wider than the ${C.portHalfXcm} cm half-width of the bore that feeds it`);
   // the valley side only: the outboard band carries the 12 drawn oil flank risers (tmp/v12-222)
   assert.equal(C.bands.length, 1, `this build casts one jacket band per bank side; the outboard band is in SPEC.coolant.pending, not in the network`);
