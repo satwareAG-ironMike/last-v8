@@ -361,6 +361,60 @@ evidence.
    block cam tunnel, lifters, pushrods, rockers and rocker covers - and the three declared todos.
 
 
+ LANDED SINCE THAT FILL, ROW STILL OPEN (slices 2N-2b + 2N-3, PRs #137/#138, squash
+ heads on v12): the front-insert cam tunnel is DRAWN (nose boss, seven bearing rings
+ on the slab joints and both ends, retainer about the cam axis - src/render/ohv-block.js)
+ and the follower train has LINES. `lifterAzimuth(bank, valve)` leans the exhaust bore
+ OUTBOARD by the smallest solved tilt, 3.0 deg: on the untilted bearing the exhaust
+ rocker degenerates (valve arm 0.003 at plane 35.87, tmp/v12-422-2n3-sweep.out
+ output-sha256=6407bc1f8c44f8016e63cad4c06a299e8f85c41028230fb1625147aa5b0b4d4c) and the same-side alternatives press the
+ valve shut - a hub-pivoted lever opens only when valve axis and pushrod line stand on
+ opposite sides of the hub (tmp/v12-424-2n3-lever2.out
+ output-sha256=cfc854360e6a830f22c02440af4f34e180b1fd314f84931571866c87d2fe8a2d). A flat follower through the cam axis
+ reads the same tangent-plane support at any azimuth, so the grind is untouched: 0.8 cam
+ lift, 1.2 valve lift, psi 0 at every event mid, re-measured per side.
+ `ohvRockerRows()` solves four shaft rows from the published iron (shared plane 33.672,
+ hubs 1.234 intake / 6.394 exhaust, arms 5.950/3.966 and 1.562/1.041, ratio exact, banks
+ mirroring; tmp/v12-425-2n3-rows.out output-sha256=4e569b59c689ea09d288d9f31175ee27192c38b6fb85f613205f136bf397ab16
+ predicted them); `ohvPushrods()` puts one line per lifter bore - 24 of them - coaxial
+ with its follower, deck face 24.1 to shaft plane, lengths 9.572/9.586, opposite-tip air
+ 0.621 >= 0.6. MEASURED AT THIS HEAD, its CHECK -> exit 0, tests 182 pass 179 fail 0
+ todo 3 (tmp/v12-429-suite-2n3.out output-sha256=06065499d46eccbf16c789ef5aaeee4fa6a57ef9d0f3b02c5276e09678fbd258; laws
+ alone 14/14, tmp/v12-428-2n3-green2.out
+ output-sha256=0566339f74e625523c5a19fb63a36537f433abd7975b3a2cd2ddeab693418f27); SMOKE OK frames=10 errors=0
+ (tmp/v12-430-smoke-2n3.out output-sha256=35605dac56cb119d8c407fee594a00a2625e82ceac18f635a91e424ebdbb8c28); the picture
+ gate printed SHOTS OK on this PR's final head after THREE watchdog expiries - every attempt
+ passed all laws it reached and died only on the harness's 15-minute wall budget while
+ software GL was oversubscribed on this shared box (the idle 2N-2b pass ran ~11 min);
+ the failed attempts carry their own
+ records (tmp/v12-436-shots-2n3.out
+ output-sha256=a44fb79dd8e8886047aadb41362ee504d1a470392952800f98d4725d78a31a39, tmp/v12-444-shots-2n3b.out
+ output-sha256=cf080de1cb87c6e8ea21b7381d5d622fb4047c357d7f3326f95e43a0f2fbd202, tmp/v12-449-shots-2n3c.out
+ output-sha256=4fa78bcba09c94296afff272d193f57a7069bdaa82e850f8453f253cb9ae2f6f) and the pass is
+ tmp/v12-450-shots-2n3d.out output-sha256=14e117d95ccaed6fc6359d3e72447cc8fd92277510cd34aa0ce0ca21f5e81b87, taken with
+ the harness commit that doubles that wall budget to 30 min - a budget, not a law: a
+ hung browser is still caught, every law is untouched. Controls,
+ each restored and re-verified 14/14 (tmp/v12-434-2n3-restored-green.out
+ output-sha256=0566339f74e625523c5a19fb63a36537f433abd7975b3a2cd2ddeab693418f27): C14 tiltCapDeg 12 -> 0
+ collapses the lean AND rows, rods and the merged rim/lift laws
+ (tmp/v12-431-2n3-C14-no-lean.out output-sha256=9591003fdb4b31b77cd25c4727cfd186774dee979f94c2bc066e385b618e124e);
+ C15 rodTipClr 0.6 -> 1.5 fires the rods law alone with the measured 0.621
+ (tmp/v12-432-2n3-C15-rod-air.out output-sha256=99beca52adc291ac2f0fdccc14ec73490d75313338e2ead9998517dfb3cd191f);
+ C16 armMinValve 1.5 -> 7.0 shows the solver floor is load-bearing
+ (tmp/v12-433-2n3-C16-arm-floor.out output-sha256=d01c6c0572487af83c63ec1e78e70579f1c5ecc22c4e55850d88b900c21beaf5).
+ CI push AND pull_request `completed success` at e353b40 (tmp/v12-440-ci-2n3b.out
+ output-sha256=093cf93ee2bae0656c635f2b07fa6a61e9760bc054d3c685d0b0bbbec458b2f0); `PROTECTION OK` after the merge with
+ v12.0.0 and v8.0.0 unmoved. What stays for 2N-4: the DRAWN follower solids
+ (pendingHardware still names lifters, pushrods, rockers, rocker covers), the OHV
+ crank-to-cam chain (measured already: cam wrap 218.85 deg = 21.89 contact teeth, span
+ 9.8080 cm, tip-circle overlap 1.4039 -> 1.7039 turn-down at the facing arc, closure
+ inside the published tensionerTravel 1.2, tmp/v12-443-2n4-chain-probe.out
+ output-sha256=fd8fa645b24e074363919a5e2c5e0c00c954dab81197a19f6d8ddaed9a298dd7) and the lifter-gallery oil feed
+ (the published centreline gallery COINCIDES with the 2.60 tunnel bore 0.100 cm off the
+ cam axis; the variant must route it in the drum side walls, |y| >= 2.948 where the band
+ leaves 0.694 cm stock, tmp/v12-446-2n4-oil-probe2.out
+ output-sha256=088eab535cc6cc2e135627c795be715426a80243dbb21f3c2b5789488551f3d3).
+
 - [ ] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
@@ -681,6 +735,14 @@ evidence.
    output-sha256=02fd4bfddfd6be8ad8ff5267aa2df7053a5c7c8fa61343322fe6d498853d58bf). The A2-G2
    OHV half still waits on the drawn hardware named in SPEC.variants.ohv.pendingHardware, and
    the shell-bearing and crank-drilling todos stay declared.
+ The 2N-3 landing moved the OHV bearing question from borrowed to solved on this tree:
+ the exhaust bore leans outboard 3.0 deg because the untilted bearing degenerates and
+ the same-side alternatives close instead of open (both measured above in the P2-G2
+ fill), and the four shaft rows + 24 rod lines come out of the published iron, not a
+ V8 number. The addendum half this row owns - oil paths to the OHV lifter gallery -
+ stays blocked on the measured collision in tmp/v12-446-2n4-oil-probe2.out
+ output-sha256=088eab535cc6cc2e135627c795be715426a80243dbb21f3c2b5789488551f3d3: the 2N-4 rung re-routes the gallery
+ into the drum side walls and feeds the gallery from there.
 
 
 
