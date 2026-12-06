@@ -411,10 +411,15 @@ export const SPEC = {
   // over this lever ratio. drawn: false until the block cam tunnel and the
   // follower hardware exist - pendingHardware is the honest gap list, and
   // test/ohv.test.mjs refuses a drawn flag beside a non-empty list.
-  // camBelowCrankCm 9.60: the bank-R lifter rim corner at FULL lift stands
-  // 6.677 cm off the crank centre, 0.377 clear of the 6.3 counterweight
-  // sweep; at 9.00 it would eat the sweep by 0.222 cm (tmp/v12-364 probe
-  // run, cited in the 2N-1 RED/GREEN records). The OHV grind reuses
+  // camBelowCrankCm 10.40: the binding circle a shallow OHV cam collides with
+  // is the ROD BIG END - crank radius 4.0 + rod bigEndRadius 3.1 = 7.1 cm
+  // through a full 360 deg at every station - not the published 6.3
+  // counterweight circle. At the first candidate 9.60 the lifter rim corner
+  // stood 6.677, 0.423 INSIDE that circle, and the front-insert tunnel skin
+  // reached -0.450 past it; at 10.40 rim clears +0.376, nose +0.900 and the
+  // tunnel skin +0.350 (tmp/v12-383-2n2-stack-probe.out and the 2N-2 RED
+  // record tmp/v12-385-2n2-housing-red2.out; test/ohv.test.mjs re-measures
+  // both circles every run). The OHV grind reuses
   // valves.lobeNoseRadius at maxLift / rockerRatio: p 1.6107, float floor
   // 6.089e-9 cm, walk 1.1459 cm inside lifterFaceRadius less the 0.15 edge
   // reserve (tmp/v12-363 probe run, same records).
@@ -427,7 +432,7 @@ export const SPEC = {
       drawn: false,
       pendingHardware: ['block cam tunnel', 'lifters', 'pushrods', 'rockers', 'rocker covers'],
       rockerRatio: 1.5,
-      camBelowCrankCm: 9.6,
+      camBelowCrankCm: 10.4,
       lifterFaceRadius: 1.7,
     },
   },
