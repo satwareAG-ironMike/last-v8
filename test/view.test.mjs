@@ -25,7 +25,7 @@ import { plugStack } from '../src/engine/plug.js';
 import { totalAdvance } from '../src/engine/ignition.js';
 import { createEngineState } from '../src/engine/animation.js';
 import { oilModel } from '../src/engine/oil.js';
-import { bboxRadius, cutawaySpecs, explodeDirection, explodeOffsets, explodeRuleFor, explodeRules, explodeSpecs, framingRange, mountClearLift, partLabel, partBank } from '../src/engine/view.js';
+import { bboxRadius, cutawaySpecs, cutawayWindow, explodeDirection, explodeOffsets, explodeRuleFor, explodeRules, explodeSpecs, framingRange, inArc, mountClearLift, partBank, partLabel, signedOff } from '../src/engine/view.js';
 import { clampFocus, createCameraRig } from '../src/ui/cameraRig.js';
 import { buildMembers, createViewControls, measureExtent, mountHardware } from '../src/ui/viewControls.js';
 import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
@@ -124,7 +124,7 @@ const screenOf = (p) => {
 };
 
 // =========================================================== 1. cutaway plane ===
-test('cutaway: one plane through the crank axis, derived from the home view', () => {
+test('cutaway: one plane through the crank axis, derived from the home view', (t) => {
   const c = cutawaySpecs();
   // the crank axis IS the world X axis, so a plane containing it has no X term
   assert.ok(Math.abs(c.normal[0]) < EPS, 'cutaway normal must be perpendicular to the crank axis');
@@ -135,7 +135,34 @@ test('cutaway: one plane through the crank axis, derived from the home view', ()
   const got = new THREE.Vector3(...c.normal);
   // the kept half is the far side: the normal IS the lateral view direction, so
   // the section face turns towards the camera that asked for the cutaway
-  assert.ok(got.angleTo(want) < 1e-6, `normal must be the lateral view direction, angle ${got.angleTo(want).toFixed(4)}`);
+  // issue #133: the lateral view direction is what the cut wants, but only as far as the plugs this
+  // tree draws can survive the cut. The law reads the clamp instead of denying it - the normal IS the
+  // lateral view direction when that direction is admissible, and the nearest admissible azimuth when
+  // it is not, never an azimuth nobody derived.
+  const off = Math.abs(signedOff(c.azimuthDeg, c.wantedDeg));
+  t.diagnostic(
+    `cutaway azimuth: camera wanted ${c.wantedDeg.toFixed(6)} deg, using ${c.azimuthDeg.toFixed(6)} deg ` +
+      `(${off.toFixed(6)} deg off, clamped=${c.clamped}, admissible=${c.admissible}); window ` +
+      `${c.azimuthWindow.banks.map((b) => `${b.bank} arc [${b.fromDeg.toFixed(3)}, ${b.toDeg.toFixed(3)}] on gap y ${b.point.y.toFixed(2)} z ${b.point.z.toFixed(3)} r ${b.radiusCm.toFixed(3)}`).join(', ')}; ` +
+      `camera arc [${c.azimuthWindow.eye.fromDeg.toFixed(3)}, ${c.azimuthWindow.eye.toDeg.toFixed(3)}]`
+  );
+  assert.ok(
+    c.admissible,
+    `no azimuth keeps a spark-plug bank whole and the camera removed for this pose: wanted ` +
+      `${c.wantedDeg.toFixed(3)} deg, admissible=${c.admissible}`,
+  );
+  if (!c.clamped) {
+    assert.ok(got.angleTo(want) < 1e-6, `normal must be the lateral view direction, angle ${got.angleTo(want).toFixed(6)}`);
+  } else {
+    const wantAngle = (off * Math.PI) / 180;
+    assert.ok(
+      Math.abs(got.angleTo(want) - wantAngle) < 1e-9,
+      `the normal is ${got.angleTo(want).toFixed(6)} rad off the lateral view direction while the ` +
+        `derived window turns it by ${wantAngle.toFixed(6)} rad - the clamp is the only rotation allowed`,
+    );
+    assert.ok(c.azimuthWindow.banks.some((b) => inArc(c.azimuthDeg, b)) && inArc(c.azimuthDeg, c.azimuthWindow.eye),
+      `the clamped azimuth ${c.azimuthDeg.toFixed(6)} deg stands in no admissible arc`);
+  }
   const plane = new THREE.Plane(got, c.constant);
   // the camera stands in the half that is removed - otherwise it is not a cutaway
   assert.ok(plane.distanceToPoint(eye) < 0, 'the home eye must be on the clipped side');
@@ -186,6 +213,34 @@ test('cutaway: the published section keeps one bank of spark plugs whole, so a t
       `${SPEC.banks.L.az} and +${SPEC.banks.R.az} deg. Issue #133: re-derive cutawaySpecs() so the cut takes the bank the home ` +
       `view stands over and leaves the other bank whole (rows P2-G3 / A2-G3)`
   );
+});
+
+// A window is only worth having if the face it produces leaves the flash whole: the kept spark gap
+// has to stand at least SPEC.plug.glowR clear of the section plane, or the glow sphere is sawn in
+// half and the picture shows half a flash. And the camera that asked for the cut must still be
+// standing in the half that is removed.
+test('cutaway: the kept spark gap stands the published glow radius clear of the section face', (t) => {
+  const c = cutawaySpecs();
+  const plane = new THREE.Plane(new THREE.Vector3(...c.normal), c.constant);
+  const st = plugStack();
+  const rows = [];
+  const kept = [];
+  for (const bank of c.azimuthWindow.banks) {
+    const gap = bankPoint(bank.bank, st.bottom, 0, 0);
+    const dist = plane.distanceToPoint(new THREE.Vector3(gap.x, gap.y, gap.z));
+    rows.push(`${bank.bank} gap ${gap.y.toFixed(2)},${gap.z.toFixed(3)} at ${dist.toFixed(6)} cm`);
+    if (dist >= 0) kept.push({ bank: bank.bank, dist });
+  }
+  t.diagnostic(`section clearance: ${rows.join('; ')} against glowR ${c.azimuthWindow.glowCm} cm`);
+  assert.ok(kept.length >= 1, `the section face leaves no spark gap on the kept side: ${rows.join('; ')}`);
+  for (const q of kept)
+    assert.ok(
+      q.dist >= c.azimuthWindow.glowCm - 1e-9,
+      `${q.bank} stands ${q.dist.toFixed(6)} cm off the section face while its glow sphere reaches ` +
+        `${c.azimuthWindow.glowCm} cm: the flash would be cut in half`,
+    );
+  const eye = new THREE.Vector3(...V.homePos);
+  assert.ok(plane.distanceToPoint(eye) < 0, 'clamping the azimuth must not move the home eye onto the kept side');
 });
 
 // ================================================= 2. clipping stays in engine ===
