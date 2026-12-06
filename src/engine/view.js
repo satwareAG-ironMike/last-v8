@@ -28,6 +28,7 @@ import { plugStack } from './plug.js';
 
 const V = SPEC.view;
 const OIL = SPEC.oil;
+const COOL = SPEC.coolant;
 
 // ---------------------------------------------------------------- vectors ----
 // Plain arrays: cm, world frame (X = crank axis, Z up). Same convention as
@@ -223,8 +224,9 @@ const rule = (re, family, stage) => ({ re, family, stage });
  * webs and support columns, cylinder liners (press-fit in the bore tunnel), the
  * main bearing necks/shells of the case itself (main-neck-*), the pan rails, which
  * are cast integral with the block, and the oil drillings bored in the casting
- * (oil-gallery, oil-sump-*, oil-main-*, oil-flank-*): a hole cannot be separated
- * from the metal it is bored in.
+ * (oil-gallery, oil-sump-*, oil-main-*, oil-flank-*) and the coolant passages cast or bored in
+ * it (coolant-jacket-*, coolant-port-cyl*-block): a hole cannot be separated from the metal it
+ * is bored in.
  */
 export function explodeRules() {
   return [
@@ -280,6 +282,13 @@ export function explodeRules() {
     rule(/^oil-(head|cross|cam)-/, (n) => `bank-${partBank(n)}`, 4),
     rule(/^oil-rod-cyl\d+$/, (n) => `bank-${partBank(n)}`, 1),
     rule(/^oil-(pump|pickup)$/, 'down', 5),
+
+    // Coolant passages (issue #125 slice 2M). Same law as the drillings: a water passage cast
+    // or bored in the reference casting - the jackets and the block half of each feed bore -
+    // gets no rule, and each head's trough plus its throat leaves with that head at the head's
+    // stage, so a hoisted head carries the water holes bored in it instead of leaving them
+    // hanging where the head was.
+    rule(/^coolant-(port-cyl\d+-head|trough-)/, (n) => `bank-${partBank(n)}`, 4),
   ];
 }
 
@@ -484,6 +493,22 @@ export function partLabel(name) {
     const c = SPEC.cylinders.find((k) => k.num === Number(rodFeed[1]));
     return `Rod bearing oil feed - cylinder ${rodFeed[1]} - ${c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank` : ''} (${OIL.feedDrill} cm drilling through the crank to the ${SPEC.rod.bigEndRadius} cm big end)`;
   }
+  // The coolant network (issue #125 slice 2M). Labels are generated from SPEC.coolant the way
+  // the oil ones come from SPEC.oil: a passage that moves cannot leave a menu entry naming a
+  // number the table no longer publishes.
+  const jacket = /^coolant-jacket-([LR])-(\w+)$/.exec(name);
+  if (jacket)
+    return `Water jacket - ${jacket[1] === 'L' ? 'left' : 'right'} bank ${jacket[2]} side (water at ${COOL.waterInCm}-${COOL.waterOutCm} cm off the bore axis, cast from along ${COOL.jacketFloorA} to ${COOL.jacketCrownA}, ${COOL.skinCm} cm casting skin, every wall claims at least ${COOL.wallMinCm} cm)`;
+  const port = /^coolant-port-cyl(\d+)-(block|head)$/.exec(name);
+  if (port) {
+    const side = partBank(name) === 'L' ? 'left' : 'right';
+    return port[2] === 'block'
+      ? `Cylinder ${port[1]} coolant feed bore - ${side} bank block riser (${(COOL.deckA - COOL.jacketCrownA).toFixed(2)} cm climbed through the deck band from the jacket crown at along ${COOL.jacketCrownA}, ${2 * COOL.portHalfXcm} cm wide)`
+      : `Cylinder ${port[1]} coolant feed bore - ${side} bank head throat (from the head deck face down ${COOL.throatCm} cm to the trough floor at along ${COOL.headTroughFloorA}, ${2 * COOL.portHalfXcm} cm wide)`;
+  }
+  const trough = /^coolant-trough-cyl(\d+)$/.exec(name);
+  if (trough)
+    return `Deck coolant trough - cylinder ${trough[1]} (${COOL.headTroughFloorA}-${COOL.headCrownA} cm, bored under the head's ${SPEC.oil.headGalleryA} cm oil gallery, ${2 * COOL.headTroughHalfXcm} cm across its station)`;
   if (/^liner-cyl/.test(name)) return `Cylinder liner - cylinder ${name.slice(9)}`;
   if (/^column-/.test(name)) return `Bank support column (${name})`;
   if (/^web-/.test(name)) return `Block web (${name})`;

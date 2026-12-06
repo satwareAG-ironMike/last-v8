@@ -223,4 +223,20 @@ test('the coolant network is drawn as an inspectable assembly: one solid per pub
     for (const k of ['a0', 'a1', 'o0', 'o1', 'x0', 'x1'])
       assert.ok(Math.abs(b[k] - leg[k]) <= TOL, `${member} is drawn ${k} ${b[k].toFixed(3)} and the published leg says ${leg[k].toFixed(3)}: the tree and the table are two sets of numbers`);
   }
+  // The menu law: an inspectable part with no label is dropped from the menu by
+  // src/ui/viewControls.js, so a coolant passage nobody labels is invisible to the inspector
+  // even though it is drawn. Every label must carry the published numbers, not a hand-typed copy.
+  const { partLabel } = await import('../src/engine/view.js');
+  const labelled = {
+    [n.jackets[0].member]: [C.waterInCm, C.waterOutCm, C.jacketCrownA],
+    [n.ports[0].legs[0].member]: [C.jacketCrownA, 2 * C.portHalfXcm],
+    [n.ports[0].legs[1].member]: [C.throatCm, C.headTroughFloorA],
+    [n.troughs[0].member]: [C.headTroughFloorA, C.headCrownA, SPEC.oil.headGalleryA],
+  };
+  for (const [member, nums] of Object.entries(labelled)) {
+    const label = partLabel(member);
+    assert.notEqual(label, member, `${member} has no part label: the menu would drop a drawn passage`);
+    for (const q of nums)
+      assert.ok(label.includes(String(q)), `${member}'s label does not carry the published ${q}: "${label}"`);
+  }
 });

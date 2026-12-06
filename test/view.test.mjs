@@ -51,7 +51,7 @@ function buildWorld() {
   const units = engineUnits(materials);
   const engine = units.block;
   engine.name = 'v12-block';
-  engine.add(units.cranktrain, units.valvetrain, units.heads, units.manifolds, units.oil);
+  engine.add(units.cranktrain, units.valvetrain, units.heads, units.manifolds, units.oil, units.coolant);
   // The plugs are service parts, not head internals: they join as their own named
   // assembly, exactly like the valvetrain does, so buildMembers sees each of the
   // twelve as a member. Guarded, because the laws that measure them have to be able

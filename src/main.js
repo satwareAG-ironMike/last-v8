@@ -11,6 +11,7 @@ import { createValvetrain } from './render/valvetrain.js';
 import { createHeads } from './render/heads.js';
 import { createManifolds } from './render/manifolds.js';
 import { createOil } from './render/oil.js';
+import { createCoolant } from './render/coolant.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
 import { createStand } from './render/stand.js';
@@ -94,6 +95,11 @@ engine.add(manifolds.group);
 // drilling, so the ways the laws measure are the ways the inspector shows.
 const oil = createOil(materials);
 engine.add(oil.group);
+// The coolant network is drawn from the legs src/engine/coolant.js publishes: one translucent
+// cavity solid per leg, so the windows the coolant laws measure are the windows the inspector
+// shows (issue #125 slice 2M).
+const coolant = createCoolant(materials);
+engine.add(coolant.group);
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
 // poses both: src/engine/drive.js is the only source of either path.
 const drive = createDrive(materials);

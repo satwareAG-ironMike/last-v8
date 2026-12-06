@@ -364,6 +364,10 @@ export function createMaterials() {
   mk('brass', { color: 0xb99a52, metalness: 1, roughness: 0.28, envMapIntensity: 1.4 });
   mk('ceramic', { color: 0xd8d2c4, metalness: 0.05, roughness: 0.55, envMapIntensity: 0.6 });
   mk('oilFilm', { color: 0x2a2418, metalness: 0.2, roughness: 0.35, envMapIntensity: 0.7 });
+  // The drawn coolant cavities (issue #125 slice 2M): a passage is a hole, so it reads as a
+  // translucent volume that lets the viewer see how far the water reaches when the cutaway opens
+  // on it. Double-sided: the inside of a cavity is what the section shows.
+  mk('coolant', { color: 0x2e7d8c, metalness: 0.1, roughness: 0.4, envMapIntensity: 1.1, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
 
   // decals / dials (colour maps)
   const hazard = M.paintedYellow;
