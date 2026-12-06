@@ -282,17 +282,28 @@ function headCasting(bank, materials) {
         leg(O - 1.25, O - 0.6),
       ], false), rib, 'bossweb', { bx, valve });
 
+      // Each half is one bore cut in three axial bands: the running width at the
+      // tunnel line, and at each window end an `ST.endClamp` band machined at the
+      // shell's own inside face (ST.clampFaceR). That step is the axial shoulder the
+      // bearing row's `tunnelStand` names - it backs the whole shell wall, leaves
+      // ST.endClr of play per shell end, and its hole is never the bearing bore.
+      const bands = (psi0, psi1) => [
+        halfRing(bank, line, ST.tunnelR, ST.castOdR, psi0, psi1, x0 + ST.endClamp - ST.clampFuse, x1 - ST.endClamp + ST.clampFuse),
+        halfRing(bank, line, ST.clampFaceR, ST.castOdR, psi0, psi1, x0, x0 + ST.endClamp),
+        halfRing(bank, line, ST.clampFaceR, ST.castOdR, psi0, psi1, x1 - ST.endClamp, x1),
+      ];
+
       add(`cradle-${bank}-${valve}-${bx}`,
-        halfRing(bank, line, ST.tunnelR, ST.castOdR, 90, 270, x0, x1), rib, 'cradle',
-        { bx, valve, boreR: ST.tunnelR, psi: [90, 270] });
+        mergeGeometries(bands(90, 270).map(forMerge), false), rib, 'cradle',
+        { bx, valve, boreR: ST.tunnelR, psi: [90, 270], clampR: ST.clampFaceR, clampX: [x0, x1] });
 
       // the cap half: its own 180 degrees of the line bore, topped by the machined
       // row the cam cover bolts onto
       add(`cap-${bank}-${valve}-${bx}`, mergeGeometries([
-        halfRing(bank, line, ST.tunnelR, ST.castOdR, -90, 90, x0, x1),
+        ...bands(-90, 90),
         boxInBank(bank, CAP_TOP - 0.95, CAP_TOP, O - 2.75, O + 2.75, x0, x1, 0.2),
       ].map(forMerge), false), rib, 'cap',
-        { bx, valve, boreR: ST.tunnelR, psi: [-90, 90], boltOn: true });
+        { bx, valve, boreR: ST.tunnelR, psi: [-90, 90], clampR: ST.clampFaceR, clampX: [x0, x1], boltOn: true });
 
       for (const s of [1, -1])
         for (const crown of [true, false])
