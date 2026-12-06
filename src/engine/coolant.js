@@ -62,9 +62,14 @@ const boreHeadWalls = () => ({
   skin: C.skinCm, land: C.railWallCm, x0: C.wallMinCm, x1: C.wallMinCm,
 });
 
-/** The walls of a cylinder-head trough, every face claimed against tmp/v12-250-trough-tall.out. */
+/**
+ * The walls of a cylinder-head trough, every face claimed against tmp/v12-250-trough-tall.out.
+ * No floor claim: the trough's floor plane is where its feed throat arrives, so that face is a
+ * joint inside the casting, not a wall - the continuity law in test/coolant.test.mjs is what proves
+ * the throat tops out exactly there. What the walk measured below the floor plane (0.14 cm of head
+ * iron down to the head's own deck face) is the material the throat is bored through, not a wall.
+ */
 const troughWalls = () => ({
-  floor: C.throatCm, // 0.125 down to the head deck face (walk 0.14)
   crown: C.railClrCm, // 0.125 up to the head oil gallery cavity (walk 0.125)
   skin: C.skinCm, // 0.45 to the rail's outboard face (walk 0.47)
   land: C.railWallCm, // 0.35 to the rail's machined inboard face (walk 0.37)
