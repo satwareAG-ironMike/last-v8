@@ -377,10 +377,10 @@ evidence.
   output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). So Phase 2 can move
   `v12` and its future `v12.1.0` and cannot move `v8` or `v8.0.0` by ancestry - the shared
   history stops at the first release, which is exactly the shape this row asks for.
-- [ ] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
+- [x] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
   CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8 v12
   EXPECT: exit 0 on the first ancestry check and on the negated second
-  EVIDENCE: pending; gate-sig=d8e7f415d0872bd9
+  EVIDENCE: exit=0; EXPECT=matched (`v12.0.0` is an ancestor of `v12` exit 0, `v8` is not exit 1 so the negated half is exit 0); gate-sig=d8e7f415d0872bd9; output-sha256=0b947b80c7d881b2d17d27551f771e823d4390e23ce10c5784b998e589803371
 
   BASELINE FOR THIS ROW: TWO CLAUSES OF THREE MEASURED. The first clause is row P2-G1's record
   above (ancestry plus protection, read by `scripts/branch-gate.sh`). The second - Phase 2
@@ -395,8 +395,21 @@ evidence.
   `! git merge-base --is-ancestor v8 v12` - stays exit 0 only while `v8`'s head stays out of
   `v12`'s history, which the merge-base record above measures as true at the start value
   (tmp/v8-8b1-split.out output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). A merge or a
-  cherry-pick would make `v12` carry `v8` commits and turn this check red. The row closes when
-  at least one Phase-2 slice has landed on `v12` and this check is re-run against that head.
+  cherry-pick would make `v12` carry `v8` commits and turn this check red.
+
+  RE-RUN AT THE LIVE `v12` HEAD, WHICH IS WHAT CLOSES THIS ROW: `v12` is
+  357eff38fa8d36645d6380f010c1f9c8a821e65d and both halves of the row's own CHECK were executed
+  against it - `git merge-base --is-ancestor v12.0.0 v12` exit 0 (tmp/v12-168-a2g1-ancestry-a.out
+  output-sha256=0b947b80c7d881b2d17d27551f771e823d4390e23ce10c5784b998e589803371) and
+  `git merge-base --is-ancestor v8 v12` exit 1, so the negated half is exit 0
+  (tmp/v12-168-a2g1-ancestry-b.out output-sha256=ec2fc8aa6cc09884f3197c46db4fdfcb4e975a597d2348234a8059b3efa7837b).
+  Six Phase-2 slices have landed on that head, and the adaptation rule is visible in their shape:
+  six commits since `v12.0.0`, zero merge commits (`git log --merges v12` prints none, so every
+  slice landed as one squash commit naming its PR) and zero `cherry picked` markers
+  (tmp/v12-169-a2g1-squashes.out output-sha256=3c95a56fcaf9f8dfef8f0f08f69b52f4bc58429ca1f43f641f38f150d7480b01) -
+  2A #117, 2B #118, 2C #120, 2F #122, 2G #126, 2H-H1..H4 #127. Nothing on `v12` came from `v8` by
+  ancestry, and the only way this row can turn red from here is a merge or a cherry-pick of `v8`
+  work - which every Phase-2 slice is written to avoid.
 - [ ] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
   CHECK: node --test test/oil.test.mjs test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs
   EXPECT: fail 0
