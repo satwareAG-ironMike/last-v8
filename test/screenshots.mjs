@@ -22,6 +22,7 @@
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
 import { ROOT, withPage } from './support/browser.mjs';
+import { coolantNetwork } from '../src/engine/coolant.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -511,6 +512,60 @@ const SPARKPIX = `((viewName) => {
     };
   })();
 })`
+
+// ---- page-side: the drawn coolant network as live inspectable members ------------
+// Row A2-G3's picture claim for the water (issue #125 slice 2M), in the shape v8's
+// A1-G5 row closed with: the LIVE page, not a test build, must carry every published
+// leg as its own named member, standing in the window the network publishes, drawn
+// with the one coolant material. This reads the app the way the inspector does.
+const COOL_MEMBERS = coolantNetwork().counts.members;
+const COOLCENSUS = `(async () => {
+  const v = window.__v12, THREE = v.THREE;
+  const { coolantNetwork } = await import('/src/engine/coolant.js');
+  const n = coolantNetwork();
+  const bankInv = (bank) => new THREE.Matrix4()
+    .makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(...v.bankUp(bank)), new THREE.Vector3(...v.bankOut(bank)))
+    .invert();
+  const published = new Map();
+  for (const j of n.jackets) published.set(j.member, { role: 'jacket', leg: j.leg, bank: j.bank });
+  for (const pm of n.ports) for (const L of pm.legs) published.set(L.member, { role: 'riser', leg: L.leg, bank: pm.bank });
+  for (const tr of n.troughs) published.set(tr.member, { role: 'trough', leg: tr.leg, bank: tr.bank });
+  const rows = [];
+  let shared = null, hex = null, transparent = null;
+  const v3 = new THREE.Vector3();
+  for (const [name, want] of published) {
+    const o = v.view.members.get(name);
+    if (!o) { rows.push({ name, missing: true }); continue; }
+    o.updateWorldMatrix(true, true);
+    const inv = bankInv(want.bank);
+    let b = null;
+    o.traverse((m) => {
+      if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+      if (m.material.name === 'coolant' || m.material.name === 'coolant:sectioned') {
+        shared = m.material.name; hex = m.material.color.getHexString(); transparent = !!m.material.transparent;
+      }
+      const pos = m.geometry.attributes.position;
+      m.updateWorldMatrix(true, false);
+      for (let i = 0; i < pos.count; i++) {
+        v3.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+        // the bank frame reads along off local y and out off local z (the same basis the
+        // head/bore extents law above measures with)
+        if (!b) b = { a0: v3.y, a1: v3.y, o0: v3.z, o1: v3.z, x0: v3.x, x1: v3.x };
+        b.a0 = Math.min(b.a0, v3.y); b.a1 = Math.max(b.a1, v3.y);
+        b.o0 = Math.min(b.o0, v3.z); b.o1 = Math.max(b.o1, v3.z);
+        b.x0 = Math.min(b.x0, v3.x); b.x1 = Math.max(b.x1, v3.x);
+      }
+    });
+    const legs = ['a0', 'a1', 'o0', 'o1', 'x0', 'x1'];
+    const worst = b ? Math.max(...legs.map((k) => Math.abs(b[k] - want.leg[k]))) : null;
+    const bb = new THREE.Box3().setFromObject(o);
+    rows.push({ name, role: o.userData.role === want.role ? 'role-ok' : String(o.userData.role), worst,
+      vol: +((bb.max.x - bb.min.x) * (bb.max.y - bb.min.y) * (bb.max.z - bb.min.z)).toFixed(2) });
+  }
+  let liveCoolant = 0;
+  for (const name of v.view.members.keys()) if (name.startsWith('coolant-')) liveCoolant += 1;
+  return { published: published.size, liveCoolant, shared, hex, transparent, rows };
+})()`
 
 // ---- page-side: pixel stats over the drawing buffer, rendered in this call ------
 const PIXELS = `(() => {
@@ -1115,6 +1170,59 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
         `cutaway: the section plane the renderer clips with keeps ${kept.length} of 12 plugs, under the one ` +
         `bank (6) the azimuth window in src/engine/view.js cutawayWindow() exists to guarantee (issue #133)`
       );
+  }
+
+  // ---- the coolant network as live inspectable members (row A2-G3, issue #125) ----
+  // The suite (test/coolant.test.mjs) measures the assembly a proxy tree builds; this
+  // reads the LIVE page the inspector runs: every published leg must be a named member
+  // of the app's own member map, standing in its published window (bank-local vertex
+  // extents, not a world AABB), drawn with the single shared coolant material. A leg
+  // that lost its mesh, its name, its role tag or its place in the casting fails here.
+  await resetView();
+  {
+    const c = await evalJs(COOLCENSUS);
+    const missing = c.rows.filter((r) => r.missing);
+    const off = c.rows.filter((r) => !r.missing && !(r.worst <= 0.01));
+    const wrongRole = c.rows.filter((r) => !r.missing && r.role !== 'role-ok');
+    console.log(
+      `coolant live census: ${c.published - missing.length} of ${c.published} published legs are live members, ` +
+      `${c.liveCoolant} members named coolant-* in the app's member map; material ${c.shared} colour #${c.hex} ` +
+      `transparent ${c.transparent}; worst bank-local window deviation ${Math.max(...c.rows.filter((r) => !r.missing).map((r) => r.worst)).toFixed(5)} cm`
+    );
+    if (c.published !== COOL_MEMBERS) bad.push(`the live page publishes ${c.published} coolant legs, the node side sees ${COOL_MEMBERS}: two networks`);
+    if (missing.length) bad.push(`${missing.length} published coolant legs are NOT members of the live page: ${missing.map((r) => r.name).join(', ')}`);
+    if (c.liveCoolant !== COOL_MEMBERS) bad.push(`the live member map holds ${c.liveCoolant} coolant-* members for ${COOL_MEMBERS} published legs`);
+    if (wrongRole.length) bad.push(`${wrongRole.length} coolant members carry the wrong role tag: ${wrongRole.map((r) => `${r.name}=${r.role}`).join(', ')}`);
+    if (off.length) bad.push(`${off.length} coolant members stand off their published window in the live page: ${off.map((r) => `${r.name} dev ${r.worst}`).join(', ')}`);
+    if (!(c.shared === 'coolant' && c.hex === '2e7d8c' && c.transparent))
+      bad.push(`the coolant material on the live page reads ${c.shared} #${c.hex} transparent ${c.transparent}, want the published coolant material`);
+  }
+  // the section law: with the cutaway open, the coolant materials carry the SAME clipping
+  // plane the castings do - the water sections with the iron. The valley-side jacket sits
+  // on the removed side of the published window (measured: hiding the unit changes 0
+  // pixels of the cutaway, tmp/v12-308-teal-probe.out); what the cutaway proves is that
+  // the passages are clipped by the one plane, never drawn over the section.
+  {
+    await evalJs('window.__v12.cutaway(true); "ok"');
+    await sleep(1800);
+    await evalJs('window.__v12.settleView(); "ok"');
+    const sec = await evalJs(`(() => {
+      const v = window.__v12;
+      let root = null;
+      v.scene.traverse((o) => { if (!root && o.isGroup && o.name === 'coolant') root = o; });
+      if (!root) return { missing: true };
+      let clipped = 0, meshes = 0; const names = new Set();
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        meshes += 1;
+        names.add(o.material.name);
+        if ((o.material.clippingPlanes || []).length === 1) clipped += 1;
+      });
+      return { meshes, clipped, materials: [...names] };
+    })()`);
+    console.log(`coolant section census: ${sec.clipped} of ${sec.meshes} coolant solids carry the cutaway's one clipping plane, materials ${JSON.stringify(sec.materials)}`);
+    if (sec.clipped !== sec.meshes) bad.push(`${sec.meshes - sec.clipped} coolant solids ignore the cutaway clipping plane: the water would draw over the section instead of through it`);
+    await evalJs('window.__v12.cutaway(false); window.__v12.settleView(); "ok"');
   }
 
   for (const [name, s] of Object.entries(shots)) {
