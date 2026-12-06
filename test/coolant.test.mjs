@@ -130,3 +130,49 @@ test('every coolant passage is at least bandMinCm across, measured perpendicular
     assert.ok(Math.min(...sizes) + 1e-9 >= C.bandMinCm, `${id} (${kind}) is ${sizes.map((s, i) => `${dims[i]} ${s.toFixed(3)}`).join(', ')} across perpendicular to its travel: below the ${C.bandMinCm} cm this row calls a passage`);
   }
 });
+
+// ---- the iron ----
+// The two laws above read the table; these two read the casting. test/support/coolant-iron.mjs
+// describes the drawn iron once through the analytic map (the same map the oil laws use) and
+// samples every published leg in it, so a coolant change that walks into the liner, a valve, a head
+// bolt or a published oil way fails here instead of in the drawings. The fine-grained evidence for
+// these windows is recorded outside the suite (tmp/v12-219-jacket-walk2.out six-face walk at
+// 0.02 cm, tmp/v12-223-window-inside.out 65340 interior samples, tmp/v12-250-trough-tall.out every
+// trough four ways); what runs here every `npm test` is the durable gate: 38 legs, the same claims,
+// the same walk step.
+let warrantRun = null;
+const warrant = async () => (warrantRun ??= (async () => {
+  const { coolantNetwork } = await network();
+  const { coolantWarrant } = await import('./support/coolant-iron.mjs');
+  return coolantWarrant(coolantNetwork());
+})());
+
+test('every coolant passage is bored in casting iron, clear of the liners, the drawn hardware and the oil the casting already carries', async () => {
+  const w = await warrant();
+  assert.ok(w.samples > 10000, `the warrant sampled ${w.samples} points across ${w.legs.length} legs: under 10000 the lattice is too thin to say anything about a 0.70 cm band`);
+  for (const l of w.legs) {
+    assert.equal(l.openAir, 0, `${l.id} [${l.cast}]: ${l.openAir} of ${l.samples} interior samples are open air - a passage cast in nothing is a hole in the outside of the engine`);
+    assert.equal(l.offLimits, 0, `${l.id} [${l.cast}]: ${l.offLimits} samples sit inside an off-limits volume (a press-fit liner or a main shell): the water would be bored straight through the thing the bore is lined with`);
+    assert.equal(l.oilCuts, 0, `${l.id} [${l.cast}]: ${l.oilCuts} samples cut a published oil way: water and oil would share one hole`);
+    assert.deepEqual(l.intruders, [], `${l.id} [${l.cast}]: drawn functional hardware stands inside the passage: ${l.intruders.join(', ')}`);
+  }
+});
+
+test('every wall a coolant passage claims stands in iron behind the face it claims', async () => {
+  const w = await warrant();
+  let faces = 0;
+  for (const l of w.legs) {
+    assert.ok(l.walls.length > 0, `${l.id} publishes no wall claim at all: a cavity with no closed face is not a passage`);
+    for (const f of l.walls) {
+      faces += 1;
+      assert.ok(f.measured + 1e-9 >= f.claim, `${l.id} [${l.cast}]: the ${f.face} wall claims ${f.claim} cm and the walk leaves the iron at ${f.measured.toFixed(3)} cm${f.exit ? ` (${f.exit.why} at a ${f.exit.at.a.toFixed(2)} o ${f.exit.at.o.toFixed(2)} x ${f.exit.at.x.toFixed(2)})` : ''}`);
+    }
+  }
+  // the trough roofs are the tight faces on this tree: the published head oil gallery is what caps
+  // them, so a roof claim that grew past railClrCm has to be refused here, not in the drawings
+  const roofs = w.legs.filter((l) => l.id.startsWith('coolant-trough')).flatMap((l) => l.walls.filter((f) => f.face === 'crown'));
+  assert.equal(roofs.length, SPEC.cylinders.length, `${roofs.length} trough roofs measured, want one per cylinder`);
+  for (const r of roofs)
+    assert.ok(r.claim <= C.railClrCm + 1e-9, `a trough roof claims ${r.claim} cm to the head oil gallery cavity while SPEC.coolant.railClrCm says ${C.railClrCm}`);
+  assert.ok(faces >= 38 * 4, `${faces} wall faces walked across ${w.legs.length} legs: every leg is closed on at least four faces (the other two are the joints the water travels through)`);
+});
