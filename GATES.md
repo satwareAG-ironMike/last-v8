@@ -348,8 +348,12 @@ evidence.
    grinder contact law now exists in V12 form - the todo'd A1-G6 drawn-mesh law is live and the
    v8 A1-G1/A1-G3 pair joined it (no lobe crosses a follower face over 720 deg; the machined
    profile reads like a cam table, 0.05 cm stepped), and the OHV cam's DATA layer is published:
-   test/ohv.test.mjs rides 24 lobes on one central shaft 9.60 cm below the crank, lift derived
-   through rockerRatio 1.5 on the same tangent-plane law, lever parity to the published 1.2 cm.
+   test/ohv.test.mjs rides 24 lobes on one central shaft below the crank (depth 10.40 since
+   slice 2N-2: the rod big end sweeps 4.0 + 3.1 = 7.1 cm, wider than the published 6.3
+   counterweight circle, and the first candidate 9.60 collided; the front-insert stack is
+   journal 2.45 / ring ID 2.50 / tunnel bore 2.60 / tower 13.35, seven journals on the slab
+   joints and both ends), lift derived through rockerRatio 1.5 on the same tangent-plane law,
+   lever parity to the published 1.2 cm.
    MEASURED AT THIS HEAD, its CHECK -> exit 0, tests 175 pass 172 fail 0 todo 3 (tmp/v12-369-suite-2n1.out
    output-sha256=02fd4bfddfd6be8ad8ff5267aa2df7053a5c7c8fa61343322fe6d498853d58bf; laws alone
    tmp/v12-368-2n1-ohv-green3.out output-sha256=da516f88dfbf466244d282fa69e0372943155d3f4e02cc8f626fab01dd8633f0).
