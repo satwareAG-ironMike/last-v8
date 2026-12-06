@@ -139,7 +139,7 @@ test('A1-G5 derived for V12: the cam drive is a drawn chain - one pitch for both
   assert.ok(foreClear > 0, `chain iron stands ${(-foreClear).toFixed(4)} cm inside the fore casting plane`);
 });
 
-test('A1-G6 derived for V12: a drawn lobe holds its drawn follower - the face the mesh actually presents at the follower azimuth equals base circle plus published lift, at every crank angle of the cycle', { todo: true }, async () => {
+test('A1-G6 derived for V12: a drawn lobe holds its drawn follower - the face the mesh actually presents at the follower azimuth equals base circle plus published lift, at every crank angle of the cycle', async () => {
   const { group, update } = await buildValvetrain();
   const dir = new THREE.Vector3();
   const wp = new THREE.Vector3();
