@@ -21,7 +21,7 @@
 // pendingHardware names every piece the housing and follower rungs still owe
 // (block cam tunnel, lifters, pushrods, rockers, rocker covers).
 // ---------------------------------------------------------------------------
-import { SPEC, wrap360, signedAngle } from './spec.js';
+import { SPEC, STATION_JOINTS_X, wrap360, signedAngle } from './spec.js';
 import {
   camAzimuth, crankEvent, eventMid, lobeFaceDistance, lobeProfileRadius,
   lobeContactWalk, lobeContactCurvature,
@@ -98,4 +98,52 @@ export function ohvLift(cyl, valve, theta) {
  */
 export function ohvValveLift(cyl, valve, theta) {
   return ohvLift(cyl, valve, theta) * V.rockerRatio;
+}
+
+// ---- front-insert tunnel stack (slice 2N-2, issue #8 item 4, V12 form) ----
+
+// The clearances this tunnel is built on: 0.05 cm ground clearance on the
+// journal (the DOHC convention bore = journal + 0.05, src/engine/oil.js),
+// 0.05 cm shell clearance inside the ring, a 0.10 cm press-fit ring wall and
+// a 0.35 cm casting skin from bore to anything outside. All four are stepped
+// the way the tree turns, and the crank-circle laws re-measure the result.
+const GROUND_CLR = 0.05;
+const SHELL_CLR = 0.05;
+const RING_WALL = 0.1;
+const TUNNEL_SKIN = 0.35;
+
+/**
+ * The ring stack the OHV cam turns in, derived from the grind (A1-G7
+ * reading, V12 form): the journal is ground to the cam's own widest outline
+ * plus clearance, so every lobe nose passes its own AND every other ring on
+ * the way in through the retainer opening - no load-bearing bore in this
+ * tunnel is smaller than a nose. The variant block's cam tower radius is
+ * the 0.05-stepped extent of depth + skin envelope: the DOHC crankcase drum
+ * (11.6) cannot hold it, which is why the housing is this variant's own
+ * casting and not a drilling of the DOHC one.
+ */
+export function ohvCamStack() {
+  const nose = H.camBaseRadius + ohvCamLiftCm();
+  const journalR = nose + GROUND_CLR;
+  const ringId = journalR + SHELL_CLR; // == the retainer opening a nose slides through
+  const tunnelBore = ringId + RING_WALL;
+  const skinEnv = tunnelBore + TUNNEL_SKIN;
+  const towerR = Math.ceil((V.camBelowCrankCm + skinEnv) / 0.05) * 0.05;
+  return { nose, journalR, ringId, tunnelBore, skinEnv, towerR };
+}
+
+/**
+ * The axial layout: one lobe group per cylinder station (intake + exhaust
+ * side by side at the published lobe width) and a journal between and beside
+ * every group - the slab joints carry the five mid journals, the outer two
+ * stand past the end groups with the 0.2 cm fillet room the grinder leaves.
+ */
+export function ohvCamJournals() {
+  const w = H.camLobeWidth;
+  const jh = SPEC.cam.bearingHalf;
+  const groups = SPEC.block.stations.map((s) => ({ centre: s, x0: s - w, x1: s + w, lobeCount: 2 }));
+  const outer = Math.abs(SPEC.block.stations[0]) + w + 0.2 + jh;
+  const xs = [-outer, ...STATION_JOINTS_X, outer];
+  const journals = xs.map((x, i) => ({ name: `cam-OHV-journal-${i + 1}`, x0: x - jh, x1: x + jh, centre: x }));
+  return { journals, groups, journalHalf: jh, lobeWidth: w };
 }

@@ -173,7 +173,7 @@ test('seven journals stand the six lobe groups with no axial overlap', () => {
     for (const j of journals) {
       assert.ok(j.x1 <= g.x0 + 1e-9 || j.x0 >= g.x1 - 1e-9, `journal [${j.x0.toFixed(2)},${j.x1.toFixed(2)}] overlaps the lobe group [${g.x0.toFixed(2)},${g.x1.toFixed(2)}]`);
       const gap = j.x1 <= g.x0 + 1e-9 ? g.x0 - j.x1 : j.x0 - g.x1;
-      if (gap < 3) assert.ok(gap >= 0.2, `journal-face to group-face gap ${gap.toFixed(3)} at x ${g.centre} is under the 0.2 cm fillet room`);
+      if (gap < 3) assert.ok(gap >= 0.2 - 1e-9, `journal-face to group-face gap ${gap.toFixed(3)} at x ${g.centre} is under the 0.2 cm fillet room`);
     }
   }
   const sorted = [...journals].sort((a, b) => a.x0 - b.x0);
