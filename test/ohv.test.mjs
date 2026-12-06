@@ -14,7 +14,7 @@
 // ---------------------------------------------------------------------------
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPEC, wrap720, signedAngle, polarDir, BANKS, bankUp, bankOut } from '../src/engine/spec.js';
+import { SPEC, wrap360, wrap720, signedAngle, polarDir, BANKS, bankUp, bankOut } from '../src/engine/spec.js';
 import { crankEvent, eventMid, eventDuration, lobeFaceDistance } from '../src/engine/timing.js';
 import * as OHV from '../src/engine/ohv.js';
 import {
@@ -68,7 +68,7 @@ test('each of the 24 lobes points at its bank lifter exactly at the published ev
       // same bearing at different instants), so no distinctness is claimed -
       // what must hold is the peak instant, which the event law below pins.
       const peak = crankEvent(cyl, eventMid(valve));
-      const psi = signedAngle(ohvLobeAzimuth(cyl, valve, peak) - lifterAzimuth(cyl.bank));
+      const psi = signedAngle(ohvLobeAzimuth(cyl, valve, peak) - lifterAzimuth(cyl.bank, valve));
       assert.ok(Math.abs(psi) < 0.01, `lobe ${cyl.num}-${valve} reads psi ${psi.toFixed(4)} cam deg at its event mid`);
     }
   }
@@ -124,8 +124,8 @@ test('no lifter face corner ever enters the crank turning circle', () => {
   const faceR = ohvLifterFace();
   const D = V.ohv.camBelowCrankCm;
   const noseReach = SPEC.head.camBaseRadius + ohvCamLiftCm();
-  for (const bank of ['L', 'R']) {
-    const dir = polarDir(BANKS[bank].az);
+  for (const bank of ['L', 'R']) for (const valve of ['intake', 'exhaust']) {
+    const dir = polarDir(lifterAzimuth(bank, valve));
     const fy = dir[1] * noseReach, fz = -D + dir[2] * noseReach;
     const pa = fy * dir[1] + fz * dir[2];
     const py = fy - pa * dir[1], pz = fz - pa * dir[2];
@@ -133,7 +133,7 @@ test('no lifter face corner ever enters the crank turning circle', () => {
     const uy = pm > 1e-12 ? py / pm : 1, uz = pm > 1e-12 ? pz / pm : 0;
     const corner = Math.hypot(fy - faceR * uy, fz - faceR * uz);
     assert.ok(corner >= envelope + 0.15,
-      `the bank ${bank} lifter at FULL lift puts its rim corner ${corner.toFixed(3)} cm off the crank centre, inside the ${envelope} cm big-end circle plus the 0.15 cm edge reserve (tmp/v12-383-2n2-stack-probe.out)`);
+      `the bank ${bank} ${valve} lifter at FULL lift puts its rim corner ${corner.toFixed(3)} cm off the crank centre, inside the ${envelope} cm big-end circle plus the 0.15 cm edge reserve (tmp/v12-383-2n2-stack-probe.out)`);
   }
 });
 
