@@ -404,6 +404,33 @@ export const SPEC = {
     walkBounds: { x: 95, y: 95, zMax: 70 }, // its z floor is derived: floorZ + eyeMin
   },
 
+  // The two engine variants (issue #8 item 2, V12 form; test/ohv.test.mjs).
+  // dohc is what this tree has drawn since v1.0.0. ohv is the variant slice
+  // 2N machines: one central 24-lobe cam on the V bisector below the crank,
+  // 2:1 off the crank, lifters on each bank's azimuth, the valve lift handed
+  // over this lever ratio. drawn: false until the block cam tunnel and the
+  // follower hardware exist - pendingHardware is the honest gap list, and
+  // test/ohv.test.mjs refuses a drawn flag beside a non-empty list.
+  // camBelowCrankCm 9.60: the bank-R lifter rim corner at FULL lift stands
+  // 6.677 cm off the crank centre, 0.377 clear of the 6.3 counterweight
+  // sweep; at 9.00 it would eat the sweep by 0.222 cm (tmp/v12-364 probe
+  // run, cited in the 2N-1 RED/GREEN records). The OHV grind reuses
+  // valves.lobeNoseRadius at maxLift / rockerRatio: p 1.6107, float floor
+  // 6.089e-9 cm, walk 1.1459 cm inside lifterFaceRadius less the 0.15 edge
+  // reserve (tmp/v12-363 probe run, same records).
+  variants: {
+    dohc: { id: 'dohc', badgeWord: 'DOHC', centralCam: false, drawn: true },
+    ohv: {
+      id: 'ohv',
+      badgeWord: 'OHV',
+      centralCam: true,
+      drawn: false,
+      pendingHardware: ['block cam tunnel', 'lifters', 'pushrods', 'rockers', 'rocker covers'],
+      rockerRatio: 1.5,
+      camBelowCrankCm: 9.6,
+      lifterFaceRadius: 1.7,
+    },
+  },
   valves: {
     maxLift: 1.2,
     // The ground nose arc radius (issue #8 item 3, V12 form): the ONE machined

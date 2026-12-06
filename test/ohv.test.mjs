@@ -14,10 +14,10 @@
 // ---------------------------------------------------------------------------
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPEC, wrap360, wrap720, signedAngle, polarDir, BANKS } from '../src/engine/spec.js';
-import { crankEvent, eventMid, camAzimuth, lobeFaceDistance } from '../src/engine/timing.js';
+import { SPEC, wrap720, signedAngle, polarDir, BANKS } from '../src/engine/spec.js';
+import { crankEvent, eventMid, eventDuration, lobeFaceDistance } from '../src/engine/timing.js';
 import {
-  ohvCamLiftCm, ohvCamAxis, lifterAzimuth, ohvLobeIndexAngle, ohvLobeAzimuth,
+  ohvCamLiftCm, ohvCamAxis, lifterAzimuth, ohvLobeAzimuth,
   ohvLift, ohvValveLift, ohvLifterFace,
 } from '../src/engine/ohv.js';
 
@@ -59,36 +59,40 @@ test('the cam axis stands on the V bisector deep enough for its followers', () =
     `the nose circle reaches ${(-ax.z - noseReach).toFixed(3)} cm off the crank centre against a ${sweep} cm counterweight sweep: 0.3 cm minimum`);
 });
 
-test('the 24 lobes each stand under their own bank, and their noses are all distinct', () => {
-  const seen = new Map();
+test('each of the 24 lobes points at its bank lifter exactly at the published event mid', () => {
   for (const cyl of SPEC.cylinders) {
     for (const valve of ['intake', 'exhaust']) {
-      const idx = wrap360(ohvLobeIndexAngle(cyl, valve));
-      const key = idx.toFixed(3);
-      assert.ok(!seen.has(key), `lobe ${cyl.num}-${valve} shares nose azimuth ${idx.toFixed(3)} with ${seen.get(key)}`);
-      seen.set(key, `${cyl.num}-${valve}`);
-      // the nose points at its lifter exactly at the published event mid
+      // the nose lands on the follower at the event mid; two lobes MAY share a
+      // nose azimuth here (one central shaft, followers at 30 and 330 read the
+      // same bearing at different instants), so no distinctness is claimed -
+      // what must hold is the peak instant, which the event law below pins.
       const peak = crankEvent(cyl, eventMid(valve));
       const psi = signedAngle(ohvLobeAzimuth(cyl, valve, peak) - lifterAzimuth(cyl.bank));
       assert.ok(Math.abs(psi) < 0.01, `lobe ${cyl.num}-${valve} reads psi ${psi.toFixed(4)} cam deg at its event mid`);
     }
   }
-  assert.equal(seen.size, 2 * SPEC.cylinders.length);
 });
 
 test('every lifter rides exactly one lift event per 720 and peaks at the ground lift', () => {
   for (const cyl of SPEC.cylinders) {
     for (const valve of ['intake', 'exhaust']) {
-      let events = 0, inside = false, peak = 0;
+      let rises = 0, prev = ohvLift(cyl, valve, 0) > FLOOR, startedUp = prev;
+      let total = 0, peak = 0;
       for (let th = 0; th < 720; th += 0.25) {
         const l = ohvLift(cyl, valve, th);
         assert.ok(l >= 0, `lobe ${cyl.num}-${valve} goes negative at crank ${th}`);
         const up = l > FLOOR;
-        if (up && !inside) events++;
-        inside = up;
-        if (up) peak = Math.max(peak, l);
+        if (up && !prev) rises++;
+        prev = up;
+        if (up) { total++; peak = Math.max(peak, l); }
       }
+      // the leading active segment counts too; an event crossing the 720 wrap
+      // shows up as BOTH that segment and a later rise and is still ONE event
+      let events = rises + (startedUp ? 1 : 0);
+      if (startedUp && prev) events -= 1;
       assert.equal(events, 1, `lobe ${cyl.num}-${valve} lifted ${events} times in 720 crank`);
+      assert.ok(Math.abs(total * 0.25 - eventDuration(valve)) < 2,
+        `lobe ${cyl.num}-${valve} held lift for ${(total * 0.25).toFixed(2)} crank deg against the published ${eventDuration(valve)}`);
       assert.ok(Math.abs(peak - ohvCamLiftCm()) < FACE_TOL,
         `lobe ${cyl.num}-${valve} peaked at ${peak.toFixed(5)}, ground lift is ${ohvCamLiftCm()}`);
       const atMid = ohvLift(cyl, valve, crankEvent(cyl, eventMid(valve)));
