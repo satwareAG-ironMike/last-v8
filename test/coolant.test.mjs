@@ -176,3 +176,51 @@ test('every wall a coolant passage claims stands in iron behind the face it clai
     assert.ok(r.claim <= C.railClrCm + 1e-9, `a trough roof claims ${r.claim} cm to the head oil gallery cavity while SPEC.coolant.railClrCm says ${C.railClrCm}`);
   assert.ok(faces >= 38 * 4, `${faces} wall faces walked across ${w.legs.length} legs: every leg is closed on at least four faces (the other two are the joints the water travels through)`);
 });
+
+// ---- the drawing ----
+// The row this slice closes (issue #125, derived from issue #8's A1-G4) asks for passages an
+// inspector can look at, not only a table. The law below builds the drawn assembly the same way
+// main.js does and measures every solid BACK into the bank frame its leg is published in: a mesh
+// that stands anywhere other than the published window fails, so the drawing and the laws cannot
+// drift into two sets of numbers.
+test('the coolant network is drawn as an inspectable assembly: one solid per published leg, each standing exactly in its published window', async () => {
+  const { coolantNetwork } = await network();
+  const { createCoolant } = await import('../src/render/coolant.js');
+  const { proxyMaterials } = await import('./support/engine-triangles.mjs');
+  const { toLocal } = await import('./support/oil-iron.mjs');
+  const THREE = await import('three');
+  const n = coolantNetwork();
+  const built = createCoolant(proxyMaterials());
+  assert.equal(built.group.name, 'coolant', `the drawn coolant unit is named ${built.group.name}`);
+  const published = [
+    ...n.jackets.map((j) => [j.member, 'jacket', j.leg, j.bank]),
+    ...n.ports.flatMap((p) => p.legs.map((L) => [L.member, 'riser', L.leg, p.bank])),
+    ...n.troughs.map((t) => [t.member, 'trough', t.leg, t.bank]),
+  ];
+  const drawn = new Map();
+  built.group.traverse((o) => { if (o.isMesh) drawn.set(o.name, o); });
+  assert.equal(drawn.size, published.length, `${drawn.size} drawn coolant solids for ${published.length} published legs: one solid per leg, no merged bundles`);
+  const extra = [...drawn.keys()].filter((k) => !published.some(([member]) => member === k));
+  assert.deepEqual(extra, [], `${extra.length} drawn solid(s) name no published leg: ${extra.join(', ')}`);
+  const v = new THREE.Vector3();
+  const TOL = 1e-3;
+  for (const [member, role, leg, bank] of published) {
+    const m = drawn.get(member);
+    assert.ok(m, `published leg ${member} has no drawn solid named for it: the inspector cannot show a passage nobody drew`);
+    assert.equal(m.userData.kind, 'coolant', `${member} is drawn as ${m.userData.kind}, not as coolant`);
+    assert.equal(m.userData.role, role, `${member} is drawn as a ${m.userData.role}, not as a ${role}`);
+    assert.equal(m.castShadow, false, `${member} casts shadows: a cavity inside the casting does not shade the outside world`);
+    const pos = m.geometry.attributes.position;
+    let b = null;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const q = toLocal[bank]([v.x, v.y, v.z]);
+      if (!b) b = { a0: q.along, a1: q.along, o0: q.out, o1: q.out, x0: q.x, x1: q.x };
+      b.a0 = Math.min(b.a0, q.along); b.a1 = Math.max(b.a1, q.along);
+      b.o0 = Math.min(b.o0, q.out); b.o1 = Math.max(b.o1, q.out);
+      b.x0 = Math.min(b.x0, q.x); b.x1 = Math.max(b.x1, q.x);
+    }
+    for (const k of ['a0', 'a1', 'o0', 'o1', 'x0', 'x1'])
+      assert.ok(Math.abs(b[k] - leg[k]) <= TOL, `${member} is drawn ${k} ${b[k].toFixed(3)} and the published leg says ${leg[k].toFixed(3)}: the tree and the table are two sets of numbers`);
+  }
+});
