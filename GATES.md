@@ -352,7 +352,66 @@ evidence.
 - [ ] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
-  EVIDENCE: pending; gate-sig=c5527127c3f7ff77
+  EVIDENCE: partial; gate-sig=c5527127c3f7ff77
+
+  THE SPARK HALF IS MEASURED ON THE PICTURE, not on a mesh census. `test/screenshots.mjs` puts the
+  live app at each cylinder's own spark instant (src/engine/ignition.js `sparkAngle`), lets the
+  published caller write the twelve tip opacities (src/main.js:247 `plugs.update`), stops the
+  animation loop, and compares the lit frame against the identical pose carrying only that tip
+  dark, with a third read of the darkened pose as this run's noise control. Measured: 12 of 12
+  plugs change the frame in ASSEMBLED and 12 of 12 in EXPLODED on the gate's own 1280x713 buffer,
+  at 1600 rpm / 50 % load (advance 26.38), at crank instants equal to the suite's own (cyl1 693.62
+  ... cyl12 573.62): tmp/v12-159-shots-sparklaw.out output-sha256=9f942497d9ae64d512831b37b13aef93558f67ad463e7c02cd635d184cf4d86b. The plug-by-plug
+  numbers behind that census, measured through the same harness on the same buffer - ASSEMBLED 13..18
+  pixels changed per plug with every one of them within 12 px of that plug's own projected tip, peak
+  luminance 147..226 against the derived floor 96.98 = 0.4 x the luminance of the colour the app
+  publishes for the additive family (0xfff3c8 = 242.45), the peak 0.1..2.1 px from the projected tip;
+  EXPLODED 5..9 pixels changed per plug, all of them within 12 px, peak luminance 118..226, the peak
+  0.5..1.4 px away: tmp/v12-153-probe-gatepath5.out output-sha256=9c28fbe4bedb2775b3b329874c997c7fa2d0469fa670e8872975cf4b023aa6f5. The noise control
+  is reported, not asserted, and the two records disagree on purpose: two identical darkened reads
+  moved at most 0 px in tmp/v12-159 and at most 2283 px (ASSEMBLED) / 7743 px (EXPLODED) in the green
+  run below under software rasterisation - which is why the law asserts locality plus a derived peak
+  and never claims the rest of the frame stands still. That green run, with all twelve plugs drawn:
+  `SHOTS OK`, exit 0, tmp/v12-164-shots-exemption.out output-sha256=4384f78550e88fe82ac88f50cf3f0df2b73ac1d7768945f8ec0558a06b03f175.
+
+  WHY THE FLASH IS LEGAL AS LIGHT. The gate's material law refused any mesh drawn with something
+  that is not metal/roughness PBR, so drawing twelve tips made this row's own oracle red - 12 of
+  1790 meshes at all eight pinned cranks (the 16 refusals are in tmp/v12-159-shots-sparklaw.out).
+  The V8 answers that with an exemption built on its published GLOW_SPECS table; this tree publishes
+  no such table, so the exemption is derived from the live assembly: the census names every non-PBR
+  mesh and material off the scene, each one must be a plug tip - the solid named `plug-cylN-flash`
+  (src/render/plugs.js) lit by its own `spark-cylN` clone of a family the app itself reports as
+  additive, count equal to `SPEC.cylinders`, one plug per clone because src/ui/viewControls.js keys
+  its private section clones by material name, behaving like light (additive, transparent, no depth
+  write) and carrying the family's depth-test answer (issue #132's defect is exactly a family and a
+  clone disagreeing). Any other non-PBR surface still refuses, by name and by material type.
+
+  CONTROLS, 15 recorded runs (tmp/v12-161-control-S4..S18, aggregate tmp/v12-166-controls-2k.out output-sha256=f85c01be13e8aca59505f3b3e28b169508ac2ac5ce43cf54e311bfea078c0ebd):
+  the family answering the depth test again, the tip solid hidden, a black
+  family colour, SPEC.plug.glowR at 0.02, the tip's userData moved onto another solid, the clone
+  answering the depth test while the family does not, the twelve tips sharing one family material,
+  the tip mesh renamed, a tip lit by another cylinder's clone, the glow writing depth, the family
+  published non-additive, a ceramic surface drawn as light, a ceramic surface drawn with
+  MeshPhongMaterial, only eleven plugs drawn, and a tip named for cylinder 13. S4's run doubles as
+  clause's RED as well: 0 of 12 tips lit in ASSEMBLED and 5 of 12 in EXPLODED, twelve named refusals
+  (tmp/v12-161-control-S4.out output-sha256=d589c4ab6cd28eaf604bb302976c0652078cd2dba852435a40e064855f05b49f).
+
+  TWO REASONS THE ROW STAYS OPEN. (1) The flash cannot be pictured in CUTAWAY: the plane the
+  renderer clips with (normal [0,0.7776990125022718,-0.6286368156201092], constant 0, azimuth
+  128.950 deg) keeps 0 of 12 spark gaps - every bank-L gap at -21.37 cm, every bank-R gap at -3.56
+  cm. The gate prints that census as a named audit line instead of asserting a picture nobody can
+  take, and the claim is gated as a blocked `todo` law in test/view.test.mjs
+  (tmp/v12-162-view-cutaway-todo.out output-sha256=99b4cfcbcd885916318c4a905554a899e135414359521fe7ee643c2e9154e19c: 17 tests, 16 pass, 0 fail, 1 todo)
+  whose recorded control re-derives the plane to [0,1,0] and moves the census to 6 of 12 at +/-11.45 cm,
+  turning that clause from a failing TODO into a passing one
+  (tmp/v12-163-view-cutaway-control.out output-sha256=22e7803026fadb0ba92ecee38a2f5ff1aaef60175c1dec7e6d9712f502cc2463). Issue #133 owns
+  the fix. (2) The row also asks for the OHV variant and this tree has not drawn one: `grep -rin ohv
+  src/` finds exactly one hit, a comment (src/engine/drive.js:369), and no OHV geometry at all, while
+  v8.0.0 carries `src/engine/ohv.js` beside six OHV test files (`test/ohv-cam`, `-covers`, `-drive`,
+  `-head`, `-pushrod`, `-valve.test.mjs`). The V12 leg of that work is the open half of issue #8;
+  #16 measures that this casting's valley tunnel floor stands 2.0 cm below the pan rail and cannot
+  house a 24-lobe OHV cam, and #108 that a 0.4850 cm lifter face is narrower than the 1.0113 cm
+  contact its own OHV grind produces.
 
 - [ ] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
@@ -592,7 +651,28 @@ evidence.
 - [ ] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
-  EVIDENCE: pending; gate-sig=c5527127c3f7ff77
+  EVIDENCE: partial; gate-sig=c5527127c3f7ff77
+
+  MEASURED ON THE LIVE PICTURE NOW, in the DOHC form, in the same green run as P2-G3 above
+  (tmp/v12-164-shots-exemption.out output-sha256=4384f78550e88fe82ac88f50cf3f0df2b73ac1d7768945f8ec0558a06b03f175):
+  `smallEndInsidePiston` (built at test/screenshots.mjs:142, refused at :789) - for all twelve
+  cylinders at eight pinned crank angles the law reads each drawn rod's small end against that piston's
+  own window along the bore and radially to the bore axis, holds the pair sharing one crankpin at the
+  published piston-pin axis, and refuses a small end outside the piston it drives; the cam drive - the
+  chain law refuses a cam that turns anything but half the crank (`:863`), and the audit line of that
+  same run prints `cam rot at crank 0: cam-L-intake 0 cam deg, cam-L-exhaust 0 cam deg, cam-R-intake
+  0 cam deg, cam-R-exhaust 0 cam deg`; and the twelve plug tips measured above.
+
+  NOT MEASURABLE ON THIS TREE YET, named instead of skipped: water jackets - `SPEC` publishes no
+  coolant row at all (`'coolant' in SPEC` is false on this tree), so the jacket claim is the `todo`
+  clause at test/block.test.mjs:130 and the gate has no jacket to picture; issue #125 owns that row and
+  carries the measured V12 envelope, the key names the clause refuses without, and the jacket side the
+  slice will cast on; oil galleries - the gate carries the
+  oil-pan/crankcase contact pair and the suite carries the published drilling table (82 ways, 58
+  travelling with the part they belong to, 24 staying as voids in the reference casting), but no law
+  reads a gallery on the picture, and the crank's own drilling is the `todo` clause at
+  test/oil.test.mjs:411 (both oil items sit in issue #125); the OHV variant - not drawn here at all,
+  see P2-G3 (issue #8, with #16 and #108 for the two measured defects in its housing).
 
 - [ ] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
