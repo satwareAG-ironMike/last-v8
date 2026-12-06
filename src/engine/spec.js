@@ -145,7 +145,17 @@ export const SPEC = {
     headDia: { intake: 3.6, exhaust: 3.4 },
     headThickness: 0.7,
     guideLength: 3.0,
-    bucketRadius: 1.9,
+    // The face the cam grinds against: the published grind's contact patch
+    // slides 1.7737 cm off axis at the nose of the closing ramp, and the A1-G1
+    // bar keeps a flat follower with 0.15 cm edge reserve: 1.7737 + 0.15 ->
+    // 1.95, the smallest 0.05 step that carries it. The 1.90 face this line
+    // held before cannot carry ANY convex grind of the published lift/duration
+    // (the least slide a convex profile reaches is 1.7632 cm, 0.15 short:
+    // tmp/v12-342-2n-walk-probe.out). The guide lip below (2.15) and the head's
+    // bucket bore (bucketBoreR 2.25) still lead the bore; the face stays inside
+    // the skirt.
+    bucketRadius: 1.95,
+
     bucketHeight: 1.6,
     shim: 0.3,
     camBaseRadius: 1.6,
@@ -394,8 +404,48 @@ export const SPEC = {
     walkBounds: { x: 95, y: 95, zMax: 70 }, // its z floor is derived: floorZ + eyeMin
   },
 
+  // The two engine variants (issue #8 item 2, V12 form; test/ohv.test.mjs).
+  // dohc is what this tree has drawn since v1.0.0. ohv is the variant slice
+  // 2N machines: one central 24-lobe cam on the V bisector below the crank,
+  // 2:1 off the crank, lifters on each bank's azimuth, the valve lift handed
+  // over this lever ratio. drawn: false until the block cam tunnel and the
+  // follower hardware exist - pendingHardware is the honest gap list, and
+  // test/ohv.test.mjs refuses a drawn flag beside a non-empty list.
+  // camBelowCrankCm 9.60: the bank-R lifter rim corner at FULL lift stands
+  // 6.677 cm off the crank centre, 0.377 clear of the 6.3 counterweight
+  // sweep; at 9.00 it would eat the sweep by 0.222 cm (tmp/v12-364 probe
+  // run, cited in the 2N-1 RED/GREEN records). The OHV grind reuses
+  // valves.lobeNoseRadius at maxLift / rockerRatio: p 1.6107, float floor
+  // 6.089e-9 cm, walk 1.1459 cm inside lifterFaceRadius less the 0.15 edge
+  // reserve (tmp/v12-363 probe run, same records).
+  variants: {
+    dohc: { id: 'dohc', badgeWord: 'DOHC', centralCam: false, drawn: true },
+    ohv: {
+      id: 'ohv',
+      badgeWord: 'OHV',
+      centralCam: true,
+      drawn: false,
+      pendingHardware: ['block cam tunnel', 'lifters', 'pushrods', 'rockers', 'rocker covers'],
+      rockerRatio: 1.5,
+      camBelowCrankCm: 9.6,
+      lifterFaceRadius: 1.7,
+    },
+  },
   valves: {
     maxLift: 1.2,
+    // The ground nose arc radius (issue #8 item 3, V12 form): the ONE machined
+    // value the lobe's grinder exponent derives from (src/engine/timing.js
+    // lobeNoseExponent), so it is stepped 0.05 cm like everything turned. v12
+    // grinds the flattest nose the step allows, 0.05 - its 1.2 cm lift inside
+    // the published 240 deg events needs the exponent's flank to close onto the
+    // base circle fast: at v8's 0.40 grind the closing slope decays as
+    // u^0.1195 and the lobe still stands 6.3e-4 cm proud of the base circle at
+    // float64 precision (its zero-lift duration bleeds 6 cam deg:
+    // tmp/v12-342-2n-walk-probe.out, tmp/v12-344-2n-contact-green.out), while at
+    // p 1.2566 the same floor is 7.4e-8 cm (tmp/v12-345-2n-edge-probe2.out).
+    // The cost is a 0.05 cm ground nose - positive curvature, the sharpest
+    // convex grind this tree can lawfully claim, walk 1.774 cm measured.
+    lobeNoseRadius: 0.05,
     // Cycle angles in CRANK degrees, c = 0 at power TDC:
     //   0..180 POWER | 180..360 EXHAUST | 360..540 INTAKE | 540..720 COMPRESSION
     // 240 deg duration, symmetric about the exhaust-stroke mid (270): the
