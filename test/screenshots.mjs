@@ -1110,10 +1110,10 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
       `${r.tips.map((q) => 'cyl' + q.cyl + ' ' + q.planeDistCm).join(', ')} - and the twelve tips draw with ` +
       `${[...new Set(r.tips.map((q) => q.material))].join(', ')}`
     );
-    if (kept.length === 0)
-      console.log(
-        'spark cutaway BLOCKED (issue #133): the published section plane keeps 0 of 12 plugs, so no tip flash can be ' +
-        'pictured in CUTAWAY at all; the clauses above measure every plug the plane keeps, which today is none'
+    if (kept.length < 6)
+      bad.push(
+        `cutaway: the section plane the renderer clips with keeps ${kept.length} of 12 plugs, under the one ` +
+        `bank (6) the azimuth window in src/engine/view.js cutawayWindow() exists to guarantee (issue #133)`
       );
   }
 

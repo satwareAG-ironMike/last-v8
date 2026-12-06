@@ -162,7 +162,7 @@ test('cutaway: one plane through the crank axis, derived from the home view', ()
 // space falls between the two bore axes of a 60 deg V and BOTH banks land on the removed
 // side. The floor is written at one bank, which is what issue #133's decision delivers, so
 // the law does not have to be loosened when the plane is re-derived.
-test('cutaway: the published section keeps one bank of spark plugs whole, so a tip flash can be pictured in the section', { todo: true }, (t) => {
+test('cutaway: the published section keeps one bank of spark plugs whole, so a tip flash can be pictured in the section', (t) => {
   const c = cutawaySpecs();
   const plane = new THREE.Plane(new THREE.Vector3(...c.normal), c.constant);
   const st = plugStack();
