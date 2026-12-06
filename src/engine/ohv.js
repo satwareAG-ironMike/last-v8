@@ -1,18 +1,19 @@
 // ---------------------------------------------------------------------------
 // src/engine/ohv.js - the OHV variant's cam layout for V12 (issue #8 item 2,
 // V12 form; GATES P2-G2/P2-G3). One central 24-lobe cam stands on the V
-// bisector below the crank, turning 2:1 off the crank; a lifter of each bank
-// rides its own bank's azimuth, and the lift reaches the published 1.2 cm
-// valve travel through the published rocker ratio.
+// bisector below the crank, turning 2:1 off the crank; the intake lifters
+// ride their bank's azimuth and the exhaust bores lean outboard off it (the
+// lever laws in test/ohv.test.mjs measure why), the lift reaching the
+// published 1.2 cm valve travel through the published rocker ratio.
 //
 // Every number derives from SPEC.variants.ohv, the grinder law
 // src/engine/timing.js machines at this variant's lift, and the bank
 // azimuths SPEC.banks publishes - the housing and follower rungs, the
 // renderer and the laws read these values and may not type their own.
-// The two published choices are measured, not inherited from v8:
-// camBelowCrankCm 9.60 (the lifter rim corner at full lift clears the
-// counterweight sweep by +0.377 cm there and eats -0.222 cm at 9.0, water
-// band untouched at 17.91 cm clear: tmp/v12-364-2n-ohv-fit2.out) and the
+// The published choices are measured, not inherited from v8: camBelowCrankCm
+// 10.40 - the rod big end sweeps crank radius + bigEndRadius = 7.1 cm, wider
+// than the 6.3 counterweight circle the first candidate 9.60 stood inside
+// (tmp/v12-383-2n2-stack-probe.out, the 2N-2 RED/GREEN records) - and the
 // grind reusing SPEC.valves.lobeNoseRadius at the OHV lift (p 1.6107, float
 // floor 6.089e-9 cm, walk 1.1459 cm inside a 1.7 cm face less the 0.15 cm
 // edge reserve: tmp/v12-363-2n-ohv-fit.out).
@@ -21,7 +22,7 @@
 // pendingHardware names every piece the housing and follower rungs still owe
 // (block cam tunnel, lifters, pushrods, rockers, rocker covers).
 // ---------------------------------------------------------------------------
-import { SPEC, STATION_JOINTS_X, wrap360, signedAngle } from './spec.js';
+import { SPEC, STATION_JOINTS_X, BANKS, DEG, polarDir, bankUp, bankOut, wrap360, signedAngle } from './spec.js';
 import {
   camAzimuth, crankEvent, eventMid, lobeFaceDistance, lobeProfileRadius,
   lobeContactWalk, lobeContactCurvature,
@@ -47,17 +48,141 @@ export function ohvCamAxis() {
   return { y: 0, z: -V.camBelowCrankCm };
 }
 
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
 /**
- * The axis a lifter of this bank stands on, in azimuth off the cam axis: the
- * bank's own up direction, the same polar frame SPEC.banks, drive.js and
- * timing.js use (0 = +z, toward +y). A lifter bore runs parallel to its
- * bank's deck normal.
+ * The exhaust lean (slice 2N-3): the smallest tilt, outboard per bank, at
+ * which a hub-pivoted exhaust rocker opens its valve on arms the grinder can
+ * cut. The untilted bearing degenerates - the exhaust valve axis crosses the
+ * solved pivot locus (arm 0.003 at plane 35.87, tmp/v12-422-2n3-sweep.out) -
+ * and the same-side alternatives press the valve shut instead of opening it
+ * (tmp/v12-424-2n3-lever2.out). A flat follower whose axis passes through the
+ * cam axis reads the same tangent-plane support at ANY azimuth, so the lean
+ * moves the lever arms and leaves the grind's 0.8 cam lift and the 1.2 valve
+ * lift exactly as the merged 2N-1 laws measured them.
  */
-export const lifterAzimuth = (bank) => wrap360(SPEC.banks[bank].az);
+const tiltCache = new Map();
+function tiltFor(bank) {
+  if (tiltCache.has(bank)) return tiltCache.get(bank);
+  const solved = solveTilt(bank);
+  tiltCache.set(bank, solved);
+  return solved;
+}
+function solveTilt(bank) {
+  const IRON = V.rocker;
+  const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
+  const co = dot3([0, cam.y, cam.z], out);
+  const Vd = [Math.cos(H.valveAngle * DEG), Math.sin(H.valveAngle * DEG)]; // exhaust side
+  for (let t = 0; t <= IRON.tiltCapDeg + 1e-9; t += IRON.tiltStepDeg) {
+    const u = polarDir(BANKS[bank].az + BANKS[bank].outSign * t);
+    let d = [dot3(u, up), dot3(u, out)];
+    const n = Math.hypot(d[0], d[1]); d = [d[0] / n, d[1] / n];
+    const row = solveLever(bank, 'exhaust', d, t);
+    if (row) return t;
+  }
+  throw new Error(`ohv.js: no exhaust follower tilt up to ${IRON.tiltCapDeg} deg opens the exhaust rocker on arms >= ${IRON.armMinValve}/${IRON.armMinCup} - the head rows and the published lever iron have no solution together`);
+}
+
+/**
+ * Solve one shaft row: hub plane/out such that
+ *   d(hub, valve axis) = rockerRatio * d(hub, follower line)
+ * exactly, the two lines on OPPOSITE sides of the hub (the lever opens), the
+ * arms on or above the published minima, the plane above the tip's reach plus
+ * its iron. For the exhaust row the follower line must also stand outboard of
+ * the untilted bearing at the shaft plane - the valley is the coolant
+ * jacket's band. Returns null when this tilt admits no row; the caller then
+ * steps the tilt.
+ */
+function solveLever(bank, valve, d) {
+  const IRON = V.rocker;
+  const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
+  const ca = dot3([0, cam.y, cam.z], up), co = dot3([0, cam.y, cam.z], out);
+  const s = valve === 'intake' ? -1 : 1;
+  const Sv = [H.seatA, s * H.seatOffset];
+  const Vd = [Math.cos(H.valveAngle * DEG), s * Math.sin(H.valveAngle * DEG)];
+  const tipReach = H.seatA + H.stemToTip * Vd[0];
+  const plane0 = tipReach + IRON.padClr + IRON.shaftR;
+  for (let pl = plane0; pl <= plane0 + IRON.planeSearchCm; pl += IRON.planeStepCm) {
+    const K1 = (pl - Sv[0]) * Vd[1] + Sv[1] * Vd[0];
+    const K2 = (pl - ca) * d[1] + co * d[0];
+    for (const b1 of [1, -1]) for (const b2 of [1, -1]) {
+      const den = V.rockerRatio * b2 * d[0] - b1 * Vd[0];
+      if (Math.abs(den) < 1e-12) continue;
+      const q = (V.rockerRatio * b2 * K2 - b1 * K1) / den;
+      const dv = Math.abs(K1 - q * Vd[0]), dp = Math.abs(K2 - q * d[0]);
+      if (Math.abs(dv - V.rockerRatio * dp) > 1e-9) continue;
+      const sideV = Math.sign((pl - Sv[0]) * Vd[1] - (q - Sv[1]) * Vd[0]) || 1;
+      const sideP = Math.sign((pl - ca) * d[1] - (q - co) * d[0]) || 1;
+      if (sideV === sideP) continue; // the lever would press its valve shut
+      if (dv < IRON.armMinValve || dp < IRON.armMinCup) continue;
+      const outAt = co + ((pl - ca) / d[0]) * d[1];
+      if (valve === 'exhaust' && outAt <= co + IRON.outboardMinCm) continue;
+      return { plane: pl, out: q, armValve: dv, armCup: dp };
+    }
+  }
+  return null;
+}
+
+const followerDir = (bank, valve) => {
+  const u = polarDir(lifterAzimuth(bank, valve));
+  const up = bankUp(bank), out = bankOut(bank);
+  const d = [dot3(u, up), dot3(u, out)];
+  const n = Math.hypot(d[0], d[1]);
+  return [d[0] / n, d[1] / n];
+};
+
+/**
+ * The axis a lifter stands on, in azimuth off the cam axis, in the same polar
+ * frame SPEC.banks, drive.js and timing.js use (0 = +z, toward +y). The
+ * intake bore runs parallel to its bank's deck normal; the exhaust bore leans
+ * outboard by the tilt tiltFor() solves for (slice 2N-3).
+ */
+export function lifterAzimuth(bank, valve) {
+  const b = BANKS[bank];
+  if (valve === 'intake') return wrap360(b.az);
+  return wrap360(b.az + b.outSign * tiltFor(bank));
+}
+
+/**
+ * The four shaft rows (bank x side) the rocker rung will bore: hub plane and
+ * out, the perpendicular arms the laws re-measure, the follower azimuth each
+ * row's pushrod line runs on. Derived by the solver above from the published
+ * iron - typed by no one.
+ */
+export function ohvRockerRows() {
+  return ['L', 'R'].flatMap((bank) => ['intake', 'exhaust'].map((valve) => {
+    const d = followerDir(bank, valve);
+    const row = solveLever(bank, valve, d);
+    if (!row) throw new Error(`ohvRockerRows(): no row for bank ${bank} ${valve} at its published bearing - the tilt law and the iron disagree`);
+    return { bank, valve, psi: lifterAzimuth(bank, valve), ...row };
+  }));
+}
+
+/**
+ * One pushrod line per lifter bore, coaxial with it: deck face to shaft plane
+ * on the lobe half-pitch x (intake aft of the station centre, exhaust fore -
+ * the same pair order the 2N-2 lobe groups publish).
+ */
+export function ohvPushrods() {
+  const w = H.camLobeWidth / 2;
+  const rows = ohvRockerRows();
+  return SPEC.cylinders.flatMap((c) => ['intake', 'exhaust'].map((valve) => {
+    const st = SPEC.block.stations[c.station];
+    const row = rows.find((r) => r.bank === c.bank && r.valve === valve);
+    const d = followerDir(c.bank, valve);
+    return {
+      cyl: c.num, bank: c.bank, valve,
+      x: valve === 'intake' ? st - w : st + w,
+      psi: lifterAzimuth(c.bank, valve),
+      fromAlong: H.deckA, cupAlong: row.plane,
+      length: (row.plane - H.deckA) / d[0],
+    };
+  }));
+}
 
 /** Baked nose azimuth of one of the 24 lobes, in the cam group's own frame. */
 export function ohvLobeIndexAngle(cyl, valve) {
-  return wrap360(lifterAzimuth(cyl.bank) - camAzimuth(cyl.bank, crankEvent(cyl, eventMid(valve))));
+  return wrap360(lifterAzimuth(cyl.bank, valve) - camAzimuth(cyl.bank, crankEvent(cyl, eventMid(valve))));
 }
 
 /** Absolute azimuth of that lobe's nose at crank angle theta. */
@@ -85,7 +210,7 @@ export const ohvLobeContactCurvature = (valve, psiDeg) => lobeContactCurvature(v
  * of those planes (issue #8 item 3, landed on this branch as A1-G6).
  */
 export function ohvLift(cyl, valve, theta) {
-  const psi = signedAngle(ohvLobeAzimuth(cyl, valve, theta) - lifterAzimuth(cyl.bank));
+  const psi = signedAngle(ohvLobeAzimuth(cyl, valve, theta) - lifterAzimuth(cyl.bank, valve));
   return Math.max(0, ohvLobeFaceDistance(valve, psi) - H.camBaseRadius);
 }
 

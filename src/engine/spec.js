@@ -434,6 +434,26 @@ export const SPEC = {
       rockerRatio: 1.5,
       camBelowCrankCm: 10.4,
       lifterFaceRadius: 1.7,
+      // The lever iron the 2N-3 row solver reads (slice 2N-3, issue #8 item 2,
+      // V12 form). padClr/shaftR: the shaft stands padClr above the highest the
+      // valve tip ever reaches, with shaftR of its own iron; armMinValve/armMinCup
+      // are declared grinder minima - a smaller lever is not manufacturable iron;
+      // tiltCapDeg/tiltStepDeg bound the exhaust bore's outboard lean, which the
+      // laws in test/ohv.test.mjs make mandatory: on the untilted bank azimuth the
+      // exhaust lever degenerates (arm 0.003, tmp/v12-422-2n3-sweep.out) and the
+      // same-side fixes close the valve instead of opening it
+      // (tmp/v12-424-2n3-lever2.out). planeStepCm planes the search 0.05 at a
+      // time like the tree turns; planeSearchCm how far above the minimum plane
+      // it may climb; outboardMinCm how far the exhaust pushrod line must clear
+      // the untilted bearing at the shaft plane (the valley band is the coolant
+      // jacket's). rodTipClr: the air every rod keeps off the OPPOSITE valve tip.
+      rocker: {
+        padClr: 0.4, shaftR: 0.9,
+        armMinValve: 1.5, armMinCup: 1.0,
+        tiltCapDeg: 12, tiltStepDeg: 0.5,
+        planeStepCm: 0.05, planeSearchCm: 5.5, outboardMinCm: 0.5,
+        rodTipClr: 0.6,
+      },
     },
   },
   valves: {
