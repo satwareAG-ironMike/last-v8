@@ -14,7 +14,7 @@
 // ---------------------------------------------------------------------------
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPEC, wrap720, signedAngle, polarDir, BANKS } from '../src/engine/spec.js';
+import { SPEC, wrap720, signedAngle, polarDir, BANKS, bankUp, bankOut } from '../src/engine/spec.js';
 import { crankEvent, eventMid, eventDuration, lobeFaceDistance } from '../src/engine/timing.js';
 import * as OHV from '../src/engine/ohv.js';
 import {
@@ -22,6 +22,8 @@ import {
   ohvLift, ohvValveLift, ohvLifterFace,
 } from '../src/engine/ohv.js';
 
+const DEG = Math.PI / 180;
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const FACE_TOL = 2e-4; // same contact-plane tolerance test/timing.test.mjs reads at
 const FLOOR = 1e-7; // the OHV grind's float64 floor measured 6.089e-9 (tmp/v12-363-2n-ohv-fit.out)
 const V = SPEC.variants;
@@ -238,4 +240,114 @@ test('the variant block housing is drawn: cam boss, seven press-fit rings, front
     `retainer opening ${tr.lo.toFixed(4)}: a ${st.nose} cm nose must slide through it with clearance`);
   const fore = journals[journals.length - 1];
   assert.ok(Math.abs(tr.x0 - fore.x1) < 1e-6, `retainer must stand right aft of the fore journal (${fore.x1})`);
+});
+
+// ---- slice 2N-3: the follower train's lines (issue #8 item 2, V12 form) ----
+// Bank-frame helpers written here - not imported - so the laws re-derive what
+// the engine publishes. The frame: along/out in the bank's own plane; the cam
+// axis point is the follower bore's hinge reference.
+const bankFrame = (bank) => {
+  const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
+  return {
+    ca: dot3([0, cam.y, cam.z], up),
+    co: dot3([0, cam.y, cam.z], out),
+    up, out,
+  };
+};
+const valveLine = (valve) => {
+  const s = valve === 'intake' ? -1 : 1;
+  return {
+    p: [SPEC.head.seatA, s * SPEC.head.seatOffset],
+    d: [Math.cos(SPEC.head.valveAngle * DEG), s * Math.sin(SPEC.head.valveAngle * DEG)],
+  };
+};
+const followerLine = (bank, valve) => {
+  const f = bankFrame(bank);
+  const u = polarDir(lifterAzimuth(bank, valve));
+  let d = [dot3(u, f.up), dot3(u, f.out)];
+  const n = Math.hypot(d[0], d[1]);
+  return { p: [f.ca, f.co], d: [d[0] / n, d[1] / n] };
+};
+const sideOf = (h, L) => Math.sign((h[0] - L.p[0]) * L.d[1] - (h[1] - L.p[1]) * L.d[0]) || 1;
+const perp = (h, L) => Math.abs((h[0] - L.p[0]) * L.d[1] - (h[1] - L.p[1]) * L.d[0]);
+
+test('the exhaust followers lean outboard; the intake rows keep the bank azimuth', () => {
+  const cap = V.ohv.rocker.tiltCapDeg;
+  const outs = {};
+  for (const bank of ['L', 'R']) {
+    assert.equal(lifterAzimuth(bank, 'intake'), wrap360(SPEC.banks[bank].az),
+      `bank ${bank} intake follower must stand on the bank azimuth`);
+    const lean = signedAngle(lifterAzimuth(bank, 'exhaust') - SPEC.banks[bank].az);
+    assert.ok(Math.abs(lean) > 0 && Math.abs(lean) <= cap,
+      `bank ${bank} exhaust follower reads ${lean.toFixed(2)} deg off the bank azimuth: the cup-fit search (tmp/v12-422-2n3-sweep.out) proved the untilted line leaves the exhaust rocker degenerate (arm 0.003), so a lean up to ${cap} deg is owed; tmp/v12-424-2n3-lever2.out shows only a lean OPENS the valve`);
+    const Lf = followerLine(bank, 'exhaust');
+    const row = typeof OHV.ohvRockerRows === 'function' ? OHV.ohvRockerRows().find((r) => r.bank === bank && r.valve === 'exhaust') : null;
+    outs[bank] = row ? Lf.p[1] + ((row.plane - Lf.p[0]) / Lf.d[0]) * Lf.d[1] : NaN;
+    assert.ok(outs[bank] > bankFrame(bank).co,
+      `bank ${bank} exhaust follower must lean OUTBOARD (its pushrod line stands inboard of the crankcase at the shaft plane): the valley is the coolant jacket's band`);
+  }
+  assert.ok(Math.abs(outs.L - outs.R) < 1e-9, `the exhaust lean must mirror across the banks: L ${outs.L}, R ${outs.R}`);
+});
+
+test('the rocker rows open their valves, carry the ratio on real arms, and mirror across the banks', () => {
+  assert.equal(typeof OHV.ohvRockerRows, 'function', 'ohv.js must publish ohvRockerRows() for the rocker rung');
+  const rows = OHV.ohvRockerRows();
+  assert.equal(rows.length, 4, 'one shaft row per bank per side');
+  const IRON = V.ohv.rocker;
+  const tipReach = SPEC.head.seatA + SPEC.head.stemToTip * Math.cos(SPEC.head.valveAngle * DEG);
+  for (const r of rows) {
+    const h = [r.plane, r.out];
+    const Lv = valveLine(r.valve), Lf = followerLine(r.bank, r.valve);
+    assert.notEqual(sideOf(h, Lv), sideOf(h, Lf),
+      `bank ${r.bank} ${r.valve}: hub out ${r.out.toFixed(3)} stands on ONE side of both the valve axis and its pushrod line - this lever would press its valve shut (tmp/v12-424-2n3-lever2.out side test)`);
+    const av = perp(h, Lv), ap = perp(h, Lf);
+    assert.ok(Math.abs(av - V.ohv.rockerRatio * ap) < 1e-9,
+      `bank ${r.bank} ${r.valve}: arms ${av.toFixed(4)}/${ap.toFixed(4)} depart the published ratio ${V.ohv.rockerRatio}`);
+    assert.ok(av >= IRON.armMinValve - 1e-9 && ap >= IRON.armMinCup - 1e-9,
+      `bank ${r.bank} ${r.valve}: arms ${av.toFixed(3)}/${ap.toFixed(3)} under the published grinder minima ${IRON.armMinValve}/${IRON.armMinCup} cm`);
+    assert.ok(r.plane >= tipReach + IRON.padClr + IRON.shaftR - 1e-9,
+      `bank ${r.bank} ${r.valve}: shaft plane ${r.plane} stands inside the valve tip's reach ${tipReach.toFixed(3)} plus its clearance iron`);
+    assert.ok(Math.abs(r.armValve - av) < 1e-9 && Math.abs(r.armCup - ap) < 1e-9,
+      `bank ${r.bank} ${r.valve}: published arms ${r.armValve}/${r.armCup} disagree with the measured ${av.toFixed(4)}/${ap.toFixed(4)}`);
+  }
+  for (const v of ['intake', 'exhaust']) {
+    const l = rows.find((r) => r.bank === 'L' && r.valve === v);
+    const rr = rows.find((r) => r.bank === 'R' && r.valve === v);
+    assert.ok(Math.abs(l.plane - rr.plane) < 1e-9 && Math.abs(l.out - rr.out) < 1e-9,
+      `the ${v} shaft must mirror across the banks: L ${l.plane}/${l.out} vs R ${rr.plane}/${rr.out}`);
+  }
+});
+
+test('one pushrod per lifter bore: 24 lines, coaxial with their followers, clear of the opposite valve', () => {
+  assert.equal(typeof OHV.ohvPushrods, 'function', 'ohv.js must publish ohvPushrods() for the follower rung');
+  const rods = OHV.ohvPushrods();
+  assert.equal(rods.length, SPEC.cylinders.length * 2, 'one rod per lifter bore');
+  const rows = OHV.ohvRockerRows();
+  const w = SPEC.head.camLobeWidth / 2;
+  const stemToTip = SPEC.head.stemToTip;
+  for (const rod of rods) {
+    const cyl = SPEC.cylinders.find((c) => c.num === rod.cyl);
+    assert.equal(cyl.bank, rod.bank);
+    const st = SPEC.block.stations[cyl.station];
+    const wantX = rod.valve === 'intake' ? st - w : st + w;
+    assert.ok(Math.abs(rod.x - wantX) < 1e-9,
+      `rod ${rod.cyl} ${rod.valve} stands x ${rod.x}; its lobe half-pitch puts it at ${wantX}`);
+    assert.equal(rod.psi, lifterAzimuth(rod.bank, rod.valve), 'the rod is coaxial with its follower bore');
+    assert.equal(rod.fromAlong, SPEC.head.deckA, 'the rod starts at the deck face');
+    const row = rows.find((r) => r.bank === rod.bank && r.valve === rod.valve);
+    assert.equal(rod.cupAlong, row.plane, 'the rod ends at its shaft plane');
+    assert.ok(rod.length > 1, `rod ${rod.cyl} ${rod.valve} is ${rod.length} cm long - a placement bug`);
+    // clear the opposite valve: the lines' crossing must fall off the working
+    // stem, and the rod's line must keep the published air off the opposite tip
+    const Lf = followerLine(rod.bank, rod.valve);
+    const Lopp = valveLine(rod.valve === 'intake' ? 'exhaust' : 'intake');
+    const wv = [Lopp.p[0] - Lf.p[0], Lopp.p[1] - Lf.p[1]];
+    const det = Lopp.d[0] * Lf.d[1] - Lf.d[0] * Lopp.d[1];
+    const t = (Lf.d[0] * wv[1] - Lf.d[1] * wv[0]) / det;
+    assert.ok(t < 0 || t > stemToTip,
+      `rod ${rod.cyl} ${rod.valve} crosses the ${rod.valve === 'intake' ? 'exhaust' : 'intake'} axis at stem parameter ${t.toFixed(2)} - inside the working segment 0..${stemToTip}`);
+    const tipPt = [Lopp.p[0] + stemToTip * Lopp.d[0], Lopp.p[1] + stemToTip * Lopp.d[1]];
+    assert.ok(perp(tipPt, Lf) >= V.ohv.rocker.rodTipClr - 1e-9,
+      `rod ${rod.cyl} ${rod.valve} passes ${perp(tipPt, Lf).toFixed(3)} cm off the opposite valve tip; ${V.ohv.rocker.rodTipClr} owed`);
+  }
 });
