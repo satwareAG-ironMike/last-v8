@@ -300,8 +300,7 @@ evidence.
   v12` and `git ls-remote --tags origin 'refs/tags/v12.0.0^{}'` print the same commit, and the
   two trees are one tree: `git rev-parse origin/v12^{tree} 'v12.0.0^{tree}'` names
   e96229e57c514bdfec086f8acfa5a156017ae79b twice. All of it is in one record, which pins the
-  `v8` and tag revs at the same instant: tmp/v8-8b1-baseline.out
-  output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6.
+  `v8` and tag revs at the same instant: tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6.
   THE ANCESTRY HALF OF THIS ROW'S CHECK, run verbatim in a scratch clone whose `v12` is this
   branch: `git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0
   v12 && gh api repos/…/branches/v12/protection` -> exit 0, reading the protection JSON the
@@ -325,14 +324,11 @@ evidence.
   `immutable-release-tags enforcement=active rules=deletion,non_fast_forward bypass_actors=0
   can_bypass=never` over `refs/tags/v*`, ending `PROTECTION OK: v12 is cut from v12.0.0, keeps
   v8.0.0 out of its history, and is protected against direct push, force push, delete and an
-  unreviewed or out-of-date merge` (tmp/v8-8b1-gate-v12b.out
-  output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b; re-derived
-  byte-identical from this branch's own copy of the script, tmp/v8-8b2-gate-v12.out
-  output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b).
+  unreviewed or out-of-date merge` (tmp/v8-8b1-gate-v12b.out output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b; re-derived
+  byte-identical from this branch's own copy of the script, tmp/v8-8b2-gate-v12.out output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b).
   THE CI SHAPE THAT MAKES REQUIRE-PR MEANINGFUL HERE: the recreated head carries a push run of
   the `CI` workflow, `47176827120 CI push v12 completed success`, beside the tag's own run
-  `43374716557 CI push v12.0.0 completed success` (tmp/v8-8b1-v12ci.out
-  output-sha256=638c934f42322113ebbed417480159f6be9013a61246d74e112569a049125ce6). What this row does not
+  `43374716557 CI push v12.0.0 completed success` (tmp/v8-8b1-v12ci.out output-sha256=638c934f42322113ebbed417480159f6be9013a61246d74e112569a049125ce6). What this row does not
   claim: any engine behaviour. It records the branch contract only, and the `test` check its
   merges ride on is measured at 111 tests green in a tree built from this branch's tooling
   commit (tmp/v8-8b2-c1-suite.out output-sha256=c0fe0610dbe34a5d05d6b834aabf7676f29cdad32e25b41994d0f3f12483a5a2).
@@ -373,6 +369,7 @@ evidence.
   run below under software rasterisation - which is why the law asserts locality plus a derived peak
   and never claims the rest of the frame stands still. That green run, with all twelve plugs drawn:
   `SHOTS OK`, exit 0, tmp/v12-164-shots-exemption.out output-sha256=4384f78550e88fe82ac88f50cf3f0df2b73ac1d7768945f8ec0558a06b03f175.
+  This law, the 2L plug census and the whole gate ran green again on the newest head with the drawn coolant network in the scene: tmp/v12-315-shots-99-restored-green.out output-sha256=3c01781a8a32c2c57f293a764d1b0c5c3f659ca091d71a55fd19084fb94c5a6f.
 
   WHY THE FLASH IS LEGAL AS LIGHT. The gate's material law refused any mesh drawn with something
   that is not metal/roughness PBR, so drawing twelve tips made this row's own oracle red - 12 of
@@ -454,12 +451,10 @@ evidence.
   647db5d86f353e676d01ade56d37ba7a42d3a69a with tree adebc0930097baeab83e2b1900b2b088dfac0814,
   the annotated `v8.0.0` = tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to
   commit 21228249272767ea0382ea7caa17001e3d903e9d, `v1.0.0` = ed877ab7… peeling to 2c5f82e…,
-  `v12.0.0` = 56709955… peeling to 1dcde50… - six refs in one record, tmp/v8-8b1-baseline.out
-  output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6. Where the two lineages part is
+  `v12.0.0` = 56709955… peeling to 1dcde50… - six refs in one record, tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6. Where the two lineages part is
   measured too: `git merge-base origin/v8 origin/v12` -> 2c5f82efbfcbd214f80bec2bff8b087b4b009465,
   which IS an ancestor of `v1.0.0`; `v8.0.0` and the `v8` head are NOT ancestors of `v12`; 61
-  commits sit on `v8` and 1 on `v12` (tmp/v8-8b1-split.out
-  output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). So Phase 2 can move
+  commits sit on `v8` and 1 on `v12` (tmp/v8-8b1-split.out output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). So Phase 2 can move
   `v12` and its future `v12.1.0` and cannot move `v8` or `v8.0.0` by ancestry - the shared
   history stops at the first release, which is exactly the shape this row asks for.
 - [x] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
@@ -471,8 +466,7 @@ evidence.
   above (ancestry plus protection, read by `scripts/branch-gate.sh`). The second - Phase 2
   starts only after `v8.0.0` is tagged - is dated by the tag: `v8.0.0` was cut and pushed
   before any write landed on the recreated `v12`, its tag object
-  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d is recorded in tmp/v8-8ah-tagobj.out
-  output-sha256=59d6b9095878f342f22cb75508b845bde33bf32c461dfd27420a2967a87d5017, and the recreation record
+  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d is recorded in tmp/v8-8ah-tagobj.out output-sha256=59d6b9095878f342f22cb75508b845bde33bf32c461dfd27420a2967a87d5017, and the recreation record
   (tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6) already carries that
   tag while `v12` is written for the first time. The third clause, `an adaptation, not a merge
   or cherry-pick from v8`, is enforced by a measurement rather than by intent: no Phase-2
@@ -484,8 +478,7 @@ evidence.
 
   RE-RUN AT THE LIVE `v12` HEAD, WHICH IS WHAT CLOSES THIS ROW: `v12` is
   357eff38fa8d36645d6380f010c1f9c8a821e65d and both halves of the row's own CHECK were executed
-  against it - `git merge-base --is-ancestor v12.0.0 v12` exit 0 (tmp/v12-168-a2g1-ancestry-a.out
-  output-sha256=0b947b80c7d881b2d17d27551f771e823d4390e23ce10c5784b998e589803371) and
+  against it - `git merge-base --is-ancestor v12.0.0 v12` exit 0 (tmp/v12-168-a2g1-ancestry-a.out output-sha256=0b947b80c7d881b2d17d27551f771e823d4390e23ce10c5784b998e589803371) and
   `git merge-base --is-ancestor v8 v12` exit 1, so the negated half is exit 0
   (tmp/v12-168-a2g1-ancestry-b.out output-sha256=ec2fc8aa6cc09884f3197c46db4fdfcb4e975a597d2348234a8059b3efa7837b).
   Six Phase-2 slices have landed on that head, and the adaptation rule is visible in their shape:
@@ -515,10 +508,7 @@ evidence.
   exit 0, tests 131 pass 123 fail 0 todo 8 (tmp/v12-3b-suite6.out output-sha256=4763f619faed83728f7324d3bd18288ba9ae96e485720673397d01261a910cad).
   Six of the seven new laws are still `todo`; the seventh, the cam drive, is now an active gate
   because this tree draws a drive (the next bullet states what it measures).
-  What the seven new todos measure, printed by the laws themselves (tmp/v12-3a-oil.out
-  output-sha256=993a610778b5d784111e3a2edd2ef9079fb458ff0e49b4cb8fa7b720253dd9d6, tmp/v12-3a-valve4.out
-  output-sha256=5a74451e660ae08a383970a167c92d7dcfcbf75376c6903b0764e8781ce4ca54, tmp/v12-3a-block.out
-  output-sha256=64015ae07955ff6975522f823b752f4055be3d685db46ad2e89662313a6939f6):
+  What the seven new todos measure, printed by the laws themselves (tmp/v12-3a-oil.out output-sha256=993a610778b5d784111e3a2edd2ef9079fb458ff0e49b4cb8fa7b720253dd9d6, tmp/v12-3a-valve4.out output-sha256=5a74451e660ae08a383970a167c92d7dcfcbf75376c6903b0764e8781ce4ca54, tmp/v12-3a-block.out output-sha256=64015ae07955ff6975522f823b752f4055be3d685db46ad2e89662313a6939f6):
 
   * Coolant: `SPEC.coolant` is `undefined` here, so no jacket has a land, skin, web, floor
     plane or crown plane to be cast to, and nothing carries water through the heads - the
@@ -568,12 +558,7 @@ evidence.
     bearing endpoints (4 x 9 cam stations, 7 main caps, 24 rod bearings), and `src/engine/oil.js`
     is not importable at all.
 
-  FIVE CONTROLS, each applied, recorded and reverted (tmp/v12-3a-nc-coolant.out
-  output-sha256=c745e1ca70d7ef151223f5d97a5862e1d47dfd0ee262608e334db723da75bf32, tmp/v12-3a-nc-bearing.out
-  output-sha256=d89c53a0411deff0fbd3f4349fb74d01599d164411debae2e5772a430fe8ab76, tmp/v12-3a-nc-cup.out
-  output-sha256=a3a555f1660f8b914b274e29a5a27b813fca36fdfcdd1b06853735fe67872494, tmp/v12-3a-nc-nose2.out
-  output-sha256=673cfabcaf5636e5d704dc4e742f3f5a73268cfdfd4d3f17de0b3f4a6d72b562, tmp/v12-3a-nc-oil.out
-  output-sha256=37a43603d17600df84727a7eb38138d5d1b0f205626be18e6893bb0ff64be5c7). Publishing a
+  FIVE CONTROLS, each applied, recorded and reverted (tmp/v12-3a-nc-coolant.out output-sha256=c745e1ca70d7ef151223f5d97a5862e1d47dfd0ee262608e334db723da75bf32, tmp/v12-3a-nc-bearing.out output-sha256=d89c53a0411deff0fbd3f4349fb74d01599d164411debae2e5772a430fe8ab76, tmp/v12-3a-nc-cup.out output-sha256=a3a555f1660f8b914b274e29a5a27b813fca36fdfcdd1b06853735fe67872494, tmp/v12-3a-nc-nose2.out output-sha256=673cfabcaf5636e5d704dc4e742f3f5a73268cfdfd4d3f17de0b3f4a6d72b562, tmp/v12-3a-nc-oil.out output-sha256=37a43603d17600df84727a7eb38138d5d1b0f205626be18e6893bb0ff64be5c7). Publishing a
   `SPEC.coolant` row makes the jacket law's AssertionError disappear, so the law is not vacuous. A
   3.05 cm bearing changes the bearing audit's published radii. A 0.4 cm bucket cup turns the contact
   audit into `Infinity`, because no point of any lobe is left inside the footprint - which is what
@@ -692,11 +677,28 @@ evidence.
   12 plugs whole (the six cylinders of bank R), so the flash reads through the section face too:
   tmp/v12-207-shots-green2-2l.out output-sha256=d9422a2a9cfd3de616f4f2fefac5ce2f47e35898f90aa355804861b2a5702b84.
 
-  NOT MEASURABLE ON THIS TREE YET, named instead of skipped: water jackets - `SPEC` publishes no
-  coolant row at all (`'coolant' in SPEC` is false on this tree), so the jacket claim is the `todo`
-  clause at test/block.test.mjs:130 and the gate has no jacket to picture; issue #125 owns that row and
-  carries the measured V12 envelope, the key names the clause refuses without, and the jacket side the
-  slice will cast on; oil galleries - the gate carries the
+  THE WATER HALF IS MEASURED since, in the DOHC form (issue #125 slice 2M). `SPEC.coolant` publishes
+  the network as 26 passages - 2 valley-side water jackets, 12 block feed risers, 12 deck-level troughs
+  bored under each head's own oil gallery - written as 38 legs, and every placement plane in the table
+  is a published casting plane plus one wall from a single wall table, so moving a wall moves the water
+  it places. The suite reads the table (test/coolant.test.mjs inventory/derivation/continuity/width,
+  test/block.test.mjs A1-G4 asserted), the iron warrant reads the casting (38 legs, 17696 interior
+  samples, six-face wall walks, 0 offenders: tmp/v12-286-warrant-run3.out output-sha256=c2a02867b6088142c47520ab65862694321c24bbae5ae235d8970f8eec61a226), and the LIVE page
+  carries every leg: `coolant live census: 38 of 38 published legs are live members, 38 members named
+  coolant-* in the app's member map; material coolant colour #2e7d8c transparent true; worst bank-local
+  window deviation 0.00000 cm` plus `coolant section census: 38 of 38 coolant solids carry the cutaway's
+  one clipping plane` inside `SHOTS OK`: tmp/v12-313-shots-2m-coolant4.out output-sha256=3400bff5ebb84a90999f4a2f0e63f39110c2878a9384960b84e7e61861440e79, its census law
+  negative-controlled by drawing every trough 0.5 cm wide and firing on all twelve
+  (tmp/v12-314-shots-control-trough-drift.out output-sha256=b1522a944232d539b6ae5443e8495ee92d16341ba35fe4d165f81dcd212d370a, restored green
+  tmp/v12-315-shots-99-restored-green.out output-sha256=3c01781a8a32c2c57f293a764d1b0c5c3f659ca091d71a55fd19084fb94c5a6f).
+  Two disclosures ride with it, both measured: the water is on the VALLEY side of each bore wall only,
+  because the outboard band carries the 12 drawn oil flank risers (tmp/v12-222-window-hardware3.out output-sha256=7f7e9524256d2ba153c0cc23aa1bb18fb91cdc23bde8dfebe0fa86c8785c1ff0), and the jacket band sits on the REMOVED side of the
+  published cutaway window - hiding the whole coolant unit changes 0 pixels of the cutaway
+  (tmp/v12-308-teal-probe.out output-sha256=e11fa7ae0dddac9d4f7ecb11b536d12c31c0ef87ab3cbd5eaf1d1466a1bb8f14) -
+  so the picture claim is the live-member census and the shared clipping plane, not a tint on screen,
+  and neither SPEC.coolant.pending nor this row pretends the water pump, thermostat or radiator exists.
+
+  NOT MEASURABLE ON THIS TREE YET, named instead of skipped: oil galleries - the gate carries the
   oil-pan/crankcase contact pair and the suite carries the published drilling table (82 ways, 58
   travelling with the part they belong to, 24 staying as voids in the reference casting), but no law
   reads a gallery on the picture, and the crank's own drilling is the `todo` clause at
