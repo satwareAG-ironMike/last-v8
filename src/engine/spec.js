@@ -447,7 +447,33 @@ export const SPEC = {
       // it may climb; outboardMinCm how far the exhaust pushrod line must clear
       // the untilted bearing at the shaft plane (the valley band is the coolant
       // jacket's). rodTipClr: the air every rod keeps off the OPPOSITE valve tip.
-      rocker: {
+      // The 2N-4a follower solids: the lifter body IS the published flat
+    // follower face (head.bucketRadius 1.95) at the published bucket height,
+    // running a 0.05 cm clearance in a 2.00 cm bore - inside the head's 2.25
+    // bucket-bore lip row. The pushrod is a 0.8 cm steel rod; its drawn mesh
+    // carries the whole deck-to-shaft-plane line ohvPushrods() publishes.
+    follower: {
+      bodyR: 1.95, // face flange = head.bucketRadius, 0.05 in the 2.00 bore
+      skirtR: 0.75, // guide barrel above the face. tmp/v12-457-2n4-boreline2
+                    // proved the bank-azimuth bore LINE passes 5.20 cm off
+                    // the crank axis, INSIDE the 7.1 big-end circle, so no
+                    // flat-tappet bucket on these lines clears the sweep:
+                    // the face slab stands 6.73 cm out at zero lift and
+                    // 6.70 at full (tmp/v12-461-2n4a-green5 audit; the todo
+                    // clause in test/ohv-followers.test.mjs prints it live).
+                    // A barrel thin enough to pass (<= 0.11 at the 0.8 stroke
+                    // top) is no bucket. The 2N-3c bore-lean re-solve owns
+                    // the geometry fix.
+      flangeH: 0.5, // face slab thickness; all material above the contact
+                    // plane, the valvetrain.js bucket pattern, so the lobe
+                    // stays clear by the 2N-1 support law
+      boreR: 2.0,
+      boreClr: 0.05,
+      bodyHeight: 1.6,
+      rodR: 0.4,
+      counts: { lifters: 24, pushrods: 24 },
+    },
+    rocker: {
         padClr: 0.4, shaftR: 0.9,
         armMinValve: 1.5, armMinCup: 1.0,
         tiltCapDeg: 12, tiltStepDeg: 0.5,

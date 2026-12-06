@@ -13,6 +13,7 @@ import { createManifolds } from './render/manifolds.js';
 import { createOil } from './render/oil.js';
 import { createCoolant } from './render/coolant.js';
 import { createOhvHousing } from './render/ohv-block.js';
+import { createOhvFollowers } from './render/ohv-followers.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
 import { createStand } from './render/stand.js';
@@ -108,11 +109,18 @@ engine.add(coolant.group);
 const ohvHousing = createOhvHousing(materials);
 ohvHousing.visible = false;
 engine.add(ohvHousing);
+// The drawn follower solids (slice 2N-4a): 24 buckets and 24 pushrods on the
+// lines 2N-3 publishes, posed by the same lift law the laws measure (issue #8
+// item 2). Dormant while the DOHC variant rides its own overhead buckets.
+const ohvFollowers = createOhvFollowers(materials);
+ohvFollowers.visible = false;
+engine.add(ohvFollowers);
 let activeVariant = SPEC.variants.dohc.id;
 function setVariant(id) {
   if (!SPEC.variants[id]) throw new Error(`unknown engine variant "${id}"`);
   activeVariant = id;
   ohvHousing.visible = id === SPEC.variants.ohv.id;
+  ohvFollowers.visible = id === SPEC.variants.ohv.id;
   return activeVariant;
 }
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
@@ -266,6 +274,10 @@ function loop() {
   // the same clamped centrifugal + vacuum number the HUD prints, so a spark that
   // lights here and a number on the dial cannot drift apart.
   plugs.update(state.theta, state.advance().total);
+  // the OHV followers ride the same clock: the group re-reads the published
+  // lift law for every bucket and pushrod, so the drawn travel and the laws
+  // cannot drift apart
+  if (activeVariant === SPEC.variants.ohv.id) ohvFollowers.userData.setLift(state.theta);
   const w = readKeys();
   if (w.fwd || w.strafe || w.rise) rig.walk(w, dt); // held keys walk every frame
   view.update(dt); // eases the exploded view and keeps the section on the hoisted engine
