@@ -79,9 +79,9 @@ test('inboard webs bridge the banks with exact tangency at the void edge', () =>
 });
 
 test('liner bottom is buried in the drum wall, not floating in the bay', () => {
-  const a = idHalfDepth(B.boreShellRadius + 0.15); // liner OD slips 0.15 into the walls
+  const a = idHalfDepth(B.boreShellRadius + B.linerWallCm); // the liner OD slips into the walls
   // just above the ID crossing the liner OD sits inside the casting annulus
-  const r = Math.hypot(a + 0.5, B.boreShellRadius + 0.15);
+  const r = Math.hypot(a + 0.5, B.boreShellRadius + B.linerWallCm);
   assert.ok(r > ID && r < OD, `liner embed point r=${r} not in annulus`);
   // liner top is flush with the deck
   assert.ok(near(B.deckA, SPEC.head.seatA), 'liner top must end at the deck/seat plane');
