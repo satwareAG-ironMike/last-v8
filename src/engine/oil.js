@@ -37,6 +37,7 @@ import {
   polarDir, DEG,
 } from './spec.js';
 import { camOilAz } from './bearings.js';
+import { ohvCamStack, ohvGalleryStand, ohvCamJournals, ohvPushrods, lifterAzimuth } from './ohv.js';
 
 const B = SPEC.block;
 const H = SPEC.head;
@@ -266,6 +267,121 @@ const rodFeeds = SPEC.cylinders.map((cyl) => {
   };
 });
 
+// ---- the OHV variant's own network (slice 2N-4d, issue #8 items 2/5) ----
+// The centreline gallery above cannot exist in this variant - it would stand
+// 0.100 cm off the cam axis, inside the 2.60 tunnel bore - so the variant
+// bores its gallery into the drum SIDE walls, at the stand ohvGalleryStand()
+// solves from the two published walls (mid-band r 10.50 keeping galleryWallMin
+// to each band face, and SPEC.oil.ohv.skinWallCm clear of the boss skin).
+// test/ohv-oil.test.mjs measures every way below; the 2N-4d probe records,
+// cited by its RED commit, measured the stands first.
+const OHV_D = SPEC.variants.ohv.camBelowCrankCm; // 10.40: cam axis under the crank
+const OHV_G = ohvGalleryStand();
+const OHV_ST = ohvCamStack();
+
+/** The two wall galleries, one per drum side wall, bored along the published span. */
+const ohvGalleries = ['R', 'L'].map((side) => {
+  const s = side === 'R' ? 1 : -1;
+  return {
+    id: `oil-ohv-gallery-${side}`,
+    kind: 'gallery',
+    drillR: OIL.galleryDrill,
+    from: `oil-ohv-riser-${side}`,
+    boredIn: `the drum side wall, bored along x at r ${OHV_G.r.toFixed(2)} mid of ${ID.toFixed(2)}..${OD.toFixed(2)}: `
+      + `(|y| ${OHV_G.y.toFixed(3)}, z ${OHV_G.z.toFixed(3)}) stands ${OHV_G.d.toFixed(3)} off the cam line, `
+      + `${SPEC.oil.ohv.skinWallCm} clear of the ${OHV_ST.skinEnv.toFixed(2)} boss skin`,
+    path: [[OIL.galleryHalfX, s * OHV_G.y, OHV_G.z], [-OIL.galleryHalfX, s * OHV_G.y, OHV_G.z]],
+  };
+});
+
+/**
+ * The two risers that feed them. They cannot chord over the cam boss: the
+ * straight chord from the pump's pickup stand to the gallery dips to 1.84 cm
+ * off the cam axis, inside the boss skin - so each riser runs along the pan
+ * at the pickup's own stand-off (3.50 off the cam line, under the skin's
+ * lowest reach) and climbs its gallery's wall, both legs clear.
+ *
+ * Named beside the drawnHoles family, not hidden: the published pump stand
+ * itself stands 2.60 cm off the cam axis, inside the boss skin's 2.95, so the
+ * OHV sump layout - pump, pan volume under the tower - is its own rung. These
+ * risers start at the pickup screen, the one pump-line stand already clear of
+ * the boss, and the pan-level leg runs pan air until that rung machines the
+ * skirt iron to bore it in.
+ */
+const ohvRisers = ['R', 'L'].map((side) => {
+  const s = side === 'R' ? 1 : -1;
+  const z0 = SUMP_FLOOR_Z + OIL.pickupClr;
+  return {
+    id: `oil-ohv-riser-${side}`,
+    kind: 'riser',
+    drillR: RISER,
+    from: pickup.id,
+    boredIn: `along the pan at ${Math.hypot(0, z0 + OHV_D).toFixed(2)} cm off the cam line - under the boss `
+      + `skin's lowest reach ${(-OHV_D - OHV_ST.skinEnv).toFixed(2)} - then straight up its wall at the gallery stand`,
+    path: [
+      [OIL.pickupX, 0, z0],
+      [OIL.pickupX, s * OHV_G.y, z0],
+      [OIL.pickupX, s * OHV_G.y, OHV_G.z],
+    ],
+  };
+});
+
+/**
+ * The seven journal feeds: one per press-fit ring, bored straight at the
+ * gallery that feeds it, so the drilling meets the ring bore face on that
+ * gallery's own azimuth - a feed bored off the azimuth line misses the
+ * shell's oil band. Successive journals alternate the two walls; a chain hung
+ * all on one gallery drills one wall full of crossings.
+ */
+const ohvCamFeeds = ohvCamJournals().journals.map((j, i) => {
+  const side = i % 2 === 0 ? 'R' : 'L';
+  const s = side === 'R' ? 1 : -1;
+  const capR = OHV_ST.tunnelBore + FEED; // the cap centre where the drill just breaks the ring bore face
+  const uy = OHV_G.y / OHV_G.d;
+  const uz = (OHV_G.z + OHV_D) / OHV_G.d;
+  return {
+    id: `oil-ohv-jfeed-${i + 1}`,
+    kind: 'cam-feed',
+    drillR: FEED,
+    from: `oil-ohv-gallery-${side}`,
+    feeds: j.name,
+    boredIn: `bored straight at its wall gallery on the gallery's own azimuth, through the drum wall, the `
+      + `${SPEC.oil.ohv.skinWallCm} skin wall and the boss iron, capping ${FEED} past the ${OHV_ST.tunnelBore} ring bore face`,
+    path: [
+      [j.centre, s * OHV_G.y, OHV_G.z],
+      [j.centre, s * capR * uy, -OHV_D + capR * uz],
+    ],
+  };
+});
+
+/**
+ * The 24 lifter feeds: each bore is fed from its own bank's wall gallery -
+ * an across-bank feed would span the whole 7.411 cm between the galleries
+ * over the boss - bored perpendicular to the bore it feeds, tip standing the
+ * published half-in stand-off inside the machined bore.
+ */
+const ohvLifterFeeds = ohvPushrods().map((rod) => {
+  const s = rod.bank === 'R' ? 1 : -1;
+  const psi = (lifterAzimuth(rod.bank, rod.valve) * Math.PI) / 180;
+  const u = { y: Math.sin(psi), z: Math.cos(psi) };
+  const v = { y: s * OHV_G.y, z: OHV_G.z + OHV_D }; // gallery centre, cam-axis-relative
+  const axisDist = v.y * u.z - v.z * u.y;
+  const target = Math.sign(axisDist) * (SPEC.variants.ohv.follower.boreR - SPEC.oil.ohv.feedStandOffCm);
+  const t = target - axisDist; // cross(d, u) = 1 for d = (u.z, -u.y)
+  const e = { y: v.y + t * u.z, z: v.z - t * u.y };
+  return {
+    id: `oil-ohv-lfeed-cyl${rod.cyl}-${rod.valve}`,
+    kind: 'lifter-feed',
+    drillR: FEED,
+    from: `oil-ohv-gallery-${rod.bank}`,
+    bore: `lifter-cyl${rod.cyl}-${rod.valve}`,
+    feeds: `lifter-cyl${rod.cyl}-${rod.valve}`,
+    boredIn: 'bored perpendicular to its lifter bore, through the drum side wall band, its tip half in the '
+      + `${SPEC.variants.ohv.follower.boreR} machined bore face the way the 8M-d/8O-a convention opens an oil hole onto the face it feeds`,
+    path: [[rod.x, s * OHV_G.y, OHV_G.z], [rod.x, e.y, e.z - OHV_D]],
+  };
+});
+
 export function oilModel() {
   return {
     pump,
@@ -278,6 +394,10 @@ export function oilModel() {
     crossovers,
     camFeeds,
     rodFeeds,
+    ohvGalleries,
+    ohvRisers,
+    ohvCamFeeds,
+    ohvLifterFeeds,
     stands: { sumpFloorZ: SUMP_FLOOR_Z, deckFace: FACE, camPlane: CAM_A, camBoreR: CAM_BORE_R },
   };
 }

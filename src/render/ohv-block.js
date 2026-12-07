@@ -41,12 +41,33 @@ export function createOhvHousing(materials) {
 
   // 1. the bored cam boss: machined tunnel bore inside, casting skin outside,
   //    running from the aft journal shoulder to the fore journal's front face.
+  //    The drawn clamp-bolt line of the test stand (tip |y| 2.6 at boltZ) cuts
+  //    this skin - 192 vertices, closest at r 2.8763 off the cam axis - so the
+  //    variant machines a relief window per clamp station (slice 2N-4d, issue
+  //    #8 item 5): floor SPEC.oil.ohv.reliefCutCm off the skin, keeping
+  //    reliefFloorWallCm over the tunnel bore, wide enough to take the whole
+  //    drawn bolt foot print (boltOffX/2 + boltShaftR + margin) off every
+  //    published mount station. Outside those windows the skin reads full.
   const fore = journals[journals.length - 1];
-  put(
-    'ohv-cam-boss',
-    aboutCam(latheX(ringX(st.skinEnv, st.tunnelBore, journals[0].x0 - 0.4, fore.x1), 48)),
-    materials.castIronBlock
-  );
+  const RELIEF_MARGIN = 0.1; // 0.05-step lathe room beyond the drawn bolt shaft
+  const bossX0 = journals[0].x0 - 0.4;
+  const bossX1 = fore.x1;
+  const winHalf = SPEC.stand.boltOffX / 2 + SPEC.stand.boltShaftR + RELIEF_MARGIN;
+  const floorR = st.skinEnv - SPEC.oil.ohv.reliefCutCm;
+  const bossX = (() => {
+    const pairs = [];
+    let x = bossX0;
+    for (const mx of [...SPEC.stand.mountX].sort((a, b) => a - b)) {
+      const w0 = mx - winHalf;
+      const w1 = mx + winHalf;
+      if (w0 <= x || w1 >= bossX1) throw new Error(`ohv-cam-boss: the relief window at x ${mx} does not fit the boss span ${bossX0}..${bossX1}`);
+      pairs.push([st.skinEnv, x], [st.skinEnv, w0], [floorR, w0], [floorR, w1], [st.skinEnv, w1]);
+      x = w1;
+    }
+    pairs.push([st.skinEnv, bossX1], [st.tunnelBore, bossX1], [st.tunnelBore, bossX0], [st.skinEnv, bossX0]);
+    return pairs;
+  })();
+  put('ohv-cam-boss', aboutCam(latheX(bossX, 48)), materials.castIronBlock);
 
   // 2. the seven press-fit rings: outer face on the tunnel bore, inner face
   //    is the journal bore the ground journal turns in.

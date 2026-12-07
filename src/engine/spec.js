@@ -912,6 +912,23 @@ SPEC.oil = {
   pickupClr: 0.7, // the pickup screen hangs this far above the drawn pan floor
   pumpClr: 1.6, // the pump body stands this far off the floor, 1.40 below the 11.60 drum OD
   sumpDischargeXs: [0, 12, 18, 24], // bored radially in from the 11.60 drum OD to the gallery: 4/4 hold 0.3
+  // The OHV variant's own gallery half (slice 2N-4d, issue #8 items 2/5). The
+  // centreline gallery above cannot exist in this variant: it stands 0.100 cm
+  // off the cam axis, inside the 2.60 cam tunnel bore, and a stand clear of the
+  // boss skin on that height leaves only 0.194 cm to the drum OD - under the
+  // galleryWallMin every bored way keeps. Mid-band radius and the skin wall
+  // solve together at the stand ohvGalleryStand() derives; these are the walls
+  // that solution publishes and test/ohv-oil.test.mjs measures.
+  ohv: {
+    skinWallCm: 0.3, // gallery drilling face to the boss skin envelope: 3.75 = 2.95 + 0.5 + 0.3 off the cam line
+    // the skirt/stand relief: the drawn clamp-bolt line (tip |y| 2.6 at boltZ)
+    // cuts the boss skin - 192 vertices, closest at r 2.8763 - so the variant
+    // machines a window per clamp station, floor 0.15 off the skin
+    reliefCutCm: 0.15,
+    reliefFloorWallCm: 0.2, // the floor 2.80 keeps this over the 2.60 tunnel bore
+    reliefAirCm: 0.05, // measured air off the floor to the drawn bolt iron: 0.0763
+    feedStandOffCm: SPEC.cam.bearing.oilHoleR / 2, // the 8M-d/8O-a half-in stand: the oil way opens onto the face it feeds
+  },
 };
 
 /**
