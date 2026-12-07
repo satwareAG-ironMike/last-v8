@@ -258,6 +258,31 @@ export function ohvCamStack() {
 }
 
 /**
+ * The stand of the variant's wall galleries (slice 2N-4d, issue #8 item 2/5):
+ * one 0.50 cm bore along x in each drum side wall. The centreline gallery the
+ * DOHC build bores cannot exist here - it would stand 0.100 cm off the cam
+ * axis, inside the 2.60 tunnel bore - while a gallery clear of the boss skin
+ * on that height leaves 0.194 cm to the drum OD, under the 0.60 the A1-G10 row
+ * makes every bored way keep. The two published walls solve together: the mid
+ * of the 9.40..11.60 band (r 10.50 off the crank axis, exactly galleryWallMin
+ * to each band face) meets the distance equation about the cam axis at
+ * |y| = sqrt(r^2 - a^2), where a is the circle-intersection abscissa of r 10.50
+ * about the crank and d = skinEnv + galleryDrill + skinWallCm about the cam.
+ * The probe measured the same solution stand and its walls (2N-4d records,
+ * cited by the RED commit); the laws in test/ohv-oil.test.mjs re-derive them.
+ */
+export function ohvGalleryStand() {
+  const st = ohvCamStack();
+  const OIL = SPEC.oil;
+  const r = OIL.galleryR; // 10.50: mid of the casting wall band, both published walls equal
+  const d = st.skinEnv + OIL.galleryDrill + OIL.ohv.skinWallCm; // 3.750 off the cam axis
+  const Dv = V.camBelowCrankCm;
+  const a = (r * r - d * d + Dv * Dv) / (2 * Dv); // z of the intersection chord, below the crank
+  const y = Math.sqrt(r * r - a * a);
+  return { r, y, z: -a, yL: -y, yR: y, d };
+}
+
+/**
  * The axial layout: one lobe group per cylinder station (intake + exhaust
  * side by side at the published lobe width) and a journal between and beside
  * every group - the slab joints carry the five mid journals, the outer two
