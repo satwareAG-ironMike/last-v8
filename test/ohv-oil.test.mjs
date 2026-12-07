@@ -38,7 +38,34 @@ test(`${LAW}: the wall gallery stands where two published walls hold - mid of th
   for (const [face, left] of [['the drum OD', OD - (g.r + SPEC.oil.galleryDrill)], ['the crankcase ID', g.r - SPEC.oil.galleryDrill - ID]])
     assert.ok(left >= SPEC.oil.galleryWallMin - 1e-9, `the ${SPEC.oil.galleryDrill} wall gallery leaves ${left.toFixed(4)} cm to ${face}, under the published ${SPEC.oil.galleryWallMin}`);
   const dist = Math.hypot(g.y, g.z - camAx().z);
-  assert.ok(Math.abs(dist - (st.skinEnv + SPEC.oil.galleryDrill + SPEC.oil.ohv.skinWallCm)) < 1e-9, `the gallery centre stands ${dist.toFixed(4)} off the cam axis: the boss skin ${st.skinEnv} plus the ${SPEC.oil.galleryDrill} drilling plus the published ${SPEC.oil.ohv.skinWallCm} skin wall is ${st.skinEnv + SPEC.oil.galleryDrill + SPEC.oil.ohv.skinWallCm}`);
+  assert.ok(dist >= st.skinEnv + SPEC.oil.galleryDrill + SPEC.oil.ohv.skinWallCm - 1e-9, `the gallery centre stands ${dist.toFixed(4)} off the cam axis, inside the boss skin ${st.skinEnv} plus the ${SPEC.oil.galleryDrill} drilling plus the published ${SPEC.oil.ohv.skinWallCm} skin wall - the 2N-3c slide grows this distance along the band, it never takes it under the floor`);
+  // The third wall the 2N-3c slide solves for: the followers' travel envelope
+  // leans toward this band, so the gallery surface keeps the published
+  // galleryFollowerAirCm from every travel band of both rows - measured here
+  // from the published rows, not trusted back to the solver that used it.
+  {
+    const F = SPEC.variants.ohv.follower;
+    const base = SPEC.head.camBaseRadius;
+    const top = base + SPEC.valves.maxLift / SPEC.variants.ohv.rockerRatio;
+    for (const valve of ['intake', 'exhaust']) {
+      const az = (OH.lifterAzimuth('R', valve) * Math.PI) / 180;
+      const u = { y: Math.sin(az), z: Math.cos(az) };
+      const o = OH.ohvFollowerLine('R', valve).origin;
+      for (const sFace of [base, top]) {
+        for (const b of [
+          { lo: sFace, hi: sFace + F.flangeH, r: F.bodyR },
+          { lo: sFace + F.flangeH, hi: sFace + F.bodyHeight, r: F.skirtR },
+        ]) {
+          const g0 = { y: g.y - o.y, z: g.z - o.z };
+          const gs = g0.y * u.y + g0.z * u.z;
+          const gp = Math.abs(g0.y * u.z - g0.z * u.y);
+          const sCl = Math.min(Math.max(gs, b.lo), b.hi);
+          const air = Math.hypot(gs - sCl, gp) - SPEC.oil.galleryDrill - b.r;
+          assert.ok(air >= SPEC.oil.ohv.galleryFollowerAirCm - 1e-9, `the slid gallery leaves only ${air.toFixed(4)} cm of air off the ${valve} bucket travel band [${b.lo.toFixed(2)}..${b.hi.toFixed(2)} r ${b.r}], under the published ${SPEC.oil.ohv.galleryFollowerAirCm} - the slide stopped too early`);
+        }
+      }
+    }
+  }
   assert.equal(g.yL, -g.yR, 'the two wall galleries must mirror about the V bisector');
   assert.ok(g.r - SPEC.oil.galleryDrill >= bigEnd, `the gallery's inboard face stands ${g.r - SPEC.oil.galleryDrill} off the crank axis, inside the ${bigEnd} rod big-end circle it would be bored through`);
   console.log(`${LAW} gallery: centre (|y| ${g.y.toFixed(3)}, z ${g.z.toFixed(3)}), r ${g.r.toFixed(2)} mid of ${ID}..${OD}, ${dist.toFixed(3)} off the cam axis at azimuth ${Math.abs(azOf(g.y, g.z)).toFixed(2)} deg; walls ${(OD - g.r - SPEC.oil.galleryDrill).toFixed(3)}/${(g.r - SPEC.oil.galleryDrill - ID).toFixed(3)}, skin wall ${(dist - st.skinEnv - SPEC.oil.galleryDrill).toFixed(3)}, big-end room ${(g.r - SPEC.oil.galleryDrill - bigEnd).toFixed(3)}`);
@@ -137,10 +164,11 @@ test(`${LAW}: all 24 lifter bores are fed from their own bank's wall gallery, pe
     assert.equal(x0, rod.x, `${f.id} runs at its bore's own x`);
     assert.ok(Math.abs(Math.abs(gy) - g.y) < 1e-9 && Math.abs(gz - g.z) < 1e-9, `${f.id} leaves the gallery centre`);
     assert.ok(Math.sign(gy) === bankSide, `${f.id} feeds the ${rod.bank} bores from the opposite wall`);
-    const v = { y: gy, z: gz - camAx().z };
+    const o = OH.ohvFollowerLine(rod.bank, rod.valve).origin; // the 2N-3c standing-off bore axis (world cm)
+    const v = { y: gy - o.y, z: gz - o.z };
     const perp = Math.abs(v.y * u.z - v.z * u.y);
     const end = f.path[f.path.length - 1];
-    const e = { y: end[1], z: end[2] - camAx().z };
+    const e = { y: end[1] - o.y, z: end[2] - o.z };
     const axisDist = Math.abs(e.y * u.z - e.z * u.y);
     assert.ok(Math.abs(axisDist - (F.boreR - SPEC.oil.ohv.feedStandOffCm)) < 1e-9, `${f.id} ends ${axisDist.toFixed(4)} off the bore axis: the tip stands ${SPEC.oil.ohv.feedStandOffCm} inside the ${F.boreR} machined bore, so ${(F.boreR - SPEC.oil.ohv.feedStandOffCm).toFixed(4)}`);
     worstPerp = Math.max(worstPerp, perp);

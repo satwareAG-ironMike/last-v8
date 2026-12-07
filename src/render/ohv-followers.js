@@ -22,8 +22,8 @@
 // the sweep (nearest 23.7); what connects bucket to rod around the crank is
 // the 2N-4d lifter-gallery rung, declared out of this file by its laws.
 import * as THREE from 'three';
-import { SPEC, polarDir, bankUp, bankOut, bankPoint } from '../engine/spec.js';
-import { lifterAzimuth, ohvPushrods, ohvLift, ohvCamAxis, ohvCamLiftCm } from '../engine/ohv.js';
+import { SPEC, bankUp, bankOut, bankPoint } from '../engine/spec.js';
+import { ohvFollowerLine, ohvPushrods, ohvLift, ohvCamAxis, ohvCamLiftCm } from '../engine/ohv.js';
 
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -36,13 +36,10 @@ const bankFrame = (bank) => {
   };
 };
 
-const followerLine = (bank, valve) => {
-  const f = bankFrame(bank);
-  const u = polarDir(lifterAzimuth(bank, valve));
-  const d = [dot3(u, f.up), dot3(u, f.out)];
-  const n = Math.hypot(d[0], d[1]);
-  return { p: [f.ca, f.co], d: [d[0] / n, d[1] / n] };
-};
+// The 2N-3c engine law, imported not retyped: direction and stand-off origin
+// (the offset-and-lean bore), so a drawn follower always rides the line the
+// laws measure.
+const followerLine = (bank, valve) => ohvFollowerLine(bank, valve);
 
 function lineDir(bank, valve) {
   const L = followerLine(bank, valve);

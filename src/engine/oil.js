@@ -37,7 +37,7 @@ import {
   polarDir, DEG,
 } from './spec.js';
 import { camOilAz } from './bearings.js';
-import { ohvCamStack, ohvGalleryStand, ohvCamJournals, ohvPushrods, lifterAzimuth } from './ohv.js';
+import { ohvCamStack, ohvGalleryStand, ohvCamJournals, ohvPushrods, ohvFollowerLine } from './ohv.js';
 
 const B = SPEC.block;
 const H = SPEC.head;
@@ -289,7 +289,7 @@ const ohvGalleries = ['R', 'L'].map((side) => {
     from: `oil-ohv-riser-${side}`,
     boredIn: `the drum side wall, bored along x at r ${OHV_G.r.toFixed(2)} mid of ${ID.toFixed(2)}..${OD.toFixed(2)}: `
       + `(|y| ${OHV_G.y.toFixed(3)}, z ${OHV_G.z.toFixed(3)}) stands ${OHV_G.d.toFixed(3)} off the cam line, `
-      + `${SPEC.oil.ohv.skinWallCm} clear of the ${OHV_ST.skinEnv.toFixed(2)} boss skin`,
+      + `${(OHV_G.d - OHV_ST.skinEnv - OIL.galleryDrill).toFixed(2)} clear of the ${OHV_ST.skinEnv.toFixed(2)} boss skin (floor ${SPEC.oil.ohv.skinWallCm})`,
     path: [[OIL.galleryHalfX, s * OHV_G.y, OHV_G.z], [-OIL.galleryHalfX, s * OHV_G.y, OHV_G.z]],
   };
 });
@@ -362,13 +362,13 @@ const ohvCamFeeds = ohvCamJournals().journals.map((j, i) => {
  */
 const ohvLifterFeeds = ohvPushrods().map((rod) => {
   const s = rod.bank === 'R' ? 1 : -1;
-  const psi = (lifterAzimuth(rod.bank, rod.valve) * Math.PI) / 180;
-  const u = { y: Math.sin(psi), z: Math.cos(psi) };
-  const v = { y: s * OHV_G.y, z: OHV_G.z + OHV_D }; // gallery centre, cam-axis-relative
+  const line = ohvFollowerLine(rod.bank, rod.valve); // the 2N-3c standing-off bore, one law with the followers
+  const u = { y: line.dir.y, z: line.dir.z };
+  const v = { y: s * OHV_G.y - line.origin.y, z: OHV_G.z - line.origin.z }; // gallery centre, off the bore axis
   const axisDist = v.y * u.z - v.z * u.y;
   const target = Math.sign(axisDist) * (SPEC.variants.ohv.follower.boreR - SPEC.oil.ohv.feedStandOffCm);
   const t = target - axisDist; // cross(d, u) = 1 for d = (u.z, -u.y)
-  const e = { y: v.y + t * u.z, z: v.z - t * u.y };
+  const e = { y: v.y + t * u.z + line.origin.y, z: v.z - t * u.y + line.origin.z };
   return {
     id: `oil-ohv-lfeed-cyl${rod.cyl}-${rod.valve}`,
     kind: 'lifter-feed',
@@ -378,7 +378,7 @@ const ohvLifterFeeds = ohvPushrods().map((rod) => {
     feeds: `lifter-cyl${rod.cyl}-${rod.valve}`,
     boredIn: 'bored perpendicular to its lifter bore, through the drum side wall band, its tip half in the '
       + `${SPEC.variants.ohv.follower.boreR} machined bore face the way the 8M-d/8O-a convention opens an oil hole onto the face it feeds`,
-    path: [[rod.x, s * OHV_G.y, OHV_G.z], [rod.x, e.y, e.z - OHV_D]],
+    path: [[rod.x, s * OHV_G.y, OHV_G.z], [rod.x, e.y, e.z]],
   };
 });
 

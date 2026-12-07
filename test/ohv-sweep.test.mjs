@@ -53,8 +53,10 @@ const boreLine = (bank, valve) => {
   const d = [dot3(u, f.up), dot3(u, f.out)];
   const n = Math.hypot(d[0], d[1]);
   const dd = [d[0] / n, d[1] / n];
-  // outboard perpendicular to the line direction (bank frame along/out)
-  const perp = dd[1] >= 0 ? [dd[1], -dd[0]] : [-dd[1], dd[0]];
+  // the normal that ADDS to the line's perpendicular from the crank axis,
+  // P = D sin psi + rho - it stands the bore toward its drum wall, away from
+  // the crank line and the coolant valley (measured against the sweep probe)
+  const perp = [-dd[1], dd[0]];
   const off = typeof F.boreOffCm === 'number' ? F.boreOffCm : null;
   return {
     psi: lifterAzimuth(bank, valve), off, d: dd,

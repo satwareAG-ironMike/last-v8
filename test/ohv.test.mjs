@@ -272,8 +272,8 @@ const followerLine = (bank, valve) => {
   // tmp/v12-558-2n3c-offset3.out). Absent the published row the line still
   // runs through the axis, so the laws measure whatever the tree publishes.
   const off = typeof SPEC.variants.ohv.follower.boreOffCm === 'number' ? SPEC.variants.ohv.follower.boreOffCm : 0;
-  const perp = d[1] >= 0 ? [d[1], -d[0]] : [-d[1], d[0]]; // outboard perpendicular
-  return { p: [f.ca + off * perp[0], f.co + off * perp[1]], d };
+  const perp = [-d[1], d[0]]; // the P-increasing normal: bore stands off toward the drum wall
+  return { p: [f.ca - off * d[1], f.co + off * d[0]], d };
 };
 const sideOf = (h, L) => Math.sign((h[0] - L.p[0]) * L.d[1] - (h[1] - L.p[1]) * L.d[0]) || 1;
 const perp = (h, L) => Math.abs((h[0] - L.p[0]) * L.d[1] - (h[1] - L.p[1]) * L.d[0]);
@@ -282,8 +282,9 @@ test('both follower bores lean outboard under the cap - 2N-3c re-solves the bank
   const cap = V.ohv.rocker.tiltCapDeg;
   const outs = {};
   for (const bank of ['L', 'R']) {
-    const leanIn = signedAngle(lifterAzimuth(bank, 'intake') - SPEC.banks[bank].az);
-    const leanEx = signedAngle(lifterAzimuth(bank, 'exhaust') - SPEC.banks[bank].az);
+    const sgn = SPEC.banks[bank].outSign; // outboard is the bank's outSign direction
+    const leanIn = signedAngle(lifterAzimuth(bank, 'intake') - SPEC.banks[bank].az) * sgn;
+    const leanEx = signedAngle(lifterAzimuth(bank, 'exhaust') - SPEC.banks[bank].az) * sgn;
     assert.ok(leanIn > 0 && leanIn < leanEx && leanEx <= cap,
       `bank ${bank} reads intake lean ${leanIn.toFixed(2)} and exhaust ${leanEx.toFixed(2)} off the bank azimuth: the 2N-4a/2N-3c sweep records (tmp/v12-456/457, tmp/v12-556..558) proved the bank-azimuth bucket AND its pushrod live inside the ${SPEC.crank.radius + SPEC.rod.bigEndRadius} cm big-end circle (line perp D sin 30 = 5.200) - both bores must lean outboard, the exhaust always further (the cup-fit search tmp/v12-422-2n3-sweep.out), all inside the ${cap} deg cap`);
     for (const valve of ['intake', 'exhaust']) {

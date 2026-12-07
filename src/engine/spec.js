@@ -467,22 +467,26 @@ export const SPEC = {
       leverR: 0.45,
     },
     follower: {
-      bodyR: 1.95, // face flange = head.bucketRadius, 0.05 in the 2.00 bore
-      skirtR: 0.75, // guide barrel above the face. tmp/v12-457-2n4-boreline2
-                    // proved the bank-azimuth bore LINE passes 5.20 cm off
-                    // the crank axis, INSIDE the 7.1 big-end circle, so no
-                    // flat-tappet bucket on these lines clears the sweep:
-                    // the face slab stands 6.73 cm out at zero lift and
-                    // 6.70 at full (tmp/v12-461-2n4a-green5 audit; the todo
-                    // clause in test/ohv-followers.test.mjs prints it live).
-                    // A barrel thin enough to pass (<= 0.11 at the 0.8 stroke
-                    // top) is no bucket. The 2N-3c bore-lean re-solve owns
-                    // the geometry fix.
+      // The 2N-3c offset-and-lean bore (issue #8 decision, probe series
+      // v12-556/557/558): the bank-azimuth line through the cam axis stands
+      // only D sin 30 = 5.200 cm off the crank axis, inside the 7.1 big-end
+      // circle, and pure lean exhausts the 12 deg cap before the line clears
+      // it. A flat-tappet bore need not pass over the cam axis at all: the
+      // tangent-plane support holds for any PERPENDICULAR offset, so the line
+      // leans AND stands off, its perpendicular becoming P = D sin psi + rho.
+      // bodyR is the solved flange: the contact point stands rho off the line
+      // centre and contactPatchCm of rim must remain outside it (law 2 of
+      // test/ohv-sweep.test.mjs), so the flange shrinks 1.95 -> 1.75.
+      bodyR: 1.75,
+      boreOffCm: 1.3, // perpendicular stand-off of the bore line, outboard
+      contactPatchCm: 0.4, // flange rim that must stay outside the contact point
+      skirtR: 0.75, // guide barrel above the face
       flangeH: 0.5, // face slab thickness; all material above the contact
                     // plane, the valvetrain.js bucket pattern, so the lobe
                     // stays clear by the 2N-1 support law
       boreR: 2.0,
-      boreClr: 0.05,
+      boreClr: 0.25, // flange clearance in the machined bore: 2N-3c shrank the
+                     // solved flange to 1.75, the bore row it runs in stayed
       bodyHeight: 1.6,
       rodR: 0.4,
       counts: { lifters: 24, pushrods: 24 },
@@ -916,11 +920,18 @@ SPEC.oil = {
   // centreline gallery above cannot exist in this variant: it stands 0.100 cm
   // off the cam axis, inside the 2.60 cam tunnel bore, and a stand clear of the
   // boss skin on that height leaves only 0.194 cm to the drum OD - under the
-  // galleryWallMin every bored way keeps. Mid-band radius and the skin wall
-  // solve together at the stand ohvGalleryStand() derives; these are the walls
-  // that solution publishes and test/ohv-oil.test.mjs measures.
+  // galleryWallMin every bored way keeps. The mid-band radius is the first
+  // wall; the skin wall is the floor of the travel ohvGalleryStand() slides
+  // along the band; these are the walls that solution publishes and
+  // test/ohv-oil.test.mjs measures.
   ohv: {
-    skinWallCm: 0.3, // gallery drilling face to the boss skin envelope: 3.75 = 2.95 + 0.5 + 0.3 off the cam line
+    skinWallCm: 0.3, // gallery drilling face to the boss skin envelope: at least 3.75 = 2.95 + 0.5 + 0.3 off the cam line
+    // 2N-3c: the bores now lean to psi 39/42 and stand off, so the followers'
+    // travel envelope swings toward the band; the stand ohvGalleryStand()
+    // derives slides DOWN the mid-band circle (its distance off the cam axis
+    // grows, its band radius never moves) until the gallery surface keeps this
+    // air from both bucket rows over the full lift.
+    galleryFollowerAirCm: 0.35,
     // the skirt/stand relief: the drawn clamp-bolt line (tip |y| 2.6 at boltZ)
     // cuts the boss skin - 192 vertices, closest at r 2.8763 - so the variant
     // machines a window per clamp station, floor 0.15 off the skin

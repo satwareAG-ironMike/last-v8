@@ -46,9 +46,14 @@ const bankFrame = (bank) => {
 const followerLine = (bank, valve) => {
   const f = bankFrame(bank);
   const u = polarDir(lifterAzimuth(bank, valve));
-  const d = [dot3(u, f.up), dot3(u, f.out)];
-  const n = Math.hypot(d[0], d[1]);
-  return { p: [f.ca, f.co], d: [d[0] / n, d[1] / n] };
+  let d = [dot3(u, f.up), dot3(u, f.out)];
+  const n = Math.hypot(d[0], d[1]); d = [d[0] / n, d[1] / n];
+  // 2N-3c: the flat-tappet bore stands off the cam axis on the normal that
+  // ADDS to the line's perpendicular from the crank axis (P = D sin psi + rho);
+  // the tangent-plane support is unaffected - same re-derivation as
+  // test/ohv.test.mjs and test/ohv-sweep.test.mjs.
+  const off = typeof SPEC.variants.ohv.follower.boreOffCm === 'number' ? SPEC.variants.ohv.follower.boreOffCm : 0;
+  return { p: [f.ca - off * d[1], f.co + off * d[0]], d };
 };
 /** world point on the bank frame at station-x, along a, out o (spec.bankPoint). */
 const world = (bank, along, outv, x) => {
@@ -145,10 +150,16 @@ test(`${LAW}: every lifter face rides the SAME tangent-plane support the engine 
     for (const cyl of SPEC.cylinders) for (const valve of ['intake', 'exhaust']) {
       const key = `${cyl.bank}${cyl.num}-${valve}`;
       const p = bodies.get(key).userData.facePoint; // world surface point at this pose
-      const d = Math.hypot(p[1] - cam.y, p[2] - cam.z);
+      // The tangent-plane support is a statement about a PLANE: with the
+      // 2N-3c stand-off the face point itself stands rho off the axis even
+      // at zero support, so the plane's distance from the cam axis - the
+      // projection onto the bore direction - is what equals the engine's
+      // support. Same contract the untilted lines measured, measured right.
+      const u = polarDir(lifterAzimuth(cyl.bank, valve));
+      const s = (p[1] - cam.y) * u[1] + (p[2] - cam.z) * u[2];
       const want = base + ohvLift(cyl, valve, th);
-      assert.ok(Math.abs(d - want) < 1e-6,
-        `lifter ${key} at crank ${th} stands ${d.toFixed(5)} cm off the cam axis, engine support ${want.toFixed(5)} owed`);
+      assert.ok(Math.abs(s - want) < 1e-6,
+        `lifter ${key} at crank ${th} stands at support ${s.toFixed(5)} along its bore from the cam axis, engine support ${want.toFixed(5)} owed`);
     }
   }
 });

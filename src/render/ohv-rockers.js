@@ -24,9 +24,9 @@
 // the valve axis, the stems are head iron - and the shaft support towers,
 // which the cover foot story will carry with the head bolt pattern.
 import * as THREE from 'three';
-import { SPEC, polarDir, bankUp, bankOut, bankPoint } from '../engine/spec.js';
+import { SPEC, bankUp, bankOut, bankPoint } from '../engine/spec.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ohvRockerRows, ohvPushrods, ohvLift, lifterAzimuth, ohvCamAxis } from '../engine/ohv.js';
+import { ohvRockerRows, ohvPushrods, ohvLift, ohvFollowerLine, ohvCamAxis } from '../engine/ohv.js';
 
 const DEG = Math.PI / 180;
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -38,22 +38,9 @@ const wp = (bank, along, out, x) => {
   return [p.x, p.y, p.z];
 };
 
-const bankFrame = (bank) => {
-  const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
-  return {
-    ca: dot3([0, cam.y, cam.z], up),
-    co: dot3([0, cam.y, cam.z], out),
-    up, out,
-  };
-};
-
-const followerLine = (bank, valve) => {
-  const f = bankFrame(bank);
-  const u = polarDir(lifterAzimuth(bank, valve));
-  const d = [dot3(u, f.up), dot3(u, f.out)];
-  const n = Math.hypot(d[0], d[1]);
-  return { p: [f.ca, f.co], d: [d[0] / n, d[1] / n] };
-};
+// The 2N-3c engine law, imported not retyped: the cup rides the same
+// offset-and-lean line the followers are drawn on and the laws measure.
+const followerLine = (bank, valve) => ohvFollowerLine(bank, valve);
 
 /** the valve axis of a row, in the same bank frame: seat + t * Vd. */
 const valveAxis = (valve) => {
