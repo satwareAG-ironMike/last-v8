@@ -240,14 +240,12 @@ function engagement(frame, theta) {
 const layouts = new Map();
 
 /**
- * Fixed frame of one chain: the axes, the wrap tooth counts, the machined gap phases
- * the renderer machines its sprockets from, and the whole-link counts of the two
- * straight spans. Pose-independent; memoized because the 720 deg laws re-solve it.
+ * The open-belt frame on a given cam plane: the wrap tooth counts, the machined
+ * gap phases the renderer machines its sprockets from, and the whole-link counts
+ * of the two straight spans. Shared by every chain in this engine - the four DOHC
+ * chains build it off camPlane(), the OHV chain off the central cam axis.
  */
-function frameOf(bank, valve) {
-  const key = `${bank}-${valve}`;
-  if (layouts.has(key)) return layouts.get(key);
-  const cam = camPlane(bank, valve);
+function openBeltFrame(cam) {
   const pitch = chainPitch();
   const t1 = CRANK_SP.teeth, t2 = CAM_SP.teeth;
   const step1 = 360 / t1, step2 = 360 / t2;
@@ -264,19 +262,33 @@ function frameOf(bank, valve) {
     cam: wrapCentre.cam - (wrap.cam * step2) / 2,
   };
   const frame = {
-    bank, valve, pitch, D: cam.d, cam, phi, wrapCentre,
+    pitch, D: cam.d, cam, phi, wrapCentre,
     teeth: { crank: t1, cam: t2 },
     wrapR: { crank: wrapRadius(t1), cam: wrapRadius(t2) },
     pitchR: { crank: CRANK_SP.pitchR, cam: CAM_SP.pitchR },
     bore: { crank: CRANK_SP.bore, cam: CAM_SP.bore },
     wrap, phase, step: { crank: step1, cam: step2 },
-    bandIndex: bandIndexOf(bank, valve),
   };
   // The design (crank 0) straight runs decide how many whole links each span carries;
   // every later frame re-bows those same counts.
   const dA = len(sub(seatAt(frame, 'cam', 0, 0, 0), seatAt(frame, 'crank', wrap.crank, 0, 0)));
   const dB = len(sub(seatAt(frame, 'crank', 0, 0, 0), seatAt(frame, 'cam', wrap.cam, 0, 0)));
   frame.spansFixed = { A: Math.ceil(dA / pitch - 1e-9), B: Math.ceil(dB / pitch - 1e-9) };
+  return frame;
+}
+
+/**
+ * Fixed frame of one DOHC chain: the shared open-belt frame on that cam's plane,
+ * tagged with its bank, valve and band. Pose-independent; memoized because the
+ * 720 deg laws re-solve it.
+ */
+function frameOf(bank, valve) {
+  const key = `${bank}-${valve}`;
+  if (layouts.has(key)) return layouts.get(key);
+  const frame = {
+    bank, valve, bandIndex: bandIndexOf(bank, valve),
+    ...openBeltFrame(camPlane(bank, valve)),
+  };
   layouts.set(key, frame);
   return frame;
 }
@@ -361,6 +373,54 @@ export function chainLayout(bank, valve) {
       travel: C.tensionerTravel,
     },
   };
+}
+
+/**
+ * Tip radius of the OHV cam sprocket's turned-down drum. The crank tip and the
+ * 36-tooth tip circle do not fit side by side on the variant's 10.4 cm centre
+ * distance, so the arc the chain never clads is machined to this radius: the
+ * centre distance, less the crank tip circle, less one roller radius of air.
+ * It lands under the gap floor - at this depth no tooth survives, which is why
+ * chainSprocketGeometry's relief turns whole crowns, not just tips.
+ */
+export const ohvSprocketTipR = () => SPEC.variants.ohv.camBelowCrankCm - tipRadius(CRANK_SP.pitchR) - C.rollerR;
+
+/**
+ * Tip radius of the OHV crank lane. The 10.4 cm centre distance tilts each
+ * departing span 19.3 deg off the wrap tangent, and that chord cuts across
+ * the tip band just outside the wrap ends - measured 0.1275 cm of roller-tip
+ * interpenetration at the full tip circle, which issue #8 item 3 forbids.
+ * The lane is therefore turned to the roller crown plus the published gap:
+ * still above the wrap polygon's roller crown, so the 7 wrapped teeth keep
+ * capturing, and under the departing chord everywhere.
+ */
+export const ohvCrankTipR = () => wrapRadius(CRANK_SP.teeth) + C.rollerR + C.gapClr;
+
+let ohvLay = null;
+
+/**
+ * Full layout of the OHV crank-to-cam chain: the shared open-belt frame on the
+ * central cam axis (2N-4c1's ohvCamAxis, straight below the crank), riding the
+ * foremost published band, plus the pose at crank 0 - the same shape
+ * chainLayout() returns for a DOHC chain, so chainPose() drives both.
+ */
+export function ohvChainLayout() {
+  if (ohvLay) return ohvLay;
+  const depth = SPEC.variants.ohv.camBelowCrankCm;
+  const frame = { band: CAM_SP.bands[0], ...openBeltFrame({ y: 0, z: -depth, d: depth }) };
+  const pose = chainPose(frame, 0);
+  ohvLay = {
+    ...frame,
+    ...pose,
+    spans: pose.spans,
+    linkCounts: { crank: frame.wrap.crank, cam: frame.wrap.cam },
+    tensioner: {
+      radius: C.tensionerR,
+      takeUp: Math.max(pose.spans.A.takeUp, pose.spans.B.takeUp),
+      travel: C.tensionerTravel,
+    },
+  };
+  return ohvLay;
 }
 
 /**

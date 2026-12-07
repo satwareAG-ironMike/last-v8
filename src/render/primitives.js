@@ -267,12 +267,33 @@ export function chainSprocketGeometry(teeth, pitchR, tipR, cutterR, thickness, b
     };
     const inSide = side(-1, tipOf(k - 1));
     const outSide = side(+1, tipOf(k));
-    const pts = inSide.pts.slice();
-    const sIn = -inSide.s, sOut = outSide.s;
-    const n = Math.max(1, Math.round((SAMPLES * 2 * (sOut - sIn)) / (2 * sTan)));
-    for (let i = 1; i < n; i++) pts.push(arc(sIn + ((sOut - sIn) * i) / n)); // ends come from the sides
-    pts.push(...outSide.pts);
-    walks.push({ pts, out: outSide.end, in: inSide.pts[0] });
+    // A relief deeper than the gap floor takes the whole gap out: the turned
+    // run reads as one drum arc (the chain clads none of it, so nothing here
+    // needs a roller gap), and where the drum meets the clad rim the machined
+    // shoulder runs from the drum to the base of the surviving flank.
+    const deep = relief != null && relief.tipR < pitchR - cutterR;
+    const drumPt = (az) => ({ y: relief.tipR * Math.sin(rad(az)), z: relief.tipR * Math.cos(rad(az)) });
+    const tL = turned.has(((k - 1 + teeth) % teeth));
+    const tR = turned.has(((k + teeth) % teeth));
+    let pts, out, inPt;
+    if (deep && tL && tR) {
+      pts = [drumPt(gapAz)];
+      out = pts[0]; inPt = pts[0];
+    } else if (deep && tL) {
+      pts = [drumPt(gapAz), ...outSide.pts];
+      out = outSide.end; inPt = pts[0];
+    } else if (deep && tR) {
+      pts = [...inSide.pts, drumPt(gapAz)];
+      out = pts[pts.length - 1]; inPt = inSide.pts[0];
+    } else {
+      pts = inSide.pts.slice();
+      const sIn = -inSide.s, sOut = outSide.s;
+      const n = Math.max(1, Math.round((SAMPLES * 2 * (sOut - sIn)) / (2 * sTan)));
+      for (let i = 1; i < n; i++) pts.push(arc(sIn + ((sOut - sIn) * i) / n)); // ends come from the sides
+      pts.push(...outSide.pts);
+      out = outSide.end; inPt = inSide.pts[0];
+    }
+    walks.push({ pts, out, in: inPt });
   }
 
   for (let k = 0; k < teeth; k++) {
@@ -285,7 +306,7 @@ export function chainSprocketGeometry(teeth, pitchR, tipR, cutterR, thickness, b
     const a0 = azOf(w.out.y, w.out.z), a1 = azOf(nx.y, nx.z);
     const span = ((a1 - a0) % 360 + 360) % 360;
     if (span > 180) throw new Error(`chainSprocketGeometry: tooth ${k} of ${teeth} has no land left (gap wedge ${360 / teeth - span} deg of ${360 / teeth})`);
-    const rim = Math.max(1, Math.round((SAMPLES * span) / 360));
+    const rim = Math.max(relief && tipOf(k) === relief.tipR ? 4 : 1, Math.round((SAMPLES * span) / 360));
     for (let i = 1; i <= rim; i++) onRim(tipOf(k), a0 + (span * i) / rim);
   }
   shape.closePath();

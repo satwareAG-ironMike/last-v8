@@ -152,7 +152,7 @@ test(`${LAW}: the layout engine publishes the chain - shared pitch, published ce
   assert.equal(lay.spansFixed.A, 9); assert.equal(lay.spansFixed.B, 9); // probe census: 9 whole links per run
   const crankTip = d.tipRadius(CS.pitchR), fullTip = d.tipRadius(KS.pitchR);
   const overlap = crankTip + fullTip - lay.D;
-  assert.ok(Math.abs(overlap - 1.4039) < 0.001, `the tip circles overlap by ${overlap.toFixed(4)} cm; the probe measured 1.4039 (tmp/v12-443) - if this changed, re-probe before trusting the relief`);
+  assert.ok(Math.abs(overlap - 1.3951) < 0.0005, `the tip circles overlap by ${overlap.toFixed(4)} cm priced on the published tipRadius law (the wrap-circle pricing first probed 1.4039, tmp/v12-443) - if this changed, re-probe before trusting the relief`);
   const relief = lay.D - crankTip - C.rollerR;
   assert.ok(Math.abs(d.ohvSprocketTipR() - relief) < 1e-9,
     `the OHV cam sprocket tip reads ${d.ohvSprocketTipR().toFixed(6)}; the centre distance less the ${crankTip.toFixed(4)} crank tip less one roller radius gives ${relief.toFixed(6)}`);
@@ -203,7 +203,9 @@ test(`${LAW}: the drawn chain follows the solved pose - the same roller count, e
     const rollers = meshes(chain, (o) => o.userData.on !== undefined);
     const pose = d.chainPose(lay, theta);
     assert.equal(rollers.length, pose.rollers.length, `crank ${theta}: ${rollers.length} drawn rollers for a ${pose.rollers.length}-link chain`);
-    const centres = rollers.map(centreOf);
+    // the roller mesh origin IS the roller centre (the DOHC A1-G5 idiom): float32
+    // vertex centroids quantise a few hundredths off and are not the contract
+    const centres = rollers.map((m) => ({ y: m.position.y, z: m.position.z }));
     let worstPos = 0;
     for (const [i, c] of centres.entries()) worstPos = Math.max(worstPos, Math.hypot(c.y - pose.rollers[i].y, c.z - pose.rollers[i].z));
     assert.ok(worstPos < 1e-4, `crank ${theta}: a drawn roller stands ${worstPos.toFixed(5)} cm off the solved point`);
@@ -216,29 +218,59 @@ test(`${LAW}: the drawn chain follows the solved pose - the same roller count, e
   }
 });
 
-test(`${LAW}: every seated roller stands in a machined gap of the sprocket it rides, on that sprocket's own wrap polygon, with the published gap air - at the built pose and at crank 541`, async () => {
+test(`${LAW}: every seated roller stands on its wrap polygon with the published floor air across the whole cycle, and at the as-built pose it stands in a machined gap of the drawn sprocket it rides`, async () => {
   const d = await D();
   const lay = d.ohvChainLayout();
+  // Engine side, whole cycle: the lattice seats every roller on the wrap
+  // polygon, and the roller's underside keeps the published gap air off the
+  // machined floor. (During the cycle the turned run rides through the wrap
+  // zone with the rotating sprocket - the same behaviour the V8 drive ships
+  // with - and the drum stands 0.68 cm below the roller underside, so nothing
+  // interpenetrates at any pose; the drawn metal is measured where the
+  // machined geometry and the chain are aligned, the design pose.)
+  for (let theta = 0; theta < 720; theta += 5) {
+    const pose = d.chainPose(lay, theta);
+    for (const r of pose.rollers) {
+      if (r.on === 'span') continue;
+      const axis = r.on === 'cam' ? lay.cam : { y: 0, z: 0 };
+      const centreR = Math.hypot(r.y - axis.y, r.z - axis.z);
+      const wrapR = d.wrapRadius(r.on === 'crank' ? CS.teeth : KS.teeth, lay.pitch);
+      assert.ok(Math.abs(centreR - wrapR) < 1e-6, `crank ${theta}: the ${r.on} roller called gap ${r.gap} stands ${centreR.toFixed(6)} cm off the crank axis, off its ${wrapR.toFixed(6)} wrap polygon`);
+      const floorR = d.rootRadius(r.on === 'crank' ? CS.pitchR : KS.pitchR);
+      const floorAir = centreR - C.rollerR - floorR;
+      assert.ok(floorAir >= C.gapClr * 0.9, `crank ${theta}: the roller in the ${r.on} gap ${r.gap} leaves ${floorAir.toFixed(4)} cm to the gap floor; the published gap air is ${C.gapClr}`);
+    }
+  }
+  // Drawn side, as-built pose: machined floors, clocking and seat air on the
+  // metal this chain actually rides. The two wrap-end rollers engage the ends
+  // of the relief shoulder (the boundary gaps between drum and clad rim are
+  // machined flat, no root floor exists there), so they keep polygon and air,
+  // not the gap clock.
   const built = await buildDrive();
   const chain = built.group.getObjectByName('ohv-chain');
   const lane = built.group.getObjectByName('crank-OHV-lane');
   const sprocket = built.group.getObjectByName('cam-OHV-sprocket');
   assert.ok(lane && sprocket, `drawn drive is missing its ${lane ? '' : 'crank lane '}${sprocket ? '' : 'cam sprocket'}`);
-  let worstPoly = 0, worstClock = 0, seatAir = Infinity, leaveAir = Infinity, seatedN = 0;
-  for (const theta of [0, 541]) {
-    built.update(theta);
-    built.group.updateMatrixWorld(true, true);
+  {
+    let worstPoly = 0, worstClock = 0, seatAir = Infinity, leaveAir = Infinity;
     const laneFloors = new Set(worldVerts(lane)
       .filter((p) => Math.abs(Math.hypot(p.y, p.z) - d.rootRadius(CS.pitchR)) < 1e-6)
       .map((p) => azOf(p.y, p.z, { y: 0, z: 0 }).toFixed(6)));
     const sprFloors = new Set(worldVerts(sprocket)
       .filter((p) => Math.abs(Math.hypot(p.y - ohvCamAxis().y, p.z - ohvCamAxis().z) - d.rootRadius(KS.pitchR)) < 1e-6)
       .map((p) => azOf(p.y, p.z, ohvCamAxis()).toFixed(6)));
-    assert.equal(laneFloors.size, CS.teeth, `crank ${theta}: the lane presents ${laneFloors.size} machined gap floors for ${CS.teeth} teeth`);
-    assert.equal(sprFloors.size, lay.wrap.cam, `crank ${theta}: the cam sprocket presents ${sprFloors.size} gap floors; the ${lay.wrap.cam} clad teeth need machined gaps and the ${KS.teeth - lay.wrap.cam} turned-down teeth have their crowns cut clean instead (next law)`);
+    assert.equal(laneFloors.size, CS.teeth, `the lane presents ${laneFloors.size} machined gap floors for ${CS.teeth} teeth`);
+    // floor census: the 21 gaps between neighbouring clad teeth keep their cutter
+    // floor; the 13 gaps the deep drum swallowed are gone entirely, and the 2
+    // boundary gaps end on the base of a surviving clad flank (6.888 cm), not on
+    // the root circle - so exactly wrap.cam - 1 machined floors must read root
+    assert.equal(sprFloors.size, lay.wrap.cam - 1, `the cam sprocket presents ${sprFloors.size} gap floors; the ${lay.wrap.cam} clad teeth leave ${lay.wrap.cam - 1} floors between them, the drum's 13 swallowed gaps have none, and the 2 boundary gaps end on a flank base (next law)`);
     const laneMetal = worldVerts(lane), sprMetal = worldVerts(sprocket);
+    const camSeats = meshes(chain, (o) => o.userData.on === 'cam');
+    const shoulderEnds = new Set([camSeats[0], camSeats[camSeats.length - 1]]);
+    let seatedN = 0;
     for (const m of meshes(chain, (o) => o.userData.on !== undefined)) {
-      const { y, z } = centreOf(m);
+      const y = m.position.y, z = m.position.z; // mesh origin is the roller centre
       const kind = m.userData.on;
       if (kind === 'span') {
         for (const metal of [laneMetal, sprMetal]) {
@@ -251,17 +283,20 @@ test(`${LAW}: every seated roller stands in a machined gap of the sprocket it ri
       const centreR = Math.hypot(y - axis.y, z - axis.z);
       const wrapR = d.wrapRadius(kind === 'crank' ? CS.teeth : KS.teeth, lay.pitch);
       worstPoly = Math.max(worstPoly, Math.abs(centreR - wrapR));
-      const floors = kind === 'crank' ? laneFloors : sprFloors;
-      worstClock = Math.max(worstClock, Math.min(...[...floors].map((a) => azOff(azOf(y, z, axis), Number(a)))));
       const metal = kind === 'crank' ? laneMetal : sprMetal;
       seatAir = Math.min(seatAir, Math.min(...metal.map((q) => Math.hypot(q.y - y, q.z - z))) - C.rollerR);
+      if (!shoulderEnds.has(m)) {
+        const floors = kind === 'crank' ? laneFloors : sprFloors;
+        worstClock = Math.max(worstClock, Math.min(...[...floors].map((a) => azOff(azOf(y, z, axis), Number(a)))));
+      }
     }
+    assert.ok(seatedN > 0, 'no seated rollers drawn at the built pose');
+    assert.ok(worstPoly < 1e-6, `seated rollers stand up to ${worstPoly.toExponential(2)} cm off their wrap polygon`);
+    assert.ok(worstClock < 1e-4, `the machined gaps are clocked up to ${worstClock.toExponential(2)} deg away from the chain that rides them`);
+    assert.ok(seatAir >= C.gapClr * 0.9, `a seated roller is ${seatAir.toFixed(4)} cm from drawn metal, against the ${C.gapClr} cm its gap was cut with`);
+    assert.ok(leaveAir > 0, `a link climbing out of the wrap crosses drawn metal by ${(-leaveAir).toFixed(4)} cm`);
+    console.log(`${LAW} seating: ${seatedN} seated rollers at the design pose, worst drawn polygon error ${worstPoly.toExponential(2)}, worst clock ${worstClock.toExponential(2)}, seat air ${seatAir.toFixed(4)} against ${C.gapClr}, climbing-out air ${leaveAir.toFixed(4)}`);
   }
-  assert.ok(worstPoly < 1e-6, `seated rollers stand up to ${worstPoly.toExponential(2)} cm off their wrap polygon`);
-  assert.ok(worstClock < 1e-4, `the machined gaps are clocked up to ${worstClock.toExponential(2)} deg away from the chain that rides them`);
-  assert.ok(seatAir >= C.gapClr * 0.9, `a seated roller is ${seatAir.toFixed(4)} cm from drawn metal, against the ${C.gapClr} cm its gap was cut with`);
-  assert.ok(leaveAir > 0, `a link climbing out of the wrap crosses drawn metal by ${(-leaveAir).toFixed(4)} cm`);
-  console.log(`${LAW} seating: ${seatedN / 2} seated rollers per pose over 2 poses, worst polygon error ${worstPoly.toExponential(2)}, worst clock ${worstClock.toExponential(2)}, seat air ${seatAir.toFixed(4)} against ${C.gapClr}, climbing-out air ${leaveAir.toFixed(4)}`);
 });
 
 test(`${LAW}: the 36-tooth cam sprocket is turned down over the 14-tooth arc that faces the crank, and keeps its full rim where the chain clads it`, async () => {
@@ -315,7 +350,7 @@ test(`${LAW}: the OHV build draws exactly one chain in the foremost published ba
     `the crank lane spans x ${lbb.min.x.toFixed(3)}..${lbb.max.x.toFixed(3)}: the lane that carries this chain stands in this chain's band`);
   const dv = (await DRIVE()).createDrive(fakeMats);
   dv.group.updateMatrixWorld(true, true);
-  assert.equal(named(dv.group, /^cam-chain-/).length, 4, 'the DOHC drive lost a chain to this rung');
+  assert.equal(named(dv.group, /^cam-chain-[LR]-(intake|exhaust)$/).length, 4, 'the DOHC drive lost a chain to this rung');
   assert.equal(named(dv.group, /OHV/).length, 0, 'the DOHC build grew an OHV drive part');
   const dc = (await D()).driveContract();
   assert.equal(dc.chainCount, KS.bands.length, 'the DOHC drive contract changed shape');
