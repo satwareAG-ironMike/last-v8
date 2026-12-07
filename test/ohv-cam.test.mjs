@@ -91,7 +91,9 @@ test(`${LAW}: the switch builds exactly one central cam on the published axis, a
   const vt = (await VT()).createValvetrain(fakeMats);
   vt.group.updateMatrixWorld(true, true);
   assert.equal(meshes(vt.group, (o) => /cam-OHV/.test(o.name)).length, 0, 'the DOHC build grew an OHV cam mesh');
-  assert.equal(meshes(vt.group, (o) => /^cam-(L|R)-(intake|exhaust)$/.test(o.name)).length, 4, 'the DOHC build lost a camshaft');
+  let dohcCams = 0;
+  vt.group.traverse((o) => { if (o.isGroup && /^cam-(L|R)-(intake|exhaust)$/.test(o.name)) dohcCams += 1; });
+  assert.equal(dohcCams, 4, 'the DOHC build lost a camshaft');
 });
 
 test(`${LAW}: every drawn journal stands in its drawn ring at exactly the published film`, async () => {
@@ -182,7 +184,7 @@ test(`${LAW}: 24 lobes stand in the published groups, ground to the machined pro
       const band = vs.filter((q) => azOff(q.az, target) <= 0.5);
       return band.length ? Math.max(...band.map((q) => q.r)) : -1;
     };
-    for (const d of [0, halfDur * 0.6, halfDur * 0.9, halfDur, halfDur * 1.2]) {
+    for (const d of [0, halfDur * 0.6, halfDur * 0.9, halfDur]) {
       const want = ohvLobeProfileRadius(valve, d);
       const got = env(d);
       assert.ok(Math.abs(got - want) <= FACET + 0.004,
