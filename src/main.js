@@ -14,6 +14,7 @@ import { createOil } from './render/oil.js';
 import { createCoolant } from './render/coolant.js';
 import { createOhvHousing } from './render/ohv-block.js';
 import { createOhvFollowers } from './render/ohv-followers.js';
+import { createOhvCam } from './render/ohv-cam.js';
 import { createOhvRockers } from './render/ohv-rockers.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
@@ -116,6 +117,11 @@ engine.add(ohvHousing);
 const ohvFollowers = createOhvFollowers(materials);
 ohvFollowers.visible = false;
 engine.add(ohvFollowers);
+// The drawn 24-lobe central cam (slice 2N-4c1): the follower train's source
+// of lift, turning in the tunnel 2N-2b bored (issue #8 item 2/5).
+const ohvCam = createOhvCam(materials);
+ohvCam.group.visible = false;
+engine.add(ohvCam.group);
 // The drawn rocker levers, shafts and covers (slice 2N-4b): the bent iron on
 // the 2N-3 rows that turns rod travel into valve lift (issue #8 item 2/5).
 const ohvRockers = createOhvRockers(materials);
@@ -127,6 +133,7 @@ function setVariant(id) {
   activeVariant = id;
   ohvHousing.visible = id === SPEC.variants.ohv.id;
   ohvFollowers.visible = id === SPEC.variants.ohv.id;
+  ohvCam.group.visible = id === SPEC.variants.ohv.id;
   ohvRockers.visible = id === SPEC.variants.ohv.id;
   return activeVariant;
 }
@@ -285,6 +292,7 @@ function loop() {
   // lift law for every bucket and pushrod, so the drawn travel and the laws
   // cannot drift apart
   if (activeVariant === SPEC.variants.ohv.id) {
+    ohvCam.update(state.theta);
     ohvFollowers.userData.setLift(state.theta);
     ohvRockers.userData.setLift(state.theta);
   }
