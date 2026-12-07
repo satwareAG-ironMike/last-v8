@@ -62,25 +62,89 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * lift exactly as the merged 2N-1 laws measured them.
  */
 const tiltCache = new Map();
-function tiltFor(bank) {
-  if (tiltCache.has(bank)) return tiltCache.get(bank);
-  const solved = solveTilt(bank);
-  tiltCache.set(bank, solved);
+function tiltFor(bank, valve) {
+  const key = `${bank}${valve}`;
+  if (tiltCache.has(key)) return tiltCache.get(key);
+  const solved = solveLean(bank, valve);
+  tiltCache.set(key, solved);
   return solved;
 }
-function solveTilt(bank) {
-  const IRON = V.rocker;
+
+/**
+ * The bank-frame cam-axis point and the crank-axis point (D up the world z).
+ */
+const camIn = (bank) => {
   const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
-  const co = dot3([0, cam.y, cam.z], out);
-  const Vd = [Math.cos(H.valveAngle * DEG), Math.sin(H.valveAngle * DEG)]; // exhaust side
-  for (let t = 0; t <= IRON.tiltCapDeg + 1e-9; t += IRON.tiltStepDeg) {
-    const u = polarDir(BANKS[bank].az + BANKS[bank].outSign * t);
-    let d = [dot3(u, up), dot3(u, out)];
-    const n = Math.hypot(d[0], d[1]); d = [d[0] / n, d[1] / n];
-    const row = solveLever(bank, 'exhaust', d, t);
-    if (row) return t;
+  return [dot3([0, cam.y, cam.z], up), dot3([0, cam.y, cam.z], out)];
+};
+const crankIn = (bank) => {
+  const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
+  const a = [0, cam.y, cam.z + V.camBelowCrankCm];
+  return [dot3(a, up), dot3(a, out)];
+};
+
+/**
+ * The 2N-3c bore line at a candidate lean: the polar azimuth's direction in
+ * the bank plane plus the published perpendicular stand-off on the normal
+ * perp = (-d1, d0) - the side that ADDS to the line's perpendicular from the
+ * crank axis, P = D sin psi + rho (measured against the sweep probe series:
+ * the opposite normal stands the bore INTO the crank line and the valley).
+ * The flat-tappet face plane stays tangent to the lobe for any perpendicular
+ * offset, so this moves the line, the contact and the grind nothing else.
+ */
+const lineAtLean = (bank, t) => {
+  const up = bankUp(bank), out = bankOut(bank);
+  const u = polarDir(BANKS[bank].az + BANKS[bank].outSign * t);
+  let d = [dot3(u, up), dot3(u, out)];
+  const n = Math.hypot(d[0], d[1]); d = [d[0] / n, d[1] / n];
+  const [ca, co] = camIn(bank);
+  const off = typeof V.follower.boreOffCm === 'number' ? V.follower.boreOffCm : 0;
+  return { p: [ca - off * d[1], co + off * d[0]], d };
+};
+
+/** A bore line's perpendicular from the crank axis: D sin psi + rho. */
+const perpFromCrank = (bank, { p, d }) => {
+  const [Ca, Co] = crankIn(bank);
+  return Math.abs((Ca - p[0]) * d[1] - (Co - p[1]) * d[0]);
+};
+
+// the airs the 2N-3c sweep law set measures (test/ohv-sweep.test.mjs):
+// 0.25 cm over the pushrod surface outside the big-end circle
+const SWEEP_ROD_AIR = 0.25;
+const sweepClear = (bank, t) => {
+  const F = V.follower;
+  const bigEnd = SPEC.crank.radius + SPEC.rod.bigEndRadius;
+  if (perpFromCrank(bank, lineAtLean(bank, t)) < bigEnd + F.rodR + SWEEP_ROD_AIR) return false;
+  return F.boreOffCm + F.contactPatchCm <= F.bodyR + 1e-9;
+};
+
+/**
+ * The lean one row stands on: the smallest tilt step on the published grid
+ * that BOTH clears the crank big-end sweep (the 2N-3c law set - the
+ * bank-azimuth line stands only D sin 30 = 5.200 cm off the crank axis,
+ * inside the 7.1 big-end circle, and lean alone exhausts the cap before it
+ * clears) AND admits a rocker row. The exhaust row stands furthest outboard:
+ * the cup fit (tmp/v12-422-2n3-sweep.out, tmp/v12-424-2n3-lever2.out) and
+ * the lean law's order (test/ohv.test.mjs) both want it there.
+ */
+function solveLean(bank, valve) {
+  const IRON = V.rocker;
+  const fits = (t) => sweepClear(bank, t) && Boolean(solveLever(bank, valve, lineAtLean(bank, t)));
+  let t = 0;
+  for (; t <= IRON.tiltCapDeg + 1e-9; t += IRON.tiltStepDeg) if (fits(t)) break;
+  if (t > IRON.tiltCapDeg + 1e-9) {
+    throw new Error(`ohv.js: no ${valve} follower lean up to ${IRON.tiltCapDeg} deg both clears the ${SPEC.crank.radius + SPEC.rod.bigEndRadius} cm big-end sweep with the ${V.follower.boreOffCm} cm stand-off and opens the rocker on arms >= ${IRON.armMinValve}/${IRON.armMinCup} - the head rows, the offset law and the published lever iron have no solution together`);
   }
-  throw new Error(`ohv.js: no exhaust follower tilt up to ${IRON.tiltCapDeg} deg opens the exhaust rocker on arms >= ${IRON.armMinValve}/${IRON.armMinCup} - the head rows and the published lever iron have no solution together`);
+  if (valve === 'exhaust') {
+    const tIn = tiltFor(bank, 'intake');
+    while (t <= tIn + 1e-9 || !fits(t)) {
+      t = +(t + IRON.tiltStepDeg).toFixed(10);
+      if (t > IRON.tiltCapDeg + 1e-9) {
+        throw new Error(`ohv.js: no exhaust lean outboard of the intake's ${tIn} deg fits inside the ${IRON.tiltCapDeg} deg cap - the two same-station bores have no distinct solution`);
+      }
+    }
+  }
+  return t;
 }
 
 /**
@@ -93,10 +157,11 @@ function solveTilt(bank) {
  * jacket's band. Returns null when this tilt admits no row; the caller then
  * steps the tilt.
  */
-function solveLever(bank, valve, d) {
+function solveLever(bank, valve, line) {
+  const { d, p } = line;
   const IRON = V.rocker;
   const up = bankUp(bank), out = bankOut(bank), cam = ohvCamAxis();
-  const ca = dot3([0, cam.y, cam.z], up), co = dot3([0, cam.y, cam.z], out);
+  const co = dot3([0, cam.y, cam.z], out);
   const s = valve === 'intake' ? -1 : 1;
   const Sv = [H.seatA, s * H.seatOffset];
   const Vd = [Math.cos(H.valveAngle * DEG), s * Math.sin(H.valveAngle * DEG)];
@@ -104,7 +169,7 @@ function solveLever(bank, valve, d) {
   const plane0 = tipReach + IRON.padClr + IRON.shaftR;
   for (let pl = plane0; pl <= plane0 + IRON.planeSearchCm; pl += IRON.planeStepCm) {
     const K1 = (pl - Sv[0]) * Vd[1] + Sv[1] * Vd[0];
-    const K2 = (pl - ca) * d[1] + co * d[0];
+    const K2 = (pl - p[0]) * d[1] + p[1] * d[0];
     for (const b1 of [1, -1]) for (const b2 of [1, -1]) {
       const den = V.rockerRatio * b2 * d[0] - b1 * Vd[0];
       if (Math.abs(den) < 1e-12) continue;
@@ -112,10 +177,10 @@ function solveLever(bank, valve, d) {
       const dv = Math.abs(K1 - q * Vd[0]), dp = Math.abs(K2 - q * d[0]);
       if (Math.abs(dv - V.rockerRatio * dp) > 1e-9) continue;
       const sideV = Math.sign((pl - Sv[0]) * Vd[1] - (q - Sv[1]) * Vd[0]) || 1;
-      const sideP = Math.sign((pl - ca) * d[1] - (q - co) * d[0]) || 1;
+      const sideP = Math.sign((pl - p[0]) * d[1] - (q - p[1]) * d[0]) || 1;
       if (sideV === sideP) continue; // the lever would press its valve shut
       if (dv < IRON.armMinValve || dp < IRON.armMinCup) continue;
-      const outAt = co + ((pl - ca) / d[0]) * d[1];
+      const outAt = p[1] + ((pl - p[0]) / d[0]) * d[1];
       if (valve === 'exhaust' && outAt <= co + IRON.outboardMinCm) continue;
       return { plane: pl, out: q, armValve: dv, armCup: dp };
     }
@@ -123,13 +188,7 @@ function solveLever(bank, valve, d) {
   return null;
 }
 
-const followerDir = (bank, valve) => {
-  const u = polarDir(lifterAzimuth(bank, valve));
-  const up = bankUp(bank), out = bankOut(bank);
-  const d = [dot3(u, up), dot3(u, out)];
-  const n = Math.hypot(d[0], d[1]);
-  return [d[0] / n, d[1] / n];
-};
+const followerDir = (bank, valve) => lineAtLean(bank, tiltFor(bank, valve)).d;
 
 /**
  * The axis a lifter stands on, in azimuth off the cam axis, in the same polar
@@ -139,8 +198,31 @@ const followerDir = (bank, valve) => {
  */
 export function lifterAzimuth(bank, valve) {
   const b = BANKS[bank];
-  if (valve === 'intake') return wrap360(b.az);
-  return wrap360(b.az + b.outSign * tiltFor(bank));
+  return wrap360(b.az + b.outSign * tiltFor(bank, valve));
+}
+
+/**
+ * The published bore line of one follower row: direction and stand-off
+ * origin in the bank's own frame, and the same origin/direction in world
+ * y/z for the modules that route in the crankcase frame (the renderer, the
+ * oil network). One law, exported - the 2N-4a run learned the hard way what
+ * a re-typed line does when the solve moves.
+ */
+export function ohvFollowerLine(bank, valve) {
+  const line = lineAtLean(bank, tiltFor(bank, valve));
+  const up = bankUp(bank), out = bankOut(bank);
+  return {
+    ...line,
+    psi: lifterAzimuth(bank, valve),
+    origin: {
+      y: line.p[0] * up[1] + line.p[1] * out[1],
+      z: line.p[0] * up[2] + line.p[1] * out[2],
+    },
+    dir: {
+      y: line.d[0] * up[1] + line.d[1] * out[1],
+      z: line.d[0] * up[2] + line.d[1] * out[2],
+    },
+  };
 }
 
 /**
@@ -151,8 +233,8 @@ export function lifterAzimuth(bank, valve) {
  */
 export function ohvRockerRows() {
   return ['L', 'R'].flatMap((bank) => ['intake', 'exhaust'].map((valve) => {
-    const d = followerDir(bank, valve);
-    const row = solveLever(bank, valve, d);
+    const line = lineAtLean(bank, tiltFor(bank, valve));
+    const row = solveLever(bank, valve, line);
     if (!row) throw new Error(`ohvRockerRows(): no row for bank ${bank} ${valve} at its published bearing - the tilt law and the iron disagree`);
     return { bank, valve, psi: lifterAzimuth(bank, valve), ...row };
   }));
@@ -258,28 +340,70 @@ export function ohvCamStack() {
 }
 
 /**
- * The stand of the variant's wall galleries (slice 2N-4d, issue #8 item 2/5):
- * one 0.50 cm bore along x in each drum side wall. The centreline gallery the
- * DOHC build bores cannot exist here - it would stand 0.100 cm off the cam
- * axis, inside the 2.60 tunnel bore - while a gallery clear of the boss skin
- * on that height leaves 0.194 cm to the drum OD, under the 0.60 the A1-G10 row
- * makes every bored way keep. The two published walls solve together: the mid
- * of the 9.40..11.60 band (r 10.50 off the crank axis, exactly galleryWallMin
- * to each band face) meets the distance equation about the cam axis at
- * |y| = sqrt(r^2 - a^2), where a is the circle-intersection abscissa of r 10.50
- * about the crank and d = skinEnv + galleryDrill + skinWallCm about the cam.
- * The probe measured the same solution stand and its walls (2N-4d records,
- * cited by the RED commit); the laws in test/ohv-oil.test.mjs re-derive them.
+ * The stand of the variant's wall galleries (slice 2N-4d, issue #8 item 2/5;
+ * re-solved along the band by 2N-3c): one 0.50 cm bore along x in each drum
+ * side wall. The centreline gallery the DOHC build bores cannot exist here -
+ * it would stand 0.100 cm off the cam axis, inside the 2.60 tunnel bore -
+ * while a gallery clear of the boss skin on that height leaves 0.194 cm to
+ * the drum OD, under the 0.60 the A1-G10 row makes every bored way keep. The
+ * mid of the 9.40..11.60 band (r 10.50 off the crank axis, exactly
+ * galleryWallMin to each band face) is the first wall and never moves; the
+ * 2N-3c bores lean to psi 38.5/42 and stand off, so the followers' travel
+ * envelope swings toward the wall, and the stand SLIDES ALONG the band - its
+ * distance off the cam axis grows past the skin-wall floor
+ * skinEnv + galleryDrill + skinWallCm, its band radius stays - down to the
+ * first grid azimuth where the gallery surface keeps the published
+ * galleryFollowerAirCm from both bucket rows over the full lift. The laws in
+ * test/ohv-oil.test.mjs and test/ohv-sweep.test.mjs re-derive both walls.
  */
 export function ohvGalleryStand() {
   const st = ohvCamStack();
   const OIL = SPEC.oil;
   const r = OIL.galleryR; // 10.50: mid of the casting wall band, both published walls equal
-  const d = st.skinEnv + OIL.galleryDrill + OIL.ohv.skinWallCm; // 3.750 off the cam axis
+  const floor = st.skinEnv + OIL.galleryDrill + OIL.ohv.skinWallCm; // skin-wall floor off the cam axis
   const Dv = V.camBelowCrankCm;
-  const a = (r * r - d * d + Dv * Dv) / (2 * Dv); // z of the intersection chord, below the crank
-  const y = Math.sqrt(r * r - a * a);
-  return { r, y, z: -a, yL: -y, yR: y, d };
+  const a0 = (r * r - floor * floor + Dv * Dv) / (2 * Dv); // the floor point's depth below the crank
+  const phi0 = Math.acos((Dv - a0) / floor); // its azimuth off the crank direction, about the cam axis
+  const lean = (valve) => tiltFor('R', valve); // bank-mirrored: same magnitude each side
+  const psiOf = (valve) => (SPEC.banks.R.az + lean(valve)) * DEG; // the bore's azimuth off the crank direction
+  const F = V.follower;
+  const travel = (psi) => {
+    const u = { y: Math.sin(psi), z: Math.cos(psi) };
+    const base = SPEC.head.camBaseRadius, top = base + ohvCamLiftCm();
+    const bands = [
+      { lo: base, hi: base + F.flangeH, r: F.bodyR },
+      { lo: base + F.flangeH, hi: base + F.bodyHeight, r: F.skirtR },
+      { lo: top, hi: top + F.flangeH, r: F.bodyR },
+      { lo: top + F.flangeH, hi: top + F.bodyHeight, r: F.skirtR },
+    ];
+    return (gy, gz) => {
+      let m = Infinity;
+      for (const b of bands) {
+        const gs = gy * u.y + gz * u.z;
+        const gp = Math.abs(gy * u.z - gz * u.y) - F.boreOffCm; // the bore stands off toward the wall
+        const sCl = Math.min(Math.max(gs, b.lo), b.hi);
+        m = Math.min(m, Math.hypot(gs - sCl, gp) - OIL.galleryDrill - b.r);
+      }
+      return m;
+    };
+  };
+  const clears = (phi) => {
+    const g = Dv * Math.cos(phi) + Math.sqrt(r * r - Dv * Dv * Math.sin(phi) * Math.sin(phi));
+    const gy = g * Math.sin(phi), gz = g * Math.cos(phi); // about the cam axis, +z toward the crank
+    return [travel(psiOf('intake')), travel(psiOf('exhaust'))].every((f) => f(gy, gz) >= OIL.ohv.galleryFollowerAirCm);
+  };
+  let phi = phi0, found = false;
+  for (let k = 0; k < 900; k += 1, phi -= 0.1 * DEG) {
+    if (phi < 0.5 * DEG) break;
+    if (clears(phi)) { found = true; break; }
+  }
+  if (found) {
+    const g = Dv * Math.cos(phi) + Math.sqrt(r * r - Dv * Dv * Math.sin(phi) * Math.sin(phi));
+    const y = g * Math.sin(phi);
+    const z = -Dv + g * Math.cos(phi);
+    return { r, y, z, yL: -y, yR: y, d: g };
+  }
+  throw new Error(`ohv.js: no stand along the ${OIL.galleryR} mid-band circle clears the followers' travel by ${OIL.ohv.galleryFollowerAirCm} cm - the lean, the stand-off and the band have no solution together`);
 }
 
 /**

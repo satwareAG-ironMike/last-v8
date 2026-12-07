@@ -29,11 +29,15 @@ const fakeMats = new Proxy({}, { get: (_t, name) => ({ name: String(name) }) });
 const followerLine = (bank, valve) => {
   const cam = ohvCamAxis();
   const u = polarDir(lifterAzimuth(bank, valve));
-  const d = [dot3(u, bankUp(bank)), dot3(u, bankOut(bank))];
-  const n = Math.hypot(d[0], d[1]);
+  let d = [dot3(u, bankUp(bank)), dot3(u, bankOut(bank))];
+  const n = Math.hypot(d[0], d[1]); d = [d[0] / n, d[1] / n];
+  // 2N-3c: the published stand-off on the P-increasing normal, as re-derived
+  // in test/ohv.test.mjs, test/ohv-sweep.test.mjs and test/ohv-followers.test.mjs
+  const off = typeof SPEC.variants.ohv.follower.boreOffCm === 'number' ? SPEC.variants.ohv.follower.boreOffCm : 0;
   return {
-    p: [dot3([0, cam.y, cam.z], bankUp(bank)), dot3([0, cam.y, cam.z], bankOut(bank))],
-    d: [d[0] / n, d[1] / n],
+    p: [dot3([0, cam.y, cam.z], bankUp(bank)) - off * d[1],
+      dot3([0, cam.y, cam.z], bankOut(bank)) + off * d[0]],
+    d,
   };
 };
 
