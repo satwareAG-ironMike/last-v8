@@ -14,6 +14,7 @@ import { createOil } from './render/oil.js';
 import { createCoolant } from './render/coolant.js';
 import { createOhvHousing } from './render/ohv-block.js';
 import { createOhvFollowers } from './render/ohv-followers.js';
+import { createOhvRockers } from './render/ohv-rockers.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
 import { createStand } from './render/stand.js';
@@ -115,12 +116,18 @@ engine.add(ohvHousing);
 const ohvFollowers = createOhvFollowers(materials);
 ohvFollowers.visible = false;
 engine.add(ohvFollowers);
+// The drawn rocker levers, shafts and covers (slice 2N-4b): the bent iron on
+// the 2N-3 rows that turns rod travel into valve lift (issue #8 item 2/5).
+const ohvRockers = createOhvRockers(materials);
+ohvRockers.visible = false;
+engine.add(ohvRockers);
 let activeVariant = SPEC.variants.dohc.id;
 function setVariant(id) {
   if (!SPEC.variants[id]) throw new Error(`unknown engine variant "${id}"`);
   activeVariant = id;
   ohvHousing.visible = id === SPEC.variants.ohv.id;
   ohvFollowers.visible = id === SPEC.variants.ohv.id;
+  ohvRockers.visible = id === SPEC.variants.ohv.id;
   return activeVariant;
 }
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
@@ -277,7 +284,10 @@ function loop() {
   // the OHV followers ride the same clock: the group re-reads the published
   // lift law for every bucket and pushrod, so the drawn travel and the laws
   // cannot drift apart
-  if (activeVariant === SPEC.variants.ohv.id) ohvFollowers.userData.setLift(state.theta);
+  if (activeVariant === SPEC.variants.ohv.id) {
+    ohvFollowers.userData.setLift(state.theta);
+    ohvRockers.userData.setLift(state.theta);
+  }
   const w = readKeys();
   if (w.fwd || w.strafe || w.rise) rig.walk(w, dt); // held keys walk every frame
   view.update(dt); // eases the exploded view and keeps the section on the hoisted engine
