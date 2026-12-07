@@ -266,27 +266,39 @@ const followerLine = (bank, valve) => {
   const u = polarDir(lifterAzimuth(bank, valve));
   let d = [dot3(u, f.up), dot3(u, f.out)];
   const n = Math.hypot(d[0], d[1]);
-  return { p: [f.ca, f.co], d: [d[0] / n, d[1] / n] };
+  d = [d[0] / n, d[1] / n];
+  // 2N-3c: a flat-tappet bore stands off the cam axis - the face plane stays
+  // tangent to the lobe for any perpendicular offset (issue #8 decision,
+  // tmp/v12-558-2n3c-offset3.out). Absent the published row the line still
+  // runs through the axis, so the laws measure whatever the tree publishes.
+  const off = typeof SPEC.variants.ohv.follower.boreOffCm === 'number' ? SPEC.variants.ohv.follower.boreOffCm : 0;
+  const perp = d[1] >= 0 ? [d[1], -d[0]] : [-d[1], d[0]]; // outboard perpendicular
+  return { p: [f.ca + off * perp[0], f.co + off * perp[1]], d };
 };
 const sideOf = (h, L) => Math.sign((h[0] - L.p[0]) * L.d[1] - (h[1] - L.p[1]) * L.d[0]) || 1;
 const perp = (h, L) => Math.abs((h[0] - L.p[0]) * L.d[1] - (h[1] - L.p[1]) * L.d[0]);
 
-test('the exhaust followers lean outboard; the intake rows keep the bank azimuth', () => {
+test('both follower bores lean outboard under the cap - 2N-3c re-solves the bank-azimuth row', () => {
   const cap = V.ohv.rocker.tiltCapDeg;
   const outs = {};
   for (const bank of ['L', 'R']) {
-    assert.equal(lifterAzimuth(bank, 'intake'), wrap360(SPEC.banks[bank].az),
-      `bank ${bank} intake follower must stand on the bank azimuth`);
-    const lean = signedAngle(lifterAzimuth(bank, 'exhaust') - SPEC.banks[bank].az);
-    assert.ok(Math.abs(lean) > 0 && Math.abs(lean) <= cap,
-      `bank ${bank} exhaust follower reads ${lean.toFixed(2)} deg off the bank azimuth: the cup-fit search (tmp/v12-422-2n3-sweep.out) proved the untilted line leaves the exhaust rocker degenerate (arm 0.003), so a lean up to ${cap} deg is owed; tmp/v12-424-2n3-lever2.out shows only a lean OPENS the valve`);
-    const Lf = followerLine(bank, 'exhaust');
-    const row = typeof OHV.ohvRockerRows === 'function' ? OHV.ohvRockerRows().find((r) => r.bank === bank && r.valve === 'exhaust') : null;
-    outs[bank] = row ? Lf.p[1] + ((row.plane - Lf.p[0]) / Lf.d[0]) * Lf.d[1] : NaN;
-    assert.ok(outs[bank] > bankFrame(bank).co,
-      `bank ${bank} exhaust follower must lean OUTBOARD (its pushrod line stands inboard of the crankcase at the shaft plane): the valley is the coolant jacket's band`);
+    const leanIn = signedAngle(lifterAzimuth(bank, 'intake') - SPEC.banks[bank].az);
+    const leanEx = signedAngle(lifterAzimuth(bank, 'exhaust') - SPEC.banks[bank].az);
+    assert.ok(leanIn > 0 && leanIn < leanEx && leanEx <= cap,
+      `bank ${bank} reads intake lean ${leanIn.toFixed(2)} and exhaust ${leanEx.toFixed(2)} off the bank azimuth: the 2N-4a/2N-3c sweep records (tmp/v12-456/457, tmp/v12-556..558) proved the bank-azimuth bucket AND its pushrod live inside the ${SPEC.crank.radius + SPEC.rod.bigEndRadius} cm big-end circle (line perp D sin 30 = 5.200) - both bores must lean outboard, the exhaust always further (the cup-fit search tmp/v12-422-2n3-sweep.out), all inside the ${cap} deg cap`);
+    for (const valve of ['intake', 'exhaust']) {
+      const Lf = followerLine(bank, valve);
+      const row = typeof OHV.ohvRockerRows === 'function' ? OHV.ohvRockerRows().find((r) => r.bank === bank && r.valve === valve) : null;
+      const key = `${bank}-${valve}`;
+      outs[key] = row ? Lf.p[1] + ((row.plane - Lf.p[0]) / Lf.d[0]) * Lf.d[1] : NaN;
+      assert.ok(outs[key] > bankFrame(bank).co,
+        `bank ${bank} ${valve} follower must lean OUTBOARD (its pushrod line stands inboard of the crankcase at the shaft plane): the valley is the coolant jacket's band`);
+    }
   }
-  assert.ok(Math.abs(outs.L - outs.R) < 1e-9, `the exhaust lean must mirror across the banks: L ${outs.L}, R ${outs.R}`);
+  for (const valve of ['intake', 'exhaust']) {
+    assert.ok(Math.abs(outs[`L-${valve}`] - outs[`R-${valve}`]) < 1e-9,
+      `the ${valve} lean must mirror across the banks: L ${outs[`L-${valve}`]}, R ${outs[`R-${valve}`]}`);
+  }
 });
 
 test('the rocker rows open their valves, carry the ratio on real arms, and mirror across the banks', () => {

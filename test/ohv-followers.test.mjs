@@ -174,32 +174,11 @@ test(`${LAW}: no drawn pushrod surface sample enters the crank big-end circle, o
     `${worst.who} swings ${worst.d.toFixed(3)} cm off the crank axis line, inside the ${bigEnd} cm big-end circle (tmp/v12-383-2n2-stack-probe.out law)`);
 });
 
-// Declared architectural collision (issue #8 item 2, found by this file's first
-// RED run): on the 60 deg V the bank-azimuth bore LINE - any flat-tappet bore
-// through the cam axis, which is what the 2N-1 tangent-plane support publishes -
-// passes |crank-cam| x |sin psi| = 5.20 cm off the crank axis, INSIDE the 7.1
-// big-end circle (tmp/v12-456-2n4-boreline.out / tmp/v12-457-2n4-boreline2.out;
-// v8 escaped by geometry: 90 deg V, 10.8 x sin45 = 7.64 cm). At zero lift even a
-// thin barrel passes (nearest ring 7.31), but at FULL lift the published stroke
-// carries it to 6.70 cm. No barrel radius survives: the bore must lean >= ~17 deg
-// outboard, beyond the 12 deg lever-tilt cap this tree published - the 2N-3c
-// re-solve owns it. Kept as a `todo` clause printing its live measurement.
-test(`${LAW}: DECLARED - the bank-azimuth bucket barrel cannot clear the crank sweep at full lift (2N-3c re-solve owed)`, { todo: true }, async () => {
-  const group = await build();
-  const bigEnd = SPEC.crank.radius + SPEC.rod.bigEndRadius;
-  let worst = { d: Infinity, who: '' };
-  for (const th of [0, 90, 180, 265, 360, 540, 719]) {
-    group.userData.setLift(th);
-    for (const m of meshes(group, 'lifter')) {
-      for (const p of m.userData.envelopePoints) {
-        const d = Math.hypot(p[1], p[2]); // crank-axis reference, as above
-        if (d < worst.d) worst = { d, who: `${m.userData.key}@${th}` };
-      }
-    }
-  }
-  console.log(`${LAW} sweep audit: worst bucket ring ${worst.d.toFixed(3)} cm off the crank axis (${worst.who}) vs the ${bigEnd} cm big-end circle -> ${worst.d >= bigEnd ? 'CLEARS' : 'inside the sweep until 2N-3c leans the bores'}`);
-  assert.ok(worst.d >= bigEnd, 'bucket clear (this todo can go green with the 2N-3c lean re-solve)');
-});
+// The 2N-4a DECLARED collision (bank-azimuth bucket inside the big-end sweep
+// at full lift) graduated to real law with the 2N-3c re-solve:
+// test/ohv-sweep.test.mjs measures the exact point law, the offset bore-line
+// perpendicular P = D sin psi + rho, and the drawn bucket+pushrod clearance
+// through the whole 720 deg cycle. This file keeps the pose/geometry laws.
 
 test(`${LAW}: every drawn follower is an inspectable member with a unique readable id and its material named`, async () => {
   const group = await build();
