@@ -22,6 +22,7 @@
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
 import { ROOT, withPage } from './support/browser.mjs';
+import { SPEC } from '../src/engine/spec.js';
 import { coolantNetwork } from '../src/engine/coolant.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -1287,4 +1288,90 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
       'pistons in their bores, cams at half crank speed, lobes lifting the valves the timing module says, ' +
       'nothing left floating apart, and the same pose gives the same picture'
   );
+});
+
+// Rows P2-G3 ("screenshot evidence for the spark AND THE OHV VARIANT") and
+// A2-G3 ("... in DOHC AND OHV"): the second build this gate boots, the v12
+// form of v8's OHV pass (rows A1-G5 / P1-G6 there). `/?variant=ohv` opens
+// the door src/engine/variant.js publishes; the census counts live member
+// facts - the variant's drawn iron visible, the DOHC carrier family it
+// replaces hidden, the shared poppet iron kept - and takes the two pictures
+// the rows ask for. The law set first proved itself as test/variant.smoke.mjs
+// (record v12-588-2n5-variantsmoke4); it lives here because the rows name
+// THIS gate. The mistyped-address half stays in variant.smoke.mjs.
+await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 600000 }, async ({ evalJs, capture, errors }) => {
+  const ohvBad = [];
+  const c = await evalJs(`(() => {
+    const v = window.__v12;
+    const on = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+    const members = v.view.members;
+    const vis = (re) => { let n = 0; for (const [k, o] of members) if (re.test(k) && on(o)) n++; return n; };
+    const off = (re) => { let n = 0; for (const [k, o] of members) if (re.test(k) && !on(o)) n++; return n; };
+    const live = (re) => { let n = 0; for (const k of members.keys()) if (re.test(k)) n++; return n; };
+    return {
+      variant: v.variant(), rejected: v.variantRejected(),
+      lifters: vis(/^lifter-cyl\\d+-(intake|exhaust)$/),
+      pushrods: vis(/^pushrod-cyl\\d+-(intake|exhaust)$/),
+      rockers: vis(/^rocker-cyl\\d+-(intake|exhaust)$/),
+      covers: vis(/^rocker-cover-[LR]$/),
+      oilWays: vis(/^oil-ohv-/),
+      plugs: vis(/^plug-cyl\\d+$/),
+      bucketsLive: live(/^bucket-cyl\\d+-(intake|exhaust)$/),
+      bucketsHidden: off(/^bucket-cyl\\d+-(intake|exhaust)$/),
+      camgroupsLive: live(/^cam-[LR]-(intake|exhaust)$/),
+      camgroupsHidden: off(/^cam-[LR]-(intake|exhaust)$/),
+      camCoversHidden: off(/^cam-cover-[LR]-(intake|exhaust)$/),
+      valvesLive: vis(/^valve-cyl\\d+-(intake|exhaust)$/),
+      springsLive: vis(/^spring-cyl\\d+-(intake|exhaust)$/),
+    };
+  })()`);
+  const F = SPEC.variants.ohv.follower.counts;
+  const valves = SPEC.cylinders.length * 2;
+  const ohvExpect = (cond, why) => { if (!cond) ohvBad.push(why); };
+  ohvExpect(c.variant === 'ohv', `the OHV page answered variant ${c.variant}, ohv owed`);
+  ohvExpect(c.rejected === null, `the OHV page rejected a published build: ${c.rejected}`);
+  ohvExpect(c.lifters === F.lifters, `${c.lifters} visible lifters, ${F.lifters} published owed`);
+  ohvExpect(c.pushrods === F.pushrods, `${c.pushrods} visible pushrods, ${F.pushrods} published owed`);
+  ohvExpect(c.rockers === valves, `${c.rockers} visible rockers, ${valves} valves owed`);
+  ohvExpect(c.covers === 2, `${c.covers} rocker covers, 2 banks owed`);
+  ohvExpect(c.oilWays === 2 + 2 + 7 + 24, `${c.oilWays} live OHV oil ways, 2 galleries + 2 risers + 7 journal feeds + 24 lifter feeds owed`);
+  ohvExpect(c.plugs === SPEC.cylinders.length, `${c.plugs} plug holders visible, ${SPEC.cylinders.length} owed`);
+  ohvExpect(c.bucketsLive === c.bucketsHidden && c.bucketsLive === valves,
+    `DOHC buckets: ${c.bucketsLive} in the map, ${c.bucketsHidden} hidden - all ${valves} must hide in the OHV build`);
+  ohvExpect(c.camgroupsLive === c.camgroupsHidden && c.camgroupsLive === 4,
+    `DOHC cam groups: ${c.camgroupsLive} in the map, ${c.camgroupsHidden} hidden - all 4 must hide in the OHV build`);
+  ohvExpect(c.camCoversHidden === 4, `${c.camCoversHidden} cam covers hidden, 4 owed (the DOHC carrier's iron)`);
+  ohvExpect(c.valvesLive === valves && c.springsLive === valves,
+    `the shared poppet iron left the page: ${c.valvesLive} valves / ${c.springsLive} springs, ${valves} each owed`);
+  // the ignition wiring reaches this build too: every cylinder put at its own
+  // spark instant through the published caller must light its own tip.
+  const lit = await evalJs(`(async () => {
+    const v = window.__v12;
+    const { sparkAngle } = await import('/src/engine/ignition.js');
+    const advance = v.state.advance().total;
+    let n = 0;
+    for (const cy of v.SPEC.cylinders) {
+      v.plugs.update(sparkAngle(cy, v.state.rpm, v.state.throttle), advance);
+      const holder = v.plugs.plugs.find((p) => p.cyl === cy.num).group;
+      let tip = null;
+      holder.traverse((o) => { if (o.isMesh && o.userData.kind === 'spark glow') tip = tip || o; });
+      if (tip && tip.material.opacity > 0.05 && holder.visible) n++;
+    }
+    v.plugs.update(v.state.theta, advance);
+    return n;
+  })()`);
+  ohvExpect(lit === SPEC.cylinders.length, `${lit} OHV plug tips lit at their spark instants, ${SPEC.cylinders.length} owed`);
+  ohvExpect(errors.length === 0, `${errors.length} console/CDP errors while the OHV page rendered`);
+  writeFileSync(join(ROOT, 'shots', '20-ohv-census.json'), JSON.stringify({ ...c, lit }, null, 1));
+  writeFileSync(join(ROOT, 'shots', '21-ohv-assembled.png'), await capture());
+  await evalJs('window.__v12.explode()');
+  await new Promise((r) => setTimeout(r, 700));
+  writeFileSync(join(ROOT, 'shots', '22-ohv-exploded.png'), await capture());
+  if (ohvBad.length) {
+    console.log('\nOHV CENSUS INCOMPLETE:');
+    for (const b of ohvBad) console.log('  ' + b);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`ohv census: ${c.lifters}/${c.pushrods} lifters/pushrods, ${c.rockers} rockers, ${c.covers} covers, ${c.oilWays} oil ways, ${c.plugs} plugs (${lit} tips lit at their spark instants); DOHC family hidden: ${c.bucketsHidden} buckets, ${c.camgroupsHidden} cam groups, ${c.camCoversHidden} cam covers; shared: ${c.valvesLive} valves, ${c.springsLive} springs; 2 pictures + census json written`);
 });
