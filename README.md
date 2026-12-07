@@ -75,6 +75,7 @@ run - `tests 111 pass 111 fail 0`), each row pointing at the gate that earned it
 | Teardown | 219 members hoisted 34.251 cm by the published table, nothing under the floor law (`node test/screenshots.mjs`, G10) |
 | Materials | 1790 meshes, 45 families, 1310 texture maps, all canvas (`node test/screenshots.mjs`, G11) |
 | Spark | 12 of 12 in assembled, 12 of 12 in exploded and 6 of 12 in cutaway (the section keeps one bank whole) - plug tips changing the frame at their own crank instant (`node test/screenshots.mjs`, row P2-G3) |
+| OHV census | 24/24 lifters and pushrods, 24 rockers, 2 covers, 35 oil ways, 12 plug tips lit at their spark instants, the replaced DOHC family (24 buckets / 4 cam groups / 4 cam covers) hidden, the shared poppet iron kept (`node test/screenshots.mjs`, row P2-G3, measured at slice 2N-5) |
 | Evidence | `GATES.md` rows G1..G16 plus the ten Phase-2 rows, 32 of the 35 rows that declare a gate-sig recompute, of 37 indexed rows (`node scripts/ledger-audit.mjs`) |
 
 ## Run it
@@ -86,6 +87,13 @@ npm run serve            # http://127.0.0.1:8089/  (port as first argument: npm 
 
 `scripts/serve.mjs` is a dependency-free static server with the repo root as web
 root and `/` mapped to `public/index.html`. Open the URL in any WebGL2 browser.
+
+The address can ask for a build: `?variant=ohv` opens the OHV small-block -
+one central 24-lobe cam on the V bisector, its chain off the crank, lifters on
+their offset-and-lean bores, pushrods and rockers under covers - and the door
+answers an unpublished id with the default build plus the rejected word
+(`src/engine/variant.js`; `test/variant.test.mjs` and `test/variant.smoke.mjs`
+gate both halves).
 
 ## Controls
 
@@ -99,7 +107,7 @@ HUD top left:
 | `Slow motion` | 1x, 1/4, 1/10, 1/50 - a time factor on the animation, never on the kinematics |
 | `CUTAWAY` | one plane through the crank axis; the camera always stands on the side that gets removed |
 | `EXPLODED` / `ASSEMBLE` | a chain teardown along each family's own build axis, and its exact inverse |
-| `Part inspection` | menu built from the 187 inspectable members the scene itself publishes, plus `INSPECT`, `CLEAR` |
+| `Part inspection` | menu built from every inspectable member the scene publishes (354 with the OHV hardware on this head, measured by the controls gate), plus `INSPECT`, `CLEAR` |
 | `RESET CAMERA` | back to the published home pose (`SPEC.view`) |
 
 Viewport:
@@ -127,7 +135,7 @@ walking under the plate is structurally impossible rather than unlucky.
 | Authority | `src/engine/animation.js` | `state.theta` (crank angle), `state.rpm` (`RPM_MIN` 0 / `RPM_MAX` 4000), slow-motion factor |
 | Authority | `src/engine/drive.js` | the cam chain path as pure math: the one pitch both published sprockets share, the tooth polygon the rollers seat on, the whole-tooth wraps and whole-link spans, the engagement that re-seats every link as the sprockets turn |
 | Authority | `src/engine/view.js` | the view law as pure math: cutaway plane from the published home pose, explode directions from real assembly axes, part-bank reading - no DOM, no per-part magic number |
-| Plumbing | `src/ui/viewControls.js` | applies that law to the live scene graph: the member table (149 members the teardown table separates, 187 inspectable), the mount hardware, and the published `state()` - including `frameRange`, what an inspection asked the rig to stand at |
+| Plumbing | `src/ui/viewControls.js` | applies that law to the live scene graph: the member table (every named member the assembly publishes - the menu size is `inspectables().length`, the separated count the teardown table claims, both measured live), the mount hardware, and the published `state()` - including `frameRange`, what an inspection asked the rig to stand at |
 | Renderer | `src/render/*.js` | block, heads, cranktrain, valvetrain, drive (4 roller chains in their bands), manifolds (6-into-1 headers, plenum, rail), stand, materials - all procedural |
 | UI | `src/ui/cameraRig.js`, `src/ui/panel.js`, `src/main.js` | camera goal-damping and the control surface |
 

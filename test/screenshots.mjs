@@ -1310,6 +1310,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 600000 }, asyn
     const live = (re) => { let n = 0; for (const k of members.keys()) if (re.test(k)) n++; return n; };
     return {
       variant: v.variant(), rejected: v.variantRejected(),
+      badge: (document.getElementById('badge') || {}).textContent || '',
       lifters: vis(/^lifter-cyl\\d+-(intake|exhaust)$/),
       pushrods: vis(/^pushrod-cyl\\d+-(intake|exhaust)$/),
       rockers: vis(/^rocker-cyl\\d+-(intake|exhaust)$/),
@@ -1329,6 +1330,8 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 600000 }, asyn
   const valves = SPEC.cylinders.length * 2;
   const ohvExpect = (cond, why) => { if (!cond) ohvBad.push(why); };
   ohvExpect(c.variant === 'ohv', `the OHV page answered variant ${c.variant}, ohv owed`);
+  ohvExpect(c.badge === `60 DEG V12 ${SPEC.variants.ohv.badgeWord} - MULE 01`,
+    `the HUD header reads "${c.badge}" on an OHV build - the id plate must speak from the published badgeWord, not remember DOHC`);
   ohvExpect(c.rejected === null, `the OHV page rejected a published build: ${c.rejected}`);
   ohvExpect(c.lifters === F.lifters, `${c.lifters} visible lifters, ${F.lifters} published owed`);
   ohvExpect(c.pushrods === F.pushrods, `${c.pushrods} visible pushrods, ${F.pushrods} published owed`);

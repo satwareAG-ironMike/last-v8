@@ -17,6 +17,7 @@ const DOOR = `(() => {
   const vis = (re) => { let n = 0; for (const [k, o] of v.view.members) if (re.test(k) && on(o)) n++; return n; };
   return {
     variant: v.variant(), rejected: v.variantRejected(),
+    badge: (document.getElementById('badge') || {}).textContent || '',
     lifters: vis(/^lifter-cyl\\d+-(intake|exhaust)$/),
     buckets: vis(/^bucket-cyl\\d+-(intake|exhaust)$/),
     camCovers: vis(/^cam-cover-[LR]-(intake|exhaust)$/),
@@ -28,6 +29,7 @@ const DOOR = `(() => {
 await withPage({ minFrames: 6, watchdogMs: 300000 }, async ({ evalJs, errors }) => {
   const c = await evalJs(DOOR);
   expect(c.variant === 'dohc' && c.rejected === null, `the bare address answered ${c.variant}/${c.rejected}, dohc/null owed`);
+  expect(c.badge === `60 DEG V12 ${SPEC.variants.dohc.badgeWord} - MULE 01`, `the default HUD header reads "${c.badge}"`);
   expect(c.lifters === 0, `${c.lifters} OHV lifters visible on the default build, 0 owed`);
   expect(c.buckets === SPEC.cylinders.length * 2, `${c.buckets} DOHC buckets visible on the default build, ${SPEC.cylinders.length * 2} owed`);
   expect(c.camCovers === 4, `${c.camCovers} cam covers visible on the default build, 4 owed`);

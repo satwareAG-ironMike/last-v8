@@ -152,8 +152,13 @@ let activeVariant = SPEC.variants.dohc.id;
 const dohcHiddenInOhv = (name) => /^bucket-cyl\d+-(intake|exhaust)$/.test(name)
   || /^cam-cover-[LR]-(intake|exhaust)$/.test(name);
 function setVariant(id) {
-  variantEntry(id);
+  const row = variantEntry(id);
   activeVariant = id;
+  // the id plate speaks from the published row, never from a remembered word:
+  // an OHV build shown as "DOHC" is the artifact-honesty failure release.test
+  // exists to catch, one level below the version stamp.
+  const badgeEl = document.getElementById('badge');
+  if (badgeEl) badgeEl.textContent = `60 DEG V12 ${row.badgeWord} - MULE 01`;
   const ohv = id === SPEC.variants.ohv.id;
   ohvHousing.visible = ohv;
   ohvFollowers.visible = ohv;
