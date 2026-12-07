@@ -90,7 +90,7 @@ export class Cdp {
 /**
  * Boot the app and run `fn` against it.
  *
- * @param {{watchdogMs?:number, minFrames?:number, window?:string}} [opts]
+ * @param {{watchdogMs?:number, minFrames?:number, window?:string, query?:string}} [opts]
  * @param {(page:{evalJs:Function, capture:Function, pageUrl:string,
  *   errors:string[], warnings:string[], server:import('node:http').Server}) => any} fn
  * @returns the value `fn` returned
@@ -109,7 +109,7 @@ export async function withPage(opts = {}, fn) {
   watchdog.unref();
 
   const server = await startServer(0);
-  const pageUrl = `http://127.0.0.1:${server.address().port}/`;
+  const pageUrl = `http://127.0.0.1:${server.address().port}/` + (opts.query ?? '');
   const profile = mkdtempSync(join(tmpdir(), 'v12-browser-'));
   let browser = null;
   let cdp = null;

@@ -104,3 +104,20 @@ per cylinder and the twelve drawn spark plugs each arrived with their own measur
 negative controls. Where a claim cannot be measured on this tree it is written as a blocked `todo`
 clause that prints its audit - coolant jackets, the crank's own oil drilling, follower contact, the
 section plane that keeps no plug - instead of being loosened until it passes.
+
+The 2N slices then drew the OHV small-block on this tree, rung by rung: the
+24-lobe central cam ground on the V12's own contact law, the front-insert cam
+tunnel with seven press-fit rings, the follower bores re-solved as
+offset-and-lean lines that clear the 7.1 cm rod big-end circle at every lift
+at every station, the rocker rows solved from the published iron, the 2:1
+chain, and the variant's whole oil network - galleries, risers, journal and
+lifter feeds - all riding the one exported bore-line law. Slice 2N-5 opened
+the door: `?variant=ohv` builds that engine on the live page, the HUD plate
+speaks from the published badge word, the picture gate boots the second build
+and censuses it member by member, and `SPEC.variants.ohv.drawn` reads true
+beside an empty gap list. Two claims in the paragraph above are now history
+rather than current fact - follower contact and the coolant jackets shipped
+in the meantime; what stays declared-todo is the crank's own oil drilling and
+the drawn cam-shell clauses. The line re-cuts as `v12.1.0`; `v8` and `v8.0.0`
+were re-read unmoved at every rung and are recorded so in GATES.md rows
+P2-G5/A2-G5.

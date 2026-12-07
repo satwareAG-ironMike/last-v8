@@ -1,4 +1,4 @@
-// Release identity gates for v12.0.0 ("Last V12"). One truth, four surfaces:
+// Release identity gates for the v12 line ("Last V12"). One truth, four surfaces:
 // the npm package version, the shell stamp the browser reads, the demo URL the
 // README and the deploy contract publish, and the origin citation HISTORY
 // carries. A release where these disagree is exactly the artifact-honesty
@@ -15,8 +15,8 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 
 // The version being cut. The git tag, the GitHub release title ("Last V12
-// v12.0.0") and every string below follow this one constant.
-const RELEASE = '12.0.0';
+// v12.1.0") and every string below follow this one constant.
+const RELEASE = '12.1.0';
 
 test('package version is the release version, description tells the truth', () => {
   assert.equal(pkg.version, RELEASE, 'package.json version must be the cut version');

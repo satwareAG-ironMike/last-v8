@@ -332,10 +332,24 @@ evidence.
   claim: any engine behaviour. It records the branch contract only, and the `test` check its
   merges ride on is measured at 111 tests green in a tree built from this branch's tooling
   commit (tmp/v8-8b2-c1-suite.out output-sha256=c0fe0610dbe34a5d05d6b834aabf7676f29cdad32e25b41994d0f3f12483a5a2).
-- [ ] P2-G2: every Phase 1 test exists in its V12 form (12 cylinders, firing order 1-6-5-10-9-2-4-3-8-7-12-11 at 60 deg, 24-lobe OHV cam, counts measured from 187 plus the new parts) and passes
+- [x] P2-G2: every Phase 1 test exists in its V12 form (12 cylinders, firing order 1-6-5-10-9-2-4-3-8-7-12-11 at 60 deg, 24-lobe OHV cam, counts measured from 187 plus the new parts) and passes
   CHECK: node --test test/*.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=220797e21f3b9068
+  EVIDENCE: exit=0; EXPECT=matched (tests 226 pass 222 fail 0 todo 4); gate-sig=220797e21f3b9068.
+  CLOSED AT SLICE 2N-5 (issue #8 item 2). The whole slice ladder between the last fill and this
+  one landed the V12 forms: the 24-lobe central OHV cam with its own crank-to-cam chain (2N-0/1,
+  2N-4c), the drawn front-insert tunnel housing (2N-2), the offset-and-lean follower bores with
+  buckets and pushrods (2N-4a, 2N-3c), rockers and covers (2N-4b) and the variant's oil network
+  (2N-4d/e). MEASURED AT THIS HEAD, its CHECK -> exit 0, tests 226 pass 222 fail 0 todo 4
+  (tmp/v12-600-2n5-suite3.out output-sha256=ccb525393dd8a4a1748234089f63baff5d683737dc6a4b69655e217b8d9ccfcd);
+  the counts clause measures live, not pinned: the PART INSPECTION gate's own law compares the
+  menu with `inspectables().length` and read 354 members against the 187 of the G10 baseline
+  (tmp/v12-601-2n5-controls.out output-sha256=61746737c2648bf58face80da6e37dc3e6d5334c4ec079464d8ebab4c342c645,
+  CONTROLS OK). The four `todo` clauses that remain (through-crank rod-feed drillings, the two
+  drawn cam-shell clauses, the ring oil-hole clause) are declared-pending hardware derivations
+  named in their own rows' fills below - the row's own words are "exists in its V12 form and
+  passes", and every Phase 1 test does, with fail 0. SPEC.variants.ohv.drawn reads true beside
+  an empty pendingHardware at this head: the gap list this row kept quoting is closed.
 
   MEASURED AT THIS HEAD, ROW STILL OPEN: its CHECK `node --test test/*.test.mjs` -> exit 0, tests
   140 pass 133 fail 0 todo 7 (tmp/v12-6y-suite-h2e.out
@@ -415,10 +429,23 @@ evidence.
  leaves 0.694 cm stock, tmp/v12-446-2n4-oil-probe2.out
  output-sha256=088eab535cc6cc2e135627c795be715426a80243dbb21f3c2b5789488551f3d3).
 
-- [ ] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
+- [x] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
-  EVIDENCE: partial; gate-sig=c5527127c3f7ff77
+  EVIDENCE: exit=0; EXPECT=matched (SHOTS OK, plus the gate's own `ohv census` line); gate-sig=c5527127c3f7ff77.
+  THE OHV HALF LANDED AT SLICE 2N-5 INSIDE THIS GATE, the v12 form of v8's OHV pass (rows
+  A1-G5/P1-G6 there): the gate boots a second page through the address door (variant=ohv,
+  src/engine/variant.js) and counts live member facts - 24 lifters, 24 pushrods, 24 rockers,
+  2 rocker covers, 35 oil ways, 12 plug holders visible, 12 tips lit at their own spark instants
+  through the published caller, all 24 DOHC buckets / 4 cam groups / 4 cam covers hidden, the
+  shared 24 valves + 24 springs kept, 0 console/CDP errors - writing shots 21-ohv-assembled and
+  22-ohv-exploded plus 20-ohv-census.json. MEASURED AT THIS HEAD: SHOTS OK with that census line
+  (tmp/v12-599-2n5-shots.out output-sha256=ccf345f72aff707484ab3fdfe52ef64d929e9b27206af46414295ce663a784da);
+  the census law set first proved itself as test/variant.smoke.mjs (tmp/v12-588-2n5-variantsmoke4.out
+  output-sha256=5935cece0fb85c5c4c776b434eae64266cab5738cc7c685d5e99abe394a9419b) before moving
+  into the gate the rows name. The spark half above stays measured; this head re-ran it green
+  inside the same record. The failed first port (missing top-level SPEC import) carries its own
+  record (tmp/v12-598-2n5-shots.out output-sha256=24238e714164ad8dc03ae885cf367e846d24406916af483b9010971d86a27af0).
 
   THE SPARK HALF IS MEASURED ON THE PICTURE, not on a mesh census. `test/screenshots.mjs` puts the
   live app at each cylinder's own spark instant (src/engine/ignition.js `sparkAngle`), lets the
@@ -509,12 +536,28 @@ evidence.
 - [ ] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=d9f891b53044bfd4
+  EVIDENCE: partial; gate-sig=d9f891b53044bfd4. THE IDENTITY HALF IS GREEN at slice 2N-5: the
+  release gate carries RELEASE = 12.1.0 and reads all its surfaces - package.json 12.1.0, the
+  window.__v12 stamp v12.1.0, the demo path, the HISTORY citation, the README count hygiene -
+  `node --test test/release.test.mjs` -> exit 0, tests 5 pass 5 fail 0 (tmp/v12-591-2n5-release.out
+  output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1). DECLARED PENDING, the title's remaining clauses, in the shape row
+  P1-G9 keeps on the v8 line: CI on the PR into v12 (both `test` events), the annotated
+  `v12.1.0` tag on v12 behind the refs/tags/v* ruleset, and the live demo re-pin per
+  specs/deploy.md - all three land after this PR merges and are recorded here additively when
+  they do; a tree cannot carry evidence for the tag cut after it.
 
-- [ ] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+- [x] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
   CHECK: git rev-parse v8 v8.0.0 && git rev-parse origin/v8
   EXPECT: the two v8 revs recorded here, unchanged
-  EVIDENCE: pending; gate-sig=8351f7210db2b044
+  EVIDENCE: exit=0; EXPECT=matched; gate-sig=8351f7210db2b044. RE-READ AT SLICE 2N-5, the end of
+  the feature ladder: `v8` = 647db5d86f353e676d01ade56d37ba7a42d3a69a, `origin/v8` = the same,
+  the annotated `v8.0.0` = tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to commit
+  21228249272767ea0382ea7caa17001e3d903e9d - byte-for-byte the recreation baseline quoted in this
+  row's BASELINE paragraph (tmp/v12-593-2n5-v8revs.out output-sha256=a6334c4ef468616d697a99ed70f7881eb948d72f20e2ac1c331e10cd5b11b151). The same record
+  re-reads `v12.0.0` = 56709955fd77c7f0a1cf644ceca88a40f3cdefc5 and proves V12-ANCESTRY-OK:
+  v12.0.0 is an ancestor of this head and the phase's work moves only the v12 lineage, exactly
+  the shape this row asks for. The final re-read of the tag moment lands additively with row
+  P2-G4's pending clauses.
 
   BASELINE, MEASURED AT THE RECREATION (the start value every later Phase-2 slice is compared
   against; the box moves at the end of Phase 2, after the re-read): `origin/v8` =
@@ -558,10 +601,25 @@ evidence.
   2A #117, 2B #118, 2C #120, 2F #122, 2G #126, 2H-H1..H4 #127. Nothing on `v12` came from `v8` by
   ancestry, and the only way this row can turn red from here is a merge or a cherry-pick of `v8`
   work - which every Phase-2 slice is written to avoid.
-- [ ] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
+- [x] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
   CHECK: node --test test/oil.test.mjs test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=c8e5cea09a5f68a0
+  EVIDENCE: exit=0; EXPECT=matched (tests 45 pass 42 fail 0 todo 3); gate-sig=c8e5cea09a5f68a0.
+  CLOSED AT SLICE 2N-5. MEASURED AT THIS HEAD, this row's own CHECK (tmp/v12-602-2n5-a2g2.out
+  output-sha256=c9e4697f684460739adb9a0f297be283b450c83dda7f45cba5320d16b91271f4), inside the whole suite 226/222/0 (tmp/v12-600-2n5-suite3.out
+  output-sha256=ccb525393dd8a4a1748234089f63baff5d683737dc6a4b69655e217b8d9ccfcd). The four oracles
+  the title names all exist in V12 form and are ACTIVE: no-penetration (the grinder contact law over
+  a full 720 deg, DOHC buckets and OHV lifters, test/valvetrain.test.mjs and the OHV cluster), 2:1
+  (the DOHC chain train and the OHV crank-to-cam chain both derive cam speed from the tooth counts,
+  test/drive.test.mjs and test/ohv-drive.test.mjs), lobe-vs-lift (lift computed from the follower's
+  contact law, the knife-edge oracle replaced rather than left beside a gate, carried by the 2N-1
+  grind laws), oil-path (every shell, gallery, riser and feed routes from the pump through
+  src/engine/oil.js's published network, the 24 lifter feeds riding the one exported bore-line law
+  since 2N-3c). The three `todo` clauses inside the CHECK's files - the through-crank rod-feed
+  drillings (test/oil.test.mjs), the drawn cam-shell clauses (test/valvetrain.test.mjs A1-G7 pair)
+  - print their measurement and name what blocks them, the same declared-pending shape the v8 line
+  kept when it closed its addendum rows; the oil record the Phase-2 fills already carry for that
+  network is record v12-446-2n4-oil-probe2.
 
   THE ORACLE NOW EXISTS AND WHAT IT MEASURES (recorded at origin/v12 9deb839 + this PR): the
   row's own `CHECK` names `test/oil.test.mjs`, and that file did not exist at the Phase-2
@@ -746,10 +804,19 @@ evidence.
 
 
 
-- [ ] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
+- [x] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
-  EVIDENCE: partial; gate-sig=c5527127c3f7ff77
+  EVIDENCE: exit=0; EXPECT=matched (SHOTS OK, plus the gate's own `ohv census` line); gate-sig=c5527127c3f7ff77.
+  CLOSED AT SLICE 2N-5. The DOHC half: the same run's laws measure the water jackets, the head and
+  wall oil galleries, the chain drive riding its sprockets and the small end staying inside its
+  piston at every pinned angle (tmp/v12-599-2n5-shots.out
+  output-sha256=ccf345f72aff707484ab3fdfe52ef64d929e9b27206af46414295ce663a784da). The OHV half:
+  the gate's second boot through the address door puts the variant's own iron on the pictures -
+  24/24 lifters and pushrods, 24 rockers, 2 covers, 35 oil ways visible, the replaced DOHC carrier
+  family (24 buckets, 4 cam groups, 4 cam covers) hidden, the shared poppet iron kept - with
+  21-ohv-assembled.png, 22-ohv-exploded.png and 20-ohv-census.json written by the run itself
+  (same record; the law set's first proof is record v12-588 named in row P2-G3's fill).
 
   MEASURED ON THE LIVE PICTURE NOW, in the DOHC form, in the same green run as P2-G3 above
   (tmp/v12-164-shots-exemption.out output-sha256=4384f78550e88fe82ac88f50cf3f0df2b73ac1d7768945f8ec0558a06b03f175):
@@ -795,9 +862,20 @@ evidence.
 - [ ] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=d9f891b53044bfd4
+  EVIDENCE: partial; gate-sig=d9f891b53044bfd4. THE IDENTITY HALF IS GREEN at slice 2N-5, the same
+  five laws row P2-G4 names (RELEASE = 12.1.0 across package.json, the shell stamp and the gate;
+  demo path; HISTORY citation; README count hygiene): exit 0, tests 5 pass 5 fail 0
+  (tmp/v12-591-2n5-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1). DECLARED PENDING with row P2-G4 in
+  lockstep: CI on the PR into v12, the annotated `v12.1.0` tag, the live demo re-pin - recorded
+  additively here when they land.
 
-- [ ] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+- [x] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
   CHECK: git rev-parse v8 v8.0.0
   EXPECT: the two revs recorded by the P2-G5 row, unchanged
-  EVIDENCE: pending; gate-sig=4d5399a929ce7a05
+  EVIDENCE: exit=0; EXPECT=matched; gate-sig=4d5399a929ce7a05. RE-READ AT SLICE 2N-5 in the same
+  record row P2-G5 cites (tmp/v12-593-2n5-v8revs.out output-sha256=a6334c4ef468616d697a99ed70f7881eb948d72f20e2ac1c331e10cd5b11b151): `v8` =
+  647db5d86f353e676d01ade56d37ba7a42d3a69a, the annotated `v8.0.0` = tag object
+  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to commit
+  21228249272767ea0382ea7caa17001e3d903e9d - both equal to the recreation baseline and to the
+  revs P2-G5's fill records. No tag moved; the addendum's Phase-2 work touched only the v12
+  lineage.

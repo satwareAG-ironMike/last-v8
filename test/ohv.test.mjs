@@ -34,10 +34,14 @@ test('the variant rows are published, and honesty flags what is not yet drawn', 
   assert.equal(V.ohv.id, 'ohv');
   assert.equal(V.ohv.badgeWord, 'OHV');
   assert.equal(V.ohv.centralCam, true);
-  // 2N-1 is the data layer: until the block tunnel, lifters, pushrods, rockers
-  // and covers exist, drawn must read false and name every gap.
-  assert.equal(V.ohv.drawn, false);
-  assert.deepEqual(V.ohv.pendingHardware, ['lifters', 'pushrods', 'rockers', 'rocker covers']);
+  // 2N-5 closes the honest gap list: the housing (2N-2), followers (2N-4a),
+  // rockers and covers (2N-4b), the chain drive (2N-4c) and the oil network
+  // (2N-4d/e) are all drawn, variant-gated and labelled, so drawn reads true
+  // beside an empty list - and a drawn flag beside a non-empty list stays a lie.
+  assert.equal(V.ohv.drawn, true);
+  assert.deepEqual(V.ohv.pendingHardware, []);
+  assert.ok(!(V.ohv.drawn && V.ohv.pendingHardware.length > 0),
+    'SPEC.variants.ohv.drawn beside a non-empty pendingHardware would misname the build');
 });
 
 test('the cam grind is derived through the lever, never typed beside it', () => {
