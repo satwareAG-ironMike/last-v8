@@ -52,6 +52,10 @@ function buildWorld() {
   const engine = units.block;
   engine.name = 'v12-block';
   engine.add(units.cranktrain, units.valvetrain, units.heads, units.manifolds, units.oil, units.coolant);
+  // the OHV variant's own oil ways (2N-4e), present once the renderer exists:
+  // they are members of the inspected assembly even while the DOHC variant
+  // rides, gated by one group flag in src/main.js, so the audit below sees them.
+  if (units.ohvOil) engine.add(units.ohvOil);
   // The plugs are service parts, not head internals: they join as their own named
   // assembly, exactly like the valvetrain does, so buildMembers sees each of the
   // twelve as a member. Guarded, because the laws that measure them have to be able
@@ -370,11 +374,20 @@ test('explode table: every rule lands on real parts, and no part is moved twice'
 test('oil network: every published drilling is a member, a labelled menu entry, and a teardown level or a casting void', (t) => {
   const net = oilModel();
   const ways = [net.gallery, net.pickup, net.pump, ...net.sumpFeeds, ...net.mainFeeds,
-    ...net.flankRisers, ...net.headGalleries, ...net.crossovers, ...net.camFeeds, ...net.rodFeeds];
+    ...net.flankRisers, ...net.headGalleries, ...net.crossovers, ...net.camFeeds, ...net.rodFeeds,
+    // the OHV variant's own network (slice 2N-4d): it reaches the user through
+    // the drawn group src/render/ohv-oil.js builds (2N-4e).
+    ...net.ohvGalleries, ...net.ohvRisers, ...net.ohvCamFeeds, ...net.ohvLifterFeeds];
   const menu = new Map(view.inspectables().map((e) => [e.name, e]));
   // How a way reaches the user, derived from the part it is bored in / bolted to - no stage
   // number is typed here: the host part's own level in the table is the answer.
   const hostOf = (r) => {
+    // The variant's galleries/risers/feeds are all bored in the drum-side and
+    // boss iron of the crankcase casting itself (the risers' pan-level leg is
+    // declared 2N-4d: it runs pan air until the skirt iron exists), so none of
+    // them travels. Test this BEFORE the kind rules: the variant's journal
+    // feeds share the 'cam-feed' kind with the DOHC head-bored ones.
+    if (r.id.startsWith('oil-ohv-')) return 'crankcase';
     if (r.kind === 'rod-feed') return `rod-cyl${/cyl(\d+)$/.exec(r.id)[1]}`; // the big end it feeds
     if (r.kind === 'head-gallery' || r.kind === 'crossover' || r.kind === 'cam-feed') return `head-${partBank(r.id)}`; // bored in that head
     if (r.kind === 'pump' || r.kind === 'pickup') return 'oil-pan'; // bolted hardware of the sump
