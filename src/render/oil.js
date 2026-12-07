@@ -73,16 +73,19 @@ function leg(a, b, r) {
 /**
  * A published drilling as one merged solid: an open drilled cylinder per leg, so a junction
  * is the corner two bores make and each way is one member of the casting it is bored in.
+ * Exported for src/render/ohv-oil.js: the variant's ways are bored by the same law, and a
+ * second copy of the tube idiom is exactly the drift the DOX generated-drift rule forbids.
  */
-function drilling(path, r) {
+export function drilling(path, r) {
   const legs = [];
   for (let i = 0; i + 1 < path.length; i++) legs.push(leg(path[i], path[i + 1], r));
   return mergeGeometries(legs, false);
 }
 
 /** One published way, drawn: named for the route, at the route's own radius, in the oil-film
- * family - every member of this unit is the oil volume a bore leaves, not the metal around it. */
-function drawWay(r, materials) {
+ * family - every member of this unit is the oil volume a bore leaves, not the metal around it.
+ * Exported for src/render/ohv-oil.js for the same reason as `drilling`: one idiom, one copy. */
+export function drawWay(r, materials) {
   return mesh(r.id, drilling(r.path, r.drillR), materials.oilFilm, {
     kind: 'oil-way',
     route: r.kind,

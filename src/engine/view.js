@@ -25,6 +25,7 @@
 //    view legible rather than a pile.
 import { SPEC, bankOut, bankUp, bankPoint } from './spec.js';
 import { plugStack } from './plug.js';
+import { ohvGalleryStand } from './ohv.js';
 
 const V = SPEC.view;
 const OIL = SPEC.oil;
@@ -493,6 +494,23 @@ export function partLabel(name) {
     const c = SPEC.cylinders.find((k) => k.num === Number(rodFeed[1]));
     return `Rod bearing oil feed - cylinder ${rodFeed[1]} - ${c ? `station ${SPEC.block.stations[c.station]}, ${c.bank === 'L' ? 'left' : 'right'} bank` : ''} (${OIL.feedDrill} cm drilling through the crank to the ${SPEC.rod.bigEndRadius} cm big end)`;
   }
+  // The OHV variant's own network (slice 2N-4e). Same discipline: every number
+  // comes out of SPEC.oil, SPEC.oil.ohv and the solved gallery stand, so a
+  // re-solved stand updates the menu instead of leaving it stale beside it.
+  const ohvGal = /^oil-ohv-gallery-([LR])$/.exec(name);
+  if (ohvGal) {
+    const g = ohvGalleryStand();
+    return `OHV wall oil gallery - ${ohvGal[1] === 'L' ? 'left' : 'right'} bank drum wall (${OIL.galleryDrill} cm drilling bored along x at r ${g.r} mid-band, (${Math.abs(g.y).toFixed(2)}, ${g.z.toFixed(2)}) standing ${g.d.toFixed(2)} cm off the cam line, ${SPEC.oil.ohv.skinWallCm} cm clear of the boss skin)`;
+  }
+  const ohvRiser = /^oil-ohv-riser-([LR])$/.exec(name);
+  if (ohvRiser)
+    return `OHV oil riser - ${ohvRiser[1] === 'L' ? 'left' : 'right'} bank (${OIL.riserDrill} cm drilling: along the pan under the boss, then straight up its wall gallery - the straight chord from the pickup dips inside the skin, ${SPEC.oil.pickupX} cm out from the pickup screen)`;
+  const ohvJ = /^oil-ohv-jfeed-(\d+)$/.exec(name);
+  if (ohvJ)
+    return `OHV cam journal feed ${ohvJ[1]} (${OIL.feedDrill} cm drilling bored at its wall gallery's own azimuth, through the drum wall and boss iron, capping on the press-fit ring bore face)`;
+  const ohvL = /^oil-ohv-lfeed-cyl(\d+)-(intake|exhaust)$/.exec(name);
+  if (ohvL)
+    return `OHV lifter feed - cylinder ${ohvL[1]} ${ohvL[2]} (${OIL.feedDrill} cm drilling from the bank's wall gallery, bored perpendicular to the ${SPEC.variants.ohv.follower.boreR} cm bucket bore, tip half in the bore face)`;
   // The coolant network (issue #125 slice 2M). Labels are generated from SPEC.coolant the way
   // the oil ones come from SPEC.oil: a passage that moves cannot leave a menu entry naming a
   // number the table no longer publishes.
