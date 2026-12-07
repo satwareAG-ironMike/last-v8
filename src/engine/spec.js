@@ -407,10 +407,12 @@ export const SPEC = {
   // The two engine variants (issue #8 item 2, V12 form; test/ohv.test.mjs).
   // dohc is what this tree has drawn since v1.0.0. ohv is the variant slice
   // 2N machines: one central 24-lobe cam on the V bisector below the crank,
-  // 2:1 off the crank, lifters on each bank's azimuth, the valve lift handed
-  // over this lever ratio. drawn: false until the block cam tunnel and the
-  // follower hardware exist - pendingHardware is the honest gap list, and
-  // test/ohv.test.mjs refuses a drawn flag beside a non-empty list.
+  // 2:1 off the crank, lifters on their offset-and-lean bores (2N-3c), the
+  // valve lift handed over this lever ratio. drawn: true since 2N-5 - the
+  // housing (2N-2), followers (2N-4a), rockers and covers (2N-4b), chain
+  // drive (2N-4c) and oil network (2N-4d/e) all stand gated and labelled;
+  // pendingHardware is the honest gap list and test/ohv.test.mjs refuses a
+  // drawn flag beside a non-empty one.
   // camBelowCrankCm 10.40: the binding circle a shallow OHV cam collides with
   // is the ROD BIG END - crank radius 4.0 + rod bigEndRadius 3.1 = 7.1 cm
   // through a full 360 deg at every station - not the published 6.3
@@ -429,8 +431,8 @@ export const SPEC = {
       id: 'ohv',
       badgeWord: 'OHV',
       centralCam: true,
-      drawn: false,
-      pendingHardware: ['lifters', 'pushrods', 'rockers', 'rocker covers'],
+      drawn: true,
+      pendingHardware: [],
       rockerRatio: 1.5,
       camBelowCrankCm: 10.4,
       lifterFaceRadius: 1.7,

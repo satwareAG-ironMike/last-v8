@@ -26,6 +26,7 @@ import { createCameraRig } from './ui/cameraRig.js';
 import { createPanel } from './ui/panel.js';
 import { createViewControls } from './ui/viewControls.js';
 import { SPEC, bankOut, bankUp } from './engine/spec.js';
+import { variantFromSearch, variantEntry } from './engine/variant.js';
 
 const container = document.getElementById('viewport');
 const statusEl = document.getElementById('status');
@@ -141,21 +142,43 @@ const ohvOil = createOhvOil(materials);
 ohvOil.group.visible = false;
 engine.add(ohvOil.group);
 let activeVariant = SPEC.variants.dohc.id;
+// Out with the other build's iron (the swap-out half of the door, issue #8
+// item 2): in the OHV variant the DOHC cam carrier's family steps out - the
+// four camshafts and their buckets, the heads' cam covers, the DOHC chain
+// drive - so one build is ever on screen. The poppets, springs and retainers
+// stay: the OHV lever drives the same valves. The head casting itself is the
+// shared iron the 2N rungs declared, cam tunnels and all - the census in
+// test/variant.smoke.mjs names what hides and what stays.
+const dohcHiddenInOhv = (name) => /^bucket-cyl\d+-(intake|exhaust)$/.test(name)
+  || /^cam-cover-[LR]-(intake|exhaust)$/.test(name);
 function setVariant(id) {
-  if (!SPEC.variants[id]) throw new Error(`unknown engine variant "${id}"`);
+  variantEntry(id);
   activeVariant = id;
-  ohvHousing.visible = id === SPEC.variants.ohv.id;
-  ohvFollowers.visible = id === SPEC.variants.ohv.id;
-  ohvCam.group.visible = id === SPEC.variants.ohv.id;
-  ohvRockers.visible = id === SPEC.variants.ohv.id;
-  ohvDrive.group.visible = id === SPEC.variants.ohv.id;
-  ohvOil.group.visible = id === SPEC.variants.ohv.id;
+  const ohv = id === SPEC.variants.ohv.id;
+  ohvHousing.visible = ohv;
+  ohvFollowers.visible = ohv;
+  ohvCam.group.visible = ohv;
+  ohvRockers.visible = ohv;
+  ohvDrive.group.visible = ohv;
+  ohvOil.group.visible = ohv;
+  drive.group.visible = !ohv;
+  for (const cam of valvetrain.cams) cam.visible = !ohv; // the 4 DOHC cam groups: journal, lobes, sprocket
+  valvetrain.group.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
+  heads.group.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
   return activeVariant;
 }
+// The page address can ask for a build - the v12 form of v8's `/?variant=ohv`
+// door (issue #8 item 2): read once at boot through engine/variant.js, with the
+// rejected word kept for the screenshot gate instead of a silent fallback.
+// (The address read applies a few lines below, once every unit setVariant
+// toggles actually exists.)
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
 // poses both: src/engine/drive.js is the only source of either path.
 const drive = createDrive(materials);
 engine.add(drive.group);
+// The page address asked for a build - apply it now that every gated unit exists.
+const variantChoice = variantFromSearch(globalThis.location?.search ?? '');
+setVariant(variantChoice.id);
 // The twelve plugs are their own assembly, not head internals: they are service parts
 // threaded into the bored bosses src/render/heads.js casts on every cylinder axis
 // (issue #119), so they leave with that head in the teardown and each carries its own
@@ -409,6 +432,7 @@ window.__v12 = {
   stop: () => state.stop(),
   setVariant,
   variant: () => activeVariant,
+  variantRejected: () => variantChoice.rejected,
   setRpm: (v) => state.setRpm(v),
   setSlowmo: (f) => state.setSlowmo(f),
   orbitBy: (dx, dy) => rig.orbit(dx, dy),
