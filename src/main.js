@@ -408,7 +408,7 @@ function grabFrame() {
 }
 
 window.__v12 = {
-  version: 'v12.0.0',
+  version: 'v12.1.0',
   SPEC,
   bankOut,
   bankUp,
