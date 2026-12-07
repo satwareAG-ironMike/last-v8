@@ -16,6 +16,7 @@ import { createOhvHousing } from './render/ohv-block.js';
 import { createOhvFollowers } from './render/ohv-followers.js';
 import { createOhvCam } from './render/ohv-cam.js';
 import { createOhvDrive } from './render/ohv-drive.js';
+import { createOhvOil } from './render/ohv-oil.js';
 import { createOhvRockers } from './render/ohv-rockers.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
@@ -133,6 +134,12 @@ engine.add(ohvRockers);
 const ohvDrive = createOhvDrive(materials);
 ohvDrive.group.visible = false;
 engine.add(ohvDrive.group);
+// The drawn OHV oil ways (slice 2N-4e): the variant's wall galleries, risers
+// and feeds from src/engine/oil.js, one solid per published route under one
+// gate group (issue #8 item 2/5).
+const ohvOil = createOhvOil(materials);
+ohvOil.group.visible = false;
+engine.add(ohvOil.group);
 let activeVariant = SPEC.variants.dohc.id;
 function setVariant(id) {
   if (!SPEC.variants[id]) throw new Error(`unknown engine variant "${id}"`);
@@ -142,6 +149,7 @@ function setVariant(id) {
   ohvCam.group.visible = id === SPEC.variants.ohv.id;
   ohvRockers.visible = id === SPEC.variants.ohv.id;
   ohvDrive.group.visible = id === SPEC.variants.ohv.id;
+  ohvOil.group.visible = id === SPEC.variants.ohv.id;
   return activeVariant;
 }
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
