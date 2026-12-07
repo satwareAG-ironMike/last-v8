@@ -15,6 +15,7 @@ import { createCoolant } from './render/coolant.js';
 import { createOhvHousing } from './render/ohv-block.js';
 import { createOhvFollowers } from './render/ohv-followers.js';
 import { createOhvCam } from './render/ohv-cam.js';
+import { createOhvDrive } from './render/ohv-drive.js';
 import { createOhvRockers } from './render/ohv-rockers.js';
 import { createDrive } from './render/drive.js';
 import { createPlugs } from './render/plugs.js';
@@ -127,6 +128,11 @@ engine.add(ohvCam.group);
 const ohvRockers = createOhvRockers(materials);
 ohvRockers.visible = false;
 engine.add(ohvRockers);
+// The drawn crank-to-cam chain (slice 2N-4c2): the single chain that drives
+// the central cam, in the foremost published band (issue #8 item 2/5).
+const ohvDrive = createOhvDrive(materials);
+ohvDrive.group.visible = false;
+engine.add(ohvDrive.group);
 let activeVariant = SPEC.variants.dohc.id;
 function setVariant(id) {
   if (!SPEC.variants[id]) throw new Error(`unknown engine variant "${id}"`);
@@ -135,6 +141,7 @@ function setVariant(id) {
   ohvFollowers.visible = id === SPEC.variants.ohv.id;
   ohvCam.group.visible = id === SPEC.variants.ohv.id;
   ohvRockers.visible = id === SPEC.variants.ohv.id;
+  ohvDrive.group.visible = id === SPEC.variants.ohv.id;
   return activeVariant;
 }
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
@@ -295,6 +302,7 @@ function loop() {
     ohvCam.update(state.theta);
     ohvFollowers.userData.setLift(state.theta);
     ohvRockers.userData.setLift(state.theta);
+    ohvDrive.update(state.theta); // the single chain re-seats off the same solved frame
   }
   const w = readKeys();
   if (w.fwd || w.strafe || w.rise) rig.walk(w, dt); // held keys walk every frame

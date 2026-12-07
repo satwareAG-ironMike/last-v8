@@ -66,7 +66,7 @@ const aimZ = (w) => Math.atan2(-w.y, w.z);
  * fixed guide pad under the tauter span and a tensioner shoe on the span whose
  * measured closure it has to push in.
  */
-function buildChain(lay, name, i, materials) {
+export function buildChain(lay, name, i, materials) {
   const x = bandMid(i);
   const group = new THREE.Group();
   group.name = name;
