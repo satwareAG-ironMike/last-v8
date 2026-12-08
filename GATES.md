@@ -284,7 +284,13 @@ evidence.
 - [x] P2-G1: v12 recreated from v12.0.0 and protected; git merge-base --is-ancestor v12.0.0 v12 succeeds
   CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0 v12 && gh api repos/satwareAG-ironMike/last-v8/branches/v12/protection
   EXPECT: exit 0 on both ancestry checks; protection shows contexts = test and strict true
-  EVIDENCE: pending; gate-sig=1f4a1d3a6068540a
+  EVIDENCE: exit=0; EXPECT=matched (ancestry both ways, contexts=test strict=true, ruleset active);
+  gate-sig=1f4a1d3a6068540a. RE-MEASURED AT THE v12.1.0 head: v12.0.0 is an ancestor of the
+  branch head, v8.0.0 is not, the protection API reads `contexts=test strict=true` and ruleset
+  28684194 is `enforcement=active` (tmp/v12-613-hygiene-p2g1-check.out
+  output-sha256=5ae11ed9b788cbcdb9549ec7e63280b366208cdf4ceb0f66a3e849af34c4eb33). The word this line carried after the row closed below it was
+  `pending` - a stale label, not an open claim: the recreation, the kept legacy lineage and
+  the protection fills below are the row's evidence, and this line now matches them.
 
   HOW `v12` WAS RECREATED, AND THE ANCESTRY MEASURED: the branch that existed at Phase 2's
   start, head b26fefdbda3d9e82c1d354a0937241410f9a57a0, was unprotected - `gh api
