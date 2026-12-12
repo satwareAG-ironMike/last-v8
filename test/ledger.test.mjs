@@ -111,13 +111,25 @@ test('scripts/ledger-audit.mjs indexes every declared row and survives a tree wi
     assert.ok(!unrec.includes(id), `the audit cannot recompute ${id}'s recorded gate-sig from the published recipe`);
   }
 
-  const manualLine = out.match(/rows declared without an oracle \(manual evidence\): (\d+) - (.*)/);
-  assert.ok(manualLine, `the audit does not name the rows it treats as manual:\n${out.slice(0, 600)}`);
-  assert.equal(Number(manualLine[1]), manual.length, `audit calls ${manualLine[1]} rows manual, the file declares ${manual.length}`);
-  assert.deepEqual(manualLine[2].split(', ').sort(), manual.sort(), `manual rows disagree: audit "${manualLine[2]}" vs file ${manual.join(', ')}`);
-  for (const id of manual) {
+  const closedLine = out.match(/rows closed without an oracle \(manual evidence\): (\d+) - (.*)/);
+  const openLine = out.match(/rows open without an oracle \(pending a declared act\): (\d+) - (.*)/);
+  assert.ok(closedLine && openLine, `the audit prints one no-oracle class while the ledger holds two states - ` +
+    `a row closed on a human act and a row open with an owed act (issue #130):\n${out.slice(0, 600)}`);
+  const closedNamed = closedLine[2] === 'none' ? [] : closedLine[2].split(', ');
+  const openNamed = openLine[2] === 'none' ? [] : openLine[2].split(', ');
+  assert.equal(Number(closedLine[1]), closedNamed.length, `the closed census line counts ${closedLine[1]} rows and names ${closedNamed.length}`);
+  assert.equal(Number(openLine[1]), openNamed.length, `the open census line counts ${openLine[1]} rows and names ${openNamed.length}`);
+  assert.deepEqual([...closedNamed, ...openNamed].sort(), [...manual].sort(),
+    `the split census disagrees with the file's no-oracle rows: audit "${[...closedNamed, ...openNamed].join(', ')}" vs file ${[...manual].join(', ')}`);
+  // Issue #130: the two halves have different obligations, so each is read against its own standard.
+  for (const id of closedNamed) {
     const b = blocks.get(id).join('\n');
-    assert.match(b, /manual/i, `row ${id} carries no oracle but its evidence does not name the human act that closes it`);
+    assert.match(b, /manual/i, `row ${id} is closed on no oracle, and its evidence does not name the human act that closes it`);
+  }
+  for (const id of openNamed) {
+    const b = blocks.get(id).join('\n');
+    assert.ok(/REMAINING|pending|cannot close|not yet/i.test(b),
+      `row ${id} has no oracle and is still open, but its evidence names no remaining act, so nothing says what would close it:\n${b.slice(0, 300)}`);
   }
 });
 
@@ -529,7 +541,7 @@ const synthAudit = (rows) => {
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
 const synthResolved = (out) => Number((out.match(/cited output hashes resolved to a file the row names: (\d+)/) || [])[1]);
-const rowCites = (id, path, label, hex) => `- [ ] ${id}: a synthetic row citing ${path} as ${label}=\n  EVIDENCE: ${path} ${label}=${hex}\n`;
+const rowCites = (id, path, label, hex) => `- [ ] ${id}: a synthetic row citing ${path} as ${label}=\n  EVIDENCE: pending (synthetic) - ${path} ${label}=${hex}\n`;
 
 test('every citation spelling this ledger writes is readable: the audit resolves all three', () => {
   const rows = [
@@ -1178,9 +1190,9 @@ test('the widening does not widen the oracle grammar: a parenthetical CHECK cann
   assert.match(r.out, /gate-sig recomputes: 1\/1 rows that declare one/,
     `the widening must leave the sig count alone: only the anchor row declares an oracle in the published ` +
     `spelling, and only its sig is re-derived:\n${r.out.slice(0, 700)}`);
-  assert.match(r.out, /rows declared without an oracle \(manual evidence\): 1 - P1-G94/,
-    `a row whose oracle lines carry an aside is a row the audit reads no published oracle from - named as such, ` +
-    `not dropped:\n${r.out.slice(0, 700)}`);
+  assert.match(r.out, /rows open without an oracle \(pending a declared act\): 1 - P1-G94/,
+    `a row whose oracle lines carry an aside is a row the audit reads no published oracle from - named as such ` +
+    `in the OPEN half of the census (issue #130), not dropped:\n${r.out.slice(0, 700)}`);
 });
 
 test('the audit reads every indented claim line this ledger declares (measured against GATES.md, issue #12)', () => {
