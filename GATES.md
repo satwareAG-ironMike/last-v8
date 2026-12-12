@@ -539,18 +539,35 @@ evidence.
   house a 24-lobe OHV cam, and #108 that a 0.4850 cm lifter face is narrower than the 1.0113 cm
   contact its own OHV grind produces.
 
-- [ ] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+- [x] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
   EXPECT: fail 0
-  EVIDENCE: partial; gate-sig=d9f891b53044bfd4. THE IDENTITY HALF IS GREEN at slice 2N-5: the
-  release gate carries RELEASE = 12.1.0 and reads all its surfaces - package.json 12.1.0, the
-  window.__v12 stamp v12.1.0, the demo path, the HISTORY citation, the README count hygiene -
-  `node --test test/release.test.mjs` -> exit 0, tests 5 pass 5 fail 0 (tmp/v12-591-2n5-release.out
-  output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1). DECLARED PENDING, the title's remaining clauses, in the shape row
-  P1-G9 keeps on the v8 line: CI on the PR into v12 (both `test` events), the annotated
-  `v12.1.0` tag on v12 behind the refs/tags/v* ruleset, and the live demo re-pin per
-  specs/deploy.md - all three land after this PR merges and are recorded here additively when
-  they do; a tree cannot carry evidence for the tag cut after it.
+  EVIDENCE: exit=0; EXPECT=matched (tests 5 pass 5 fail 0); gate-sig=d9f891b53044bfd4. CLOSED -
+  all four title clauses carry records. (1) IDENTITY: the release gate at RELEASE = 12.1.0 reads
+  package.json, the window.__v12 stamp, the demo path, the HISTORY citation and the README count
+  hygiene - 5/5 green (tmp/v12-591-2n5-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1),
+  re-run after the tag (tmp/v12-614-hygiene-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1,
+  byte-identical output), and the whole gate was re-measured inside `git archive v12.1.0`, not
+  just beside it (tmp/v12-610-2n5-archive-identity.out output-sha256=bd8a9450f769083d94517e0553cb0d7108e9f10711fe87b659247f208c3a9393).
+  (2) CI: both `test` events completed success on the PR #146 head and the squash `6bf4c6f`
+  landed on `v12` (tmp/v12-612-2n5-postmerge-bothgreen.out output-sha256=0a9ca12c85b1fb88699acc7aa5311d78398f0d26b4c3aada94912c708940d755).
+  (3) TAG: annotated `v12.1.0` = object `8770fec6082018605e8c2a6dc64c798fdc09ddc6` peeling to
+  `6bf4c6f`, cut on `v12`, behind the active `immutable-release-tags` ruleset (id 27178410,
+  refs/tags/v*), GitHub release "Last V12 v12.1.0" published - all in one proof record that also
+  re-reads `v12.0.0` unmoved (tmp/v12-611-2n5-protection-tag.out output-sha256=5a0267fbf2ee20209860a51f0f05a95bf719a62c0b152e5c09e810303c692fe8).
+  (4) LIVE DEMO: deployed 2026-12-08 via michael/learn#190 and read back over HTTP at this head -
+  `SYNCINFO` reads `@6bf4c6f`/`ref: v12.1.0`/`synced: 2026-12-08T06:14:56Z`, the `v12.1.0`-only
+  module `app/src/engine/variant.js` answers HTTP 200 where it answered 404 pre-deploy
+  (tmp/v12-618-hygiene-live-baseline.out output-sha256=2ed5da586d263ea13ced6e8c4dcc264241c52e7601431f2d9d26d8df804eeef5),
+  the served stamp is `v12.1.0`, the served spec
+  carries `drawn: true` three times and one empty `pendingHardware: []` - exactly the tag tree's
+  counts - and the served index carries the `#badge` span
+  (tmp/v12-621-live-readback-fixed.out output-sha256=69bf61b31a505b2f0129d735d2ca80cd21553ca9db85cde9b11c53ba1387f2f9).
+  The first take of this readback (record v12-620-live-readback) miscounted the drawn flag with a
+  too-small grep window; v12-621 supersedes that line and its other readings stand. The
+  rendered-boot half is recorded on both sides: upstream's own gates censused this exact tree
+  (row P2-G3's records) and the learn lane closed its mirror row V12G22 with its live readback
+  (learn comment of 2026-12-11 on #190). specs/deploy.md's provenance row states the same pins.
 
 - [x] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
   CHECK: git rev-parse v8 v8.0.0 && git rev-parse origin/v8
@@ -865,15 +882,26 @@ evidence.
   test/oil.test.mjs:411 (both oil items sit in issue #125); the OHV variant - not drawn here at all,
   see P2-G3 (issue #8, with #16 and #108 for the two measured defects in its housing).
 
-- [ ] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+- [x] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
   EXPECT: fail 0
-  EVIDENCE: partial; gate-sig=d9f891b53044bfd4. THE IDENTITY HALF IS GREEN at slice 2N-5, the same
-  five laws row P2-G4 names (RELEASE = 12.1.0 across package.json, the shell stamp and the gate;
-  demo path; HISTORY citation; README count hygiene): exit 0, tests 5 pass 5 fail 0
-  (tmp/v12-591-2n5-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1). DECLARED PENDING with row P2-G4 in
-  lockstep: CI on the PR into v12, the annotated `v12.1.0` tag, the live demo re-pin - recorded
-  additively here when they land.
+  EVIDENCE: exit=0; EXPECT=matched (tests 5 pass 5 fail 0); gate-sig=d9f891b53044bfd4. CLOSED in
+  lockstep with row P2-G4, whose four numbered clauses carry the records this mirror names: the
+  identity half at RELEASE = 12.1.0 across package.json, the shell stamp and the gate
+  (tmp/v12-591-2n5-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1),
+  re-measured inside the tag's own archive rather than beside it
+  (tmp/v12-610-2n5-archive-identity.out output-sha256=bd8a9450f769083d94517e0553cb0d7108e9f10711fe87b659247f208c3a9393),
+  both `test` CI events green with the squash landing on `v12`
+  (tmp/v12-612-2n5-postmerge-bothgreen.out output-sha256=0a9ca12c85b1fb88699acc7aa5311d78398f0d26b4c3aada94912c708940d755),
+  the annotated `v12.1.0` tag object peeling to `6bf4c6f` behind the refs/tags/v* ruleset with
+  the release published
+  (tmp/v12-611-2n5-protection-tag.out output-sha256=5a0267fbf2ee20209860a51f0f05a95bf719a62c0b152e5c09e810303c692fe8),
+  and the live demo serving that tree - SYNCINFO `@6bf4c6f`/`v12.1.0`, variant.js HTTP 200,
+  stamp `v12.1.0`, three `drawn: true` rows plus one empty `pendingHardware: []` matching the
+  tag tree, `#badge` present
+  (tmp/v12-621-live-readback-fixed.out output-sha256=69bf61b31a505b2f0129d735d2ca80cd21553ca9db85cde9b11c53ba1387f2f9).
+  The learn lane's mirror duties (row V12G22) closed with its own live readback on
+  michael/learn#190.
 
 - [x] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
   CHECK: git rev-parse v8 v8.0.0
