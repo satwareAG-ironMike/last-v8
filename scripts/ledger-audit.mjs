@@ -156,6 +156,13 @@ if (exc) {
 let sigOk = 0;
 const sigBad = [];
 const noOracle = [];
+// Issue #130: the no-oracle class holds two states with opposite obligations - a row CLOSED
+// on a human act and a row still OPEN with a owed act. Measured before this fix existed
+// (tmp/v8-8aj-census-red.out): one census line named `P1-G9, A1-G8, A1-G9` the same way, so
+// a reader could not see that one of the three had never been measured at all.
+const closedManualNames = [];
+const openPendingNames = [];
+const manualBlob = new Map();
 let citeOk = 0;
 const citeBad = [];
 for (const r of rows) {
@@ -168,7 +175,18 @@ for (const r of rows) {
     if (r.check || r.expect) {
       sigBad.push(`${r.name}: carries a CHECK/EXPECT but no gate-sig`);
       defects.push(`${r.name}: declares a CHECK/EXPECT but carries no gate-sig, so the recipe has nothing to re-derive and the row is unchecked`);
-    } else noOracle.push(r.name);
+    } else {
+      noOracle.push(r.name);
+      if (r.done) {
+        closedManualNames.push(r.name);
+        manualBlob.set(r.name, blob);
+      } else {
+        openPendingNames.push(r.name);
+        // What an open no-oracle row owes its reader - the named act that would close it - is
+        // enforced by test/ledger.test.mjs against the real ledger in CI, not refused here:
+        // an OPEN row is a work in progress, and a local audit must stay runnable mid-slice.
+      }
+    }
   } else if (want === sha(build(r)).slice(0, 16)) sigOk++;
   else {
     sigBad.push(`${r.name} recorded ${want} recomputed ${sha(build(r)).slice(0, 16)}`);
@@ -297,6 +315,84 @@ for (const r of rows) {
   }
 }
 
+// Issue #116, measured on this head before the fix: closing a manual row while its box move
+// added no citation at all (tmp/v8-8aj-noclose-red.out -> LEDGER AUDIT OK, exit 0) or while its
+// only citation was a readable recorded run of a command the row never names
+// (tmp/v8-8aj-foreign-red.out -> exit 0) both passed. Two mechanical guards:
+// (a) the revision that moved the box must have ADDED at least one 64-hex run citation to the
+//     row (a row born closed must carry one from birth); an uncommitted close must add one in
+//     the working diff against HEAD;
+// (b) where a cited tmp/*.out record is readable from here, at least one readable record's
+//     recorded command must appear in the row's own text. A lost gitignored record cannot be
+//     re-read twice - rows whose scratch is lost stay judged by (a) alone, and their absence is
+//     already a cite problem.
+const CITE64 = /(?:output-sha256|output|driver|sha256)=[0-9a-f]{64}/g;
+const gatesRowsAt = (ref) => {
+  const g = spawnSync('git', ['show', `${ref}:GATES.md`], { encoding: 'utf8' });
+  if (g.status !== 0) return null;
+  const map = new Map();
+  let cur = null;
+  for (const line of g.stdout.split('\n')) {
+    const m = line.match(new RegExp(`^- \\[( |x)\\] (${ROW_ID}): `));
+    if (m) { cur = { done: m[1] === 'x', cites: 0 }; map.set(m[2], cur); }
+    else if (cur) { const hits = line.match(CITE64); if (hits) cur.cites += hits.length; }
+  }
+  return map;
+};
+const headRows = hasGitIndex ? gatesRowsAt('HEAD') : null;
+if (closedManualNames.length && headRows) {
+  const revs = spawnSync('git', ['rev-list', 'HEAD', '--', 'GATES.md'], { encoding: 'utf8' })
+    .stdout.trim().split('\n').filter(Boolean);
+  const moveInfo = new Map();
+  const streak = new Map();
+  for (const c of revs) {
+    let pending = 0;
+    for (const n of closedManualNames) {
+      if (moveInfo.has(n)) continue;
+      const g = streak.get(n) || {};
+      let map = moveInfo.get('__cache__')?.[c];
+      if (!map) { map = gatesRowsAt(c); if (!moveInfo.get('__cache__')) moveInfo.set('__cache__', {}); moveInfo.get('__cache__')[c] = map; }
+      const cur = map ? map.get(n) : null;
+      if (cur && cur.done) {
+        if (!g.newest) g.newest = { c, cites: cur.cites };
+        g.oldest = { c, cites: cur.cites };
+      } else if (g.oldest) {
+        moveInfo.set(n, { move: g.oldest.c, cites: g.oldest.cites, preCites: cur ? cur.cites : 0, birth: !cur });
+        continue;
+      }
+      streak.set(n, g);
+      if (!moveInfo.has(n)) pending++;
+    }
+    if (!pending) break;
+  }
+  for (const n of closedManualNames) {
+    const blobN = manualBlob.get(n);
+    const wCites = (blobN.match(CITE64) || []).length;
+    const headRow = headRows.get(n);
+    if (headRow && !headRow.done) {
+      if (wCites <= headRow.cites)
+        defects.push(`${n}: the box moved to [x] in the working tree while adding no recorded-run citation (${headRow.cites} at HEAD, ${wCites} now) - a closed manual row must cite a run of its own act (issue #116)`);
+    } else {
+      const info = moveInfo.get(n);
+      if (info && info.cites <= info.preCites)
+        defects.push(`${n}: the commit ${info.move.slice(0, 7)} that moved its box added no recorded-run citation (${info.preCites} before, ${info.cites} after) - a closed manual row must cite a run of its own act (issue #116)`);
+    }
+    const recs = [...new Set([...blobN.matchAll(/\b(tmp\/[\w./-]+\.out)\b/g)].map((m) => m[1]))];
+    const readable = recs.filter((x) => existsSync(x));
+    if (readable.length) {
+      const norm = blobN.replace(/`/g, '');
+      const ok = readable.some((x) => {
+        try {
+          const m = readFileSync(x, 'utf8').match(/^RECORD: command=(.*) exit=\d+/m);
+          return m && norm.includes(m[1].trim());
+        } catch { return false; }
+      });
+      if (!ok)
+        defects.push(`${n}: closed on manual evidence whose readable records (${readable.join(', ')}) are runs of commands this row never names - a closed manual row must cite a run of its own act (issue #116)`);
+    }
+  }
+}
+
 for (const id of badIds) {
   defects.push(`${id}: row id is outside the published grammar ${ROW_ID}, so neither scripts/ledger-audit.mjs nor scripts/ledger-name-evidence.py can read the row it heads, and its CHECK/EXPECT would be attributed to the row before it`);
 }
@@ -307,7 +403,8 @@ for (const id of dupIds) {
 
 const withSig = rows.length - noOracle.length;
 console.log(`\ngate-sig recomputes: ${sigOk}/${withSig} rows that declare one (of ${rows.length} indexed rows)`);
-console.log(`rows declared without an oracle (manual evidence): ${noOracle.length} - ${noOracle.join(', ') || 'none'}`);
+console.log(`rows closed without an oracle (manual evidence): ${closedManualNames.length} - ${closedManualNames.join(', ') || 'none'}`);
+console.log(`rows open without an oracle (pending a declared act): ${openPendingNames.length} - ${openPendingNames.join(', ') || 'none'}`);
 for (const b of sigBad) console.log(`  NOT RECOMPUTABLE: ${b}`);
 console.log(`cited output hashes resolved to a file the row names: ${citeOk}`);
 console.log(`cite census: resolved tracked ${kinds['resolved tracked'] || 0}, resolved commit ${kinds['resolved commit'] || 0}, resolved scratch ${kinds['resolved scratch'] || 0}, names absent untracked ${kinds['names absent untracked'] || 0}, hashes matching nothing ${kinds['hashes matching nothing'] || 0}${kinds['hashes of unnamed files'] ? `, hashes of unnamed files ${kinds['hashes of unnamed files']}` : ''}${kinds['names absent elsewhere'] ? `, names absent elsewhere ${kinds['names absent elsewhere']}` : ''}`);
