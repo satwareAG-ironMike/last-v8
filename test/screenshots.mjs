@@ -26,6 +26,11 @@ import { SPEC } from '../src/engine/spec.js';
 import { coolantNetwork } from '../src/engine/coolant.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+// Issue #43, ported from the v8 line (issue #121): the recorded stream carries only what
+// a law compares. The per-run readings - PNG bytes, the rasteriser's pixel hash, mean
+// luminance, draw calls, the sample-to-sample counts - move to a --detail stream for the
+// human reading the pictures; the hashed record states the verdict each floor reaches.
+import { compareDetail, compareLine, compareVerdict, detailLine, normalizeWarning, refusal, shotLine, shotVerdict } from './support/record.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -651,6 +656,45 @@ const PIXELS = `(() => {
 // of the gate rather than below it. No measured threshold in any law changed.
 await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async ({ evalJs, capture, errors, warnings }) => {
   const bad = [];
+  // The floors this gate holds a rendered picture to, written once (the v8 pattern from
+  // slice 8P-2): the printed verdict line, the refusal and the quoted number all come
+  // from one evaluation of the same floors. The values are the ones this gate already
+  // enforced inline - nothing here widens or tightens a law.
+  const PIXEL_FLOORS = {
+    // the discriminating pair: the same section at the two opposite dead centres.
+    // Declared on this line from tmp/g7-pair-probe.out (1745 of 101626 / 1.7171% / delta 232).
+    cutawayPair: { pctMin: 1, maxDeltaMin: 40 },
+    // the trip back to crank 0 has to travel the same distance to the crank 180 picture
+    roundTrip: { pctSlack: 0.5, slack: 40 },
+  };
+  const SHOT_FLOORS = { samplesMin: 1000, litMin: 0.05 };
+  const PIXEL_WHY = {
+    pctMin: 'the pistons did not travel to the opposite dead centres',
+    maxDeltaMin: 'the picture did not change where the pistons are',
+    pctSlack: 'the engine did not come back to the picture it left',
+    slack: 'the worst luminance distance to the crank 180 picture changed across the round trip',
+  };
+  const SHOT_WHY = {
+    samplesMin: 'too few pixels sampled to measure a picture',
+    litMin: 'too little of the frame is lit to measure anything',
+    contrastAboveZero: 'every sampled pixel is the same luminance',
+  };
+  const pixelGate = (label, cmp, floors, paired = null, why = {}) => {
+    const verdict = compareVerdict(cmp, floors, paired);
+    console.log(compareLine(label, cmp, verdict));
+    if (process.argv.includes('--detail')) console.log(compareDetail(label, cmp));
+    for (const m of verdict.missed)
+      bad.push(`pixels ${label}: ${refusal(m)} - ${why[m.floor] || PIXEL_WHY[m.floor]}`);
+    return verdict;
+  };
+  const shotGate = (name, s) => {
+    const verdict = shotVerdict(s, SHOT_FLOORS);
+    console.log(shotLine(name, s, verdict));
+    if (process.argv.includes('--detail')) console.log(detailLine(name, s));
+    for (const m of verdict.missed)
+      bad.push(`shot ${name}: ${refusal(m)} - ${SHOT_WHY[m.floor]}`);
+    return verdict;
+  };
   const shot = async (file) => {
     const png = await capture();
     const path = join(ROOT, 'shots', file);
@@ -967,16 +1011,7 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
   // it and the opposite dead centres must clear it.
   const pair = shots.bdc.pixels.diff;
   if (!pair) bad.push('the two cutaway pictures were never compared sample to sample');
-  else {
-    console.log(
-      `cutaway pair at crank 0 vs crank 180: ${pair.differing} of ${pair.of} sampled pixels differ ` +
-      `(${pair.pct}%), worst luminance delta ${pair.maxDelta}, mean delta ${pair.meanDelta} where a pixel moved`
-    );
-    if (pair.pct < 1)
-      bad.push(`the cutaway at crank 0 and the cutaway at crank 180 differ on only ${pair.pct}% of ${pair.of} sampled pixels: the pistons did not travel to the opposite dead centres`);
-    if (pair.maxDelta < 40)
-      bad.push(`the largest luminance difference between the two cutaway poses is ${pair.maxDelta}: the picture did not change where the pistons are`);
-  }
+  else pixelGate('cutaway pair at crank 0 vs crank 180', pair, PIXEL_FLOORS.cutawayPair);
 
   // Round trip: pin the FIRST pose again and the engine must produce the picture it left,
   // measured as the same distance back to the crank 180 picture. A view machinery that
@@ -986,16 +1021,7 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
   await pin(0);
   const back = await evalJs(`(${PIXELS})`);
   if (!back.diff) bad.push('the trip back to crank 0 was never compared with the crank 180 picture');
-  else {
-    console.log(
-      `round trip crank 0 -> 180 -> 0: the picture at the second crank 0 is ${back.diff.differing} of ` +
-      `${back.diff.of} sampled pixels (${back.diff.pct}%) from the crank 180 picture, worst delta ${back.diff.maxDelta}`
-    );
-    if (Math.abs(back.diff.pct - pair.pct) > 0.5)
-      bad.push(`crank 0 gave ${pair.pct}% against crank 180 the first time and ${back.diff.pct}% the second: the engine did not come back to the picture it left`);
-    if (Math.abs(back.diff.maxDelta - pair.maxDelta) > 40)
-      bad.push(`the worst luminance distance to the crank 180 picture changed from ${pair.maxDelta} to ${back.diff.maxDelta} across the round trip`);
-  }
+  else if (pair) pixelGate('round trip crank 0 -> 180 -> 0', back.diff, PIXEL_FLOORS.roundTrip, pair);
 
   await evalJs('window.__v12.cutaway(false); "ok"');
   await sleep(300);
@@ -1031,7 +1057,12 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
   if (twice.tree !== thrice.tree)
     bad.push(`the rendered tree changed between two reads of the same pinned pose (${twice.tree} -> ${thrice.tree}): the assembly is not a function of the crank angle`);
   const px = thrice.diff;
-  console.log(`determinism at one pose: tree ${twice.tree} == ${thrice.tree}, pixels ${twice.hash} vs ${thrice.hash}, sampled ${thrice.samples}: ${px ? px.differing + ' differing, worst luminance delta ' + px.maxDelta : 'no comparison'}`);
+  // Issue #43: the tree hash is the pose fact a record may carry. The pixel hashes and the
+  // same-pose diff counts are rasteriser readings - the harness's own sibling-line evidence
+  // publishes up to 120 of 101626 samples flipping between two renders of ONE pose
+  // (tmp/v8-8f2-shots2.out) - so they live in the --detail stream.
+  console.log(`determinism at one pose: tree ${twice.tree} == ${thrice.tree}`);
+  if (process.argv.includes('--detail')) console.log(`detail determinism pixels ${twice.hash} vs ${thrice.hash}, sampled ${thrice.samples}: ${px ? px.differing + ' differing, worst luminance delta ' + px.maxDelta : 'no comparison'}`);
   if (!px) bad.push('the determinism measurement produced no pixel comparison');
   else {
     if (px.pct > 0.5)
@@ -1226,15 +1257,7 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
     await evalJs('window.__v12.cutaway(false); window.__v12.settleView(); "ok"');
   }
 
-  for (const [name, s] of Object.entries(shots)) {
-    if (s.pixels.samples < 1000) bad.push(`shot ${name}: only ${s.pixels.samples} pixels sampled`);
-    if (s.pixels.contrast <= 0) bad.push(`shot ${name} is flat: every sampled pixel is the same luminance`);
-    if (s.pixels.litFraction < 0.05) bad.push(`shot ${name} covers only ${(s.pixels.litFraction * 100).toFixed(1)}% lit pixels`);
-    console.log(
-      `shot ${name.padEnd(9)} ${s.bytes} bytes  buffer ${s.pixels.w}x${s.pixels.h}  lit ${(s.pixels.litFraction * 100).toFixed(1)}%  ` +
-        `mean ${s.pixels.mean}  min ${s.pixels.min} max ${s.pixels.max}  span ${s.pixels.litSpan.rows}x${s.pixels.litSpan.cols}  calls ${s.pixels.drawCalls}  hash ${s.pixels.hash}`
-    );
-  }
+  for (const [name, s] of Object.entries(shots)) shotGate(name, s);
 
   // contact numbers measured here, printed so the thresholds above are auditable
   const last = runs[0].m.pairs.map((q) => (q.missing ? `${q.a}<->${q.b} MISSING` : `${q.gap}cm ${q.a}<->${q.b}`));
@@ -1272,7 +1295,9 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
   // A picture rendered by a page that logged an error is not a working simulation: the
   // harness (test/support/browser.mjs) collects every console.error, page exception, CDP
   // log entry of level error and target crash, and this gate reads them into a law too.
-  if (warnings.length) console.log(`warnings: ${warnings.length} (${warnings.slice(0, 3).join(' | ')})`);
+  // Issue #43: the GL driver prints a per-process handle ([.WebGL-0x...]) into otherwise
+  // identical warning text, so the recorded form normalizes it before the line is printed.
+  if (warnings.length) console.log(`warnings: ${warnings.length} (${warnings.map(normalizeWarning).slice(0, 3).join(' | ')})`);
   console.log(`console/CDP errors: ${errors.length}${errors.length ? '\n  ' + errors.join('\n  ') : ''}`);
   if (errors.length) bad.push(`${errors.length} console/CDP error(s) while the gate rendered its pictures`);
 
