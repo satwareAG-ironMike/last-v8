@@ -1083,8 +1083,8 @@ would move the very counts the audit prints and so invalidate the hashes quoted 
   rubric in its place; the reviewer's grade later arrived without the re-ask the title names,
   which is why this close cites the owner's report instead of a posted request. The status move is
   gated, not asserted: specs/grade.md and HISTORY.md were moved to the same status in this commit
-  and `test/grade.test.mjs` law 2 is the oracle that refuses a rubric whose cited `A1-G9` status
-  contradicts this box - RED with the rubric already saying closed while this box still read open
+  and the committed law `node --test test/grade.test.mjs` (law 2 of the grade oracle) refuses a
+  rubric whose cited `A1-G9` status contradicts this box - RED with the rubric already saying closed while this box still read open
   (tmp/v8-8ai-grade-red.out output-sha256=dc53f3d8be8eb38348cd7b9af2dca476055280091f29d2e0948d6c83928773b4
   -> exit 1, fail 1, naming `calls A1-G9 both closed and open`), GREEN after the box moved
   (tmp/v8-8ai-grade-green.out output-sha256=fef65c273590da58955c4ab92fd38daa2f1c12a993c6a59d22d3cce341fbd6b2
