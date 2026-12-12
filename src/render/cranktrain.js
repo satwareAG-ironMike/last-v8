@@ -293,7 +293,21 @@ function buildCrank(materials, variantId) {
   return crank;
 }
 
-function buildRod(cyl, materials) {
+/**
+ * One connecting rod, built on its own axis.
+ *
+ * Canonical: big-end bore centre at the origin, axis on world X (the crank pin it runs on),
+ * and the small end at (-off, rod.length, 0) with its bore axis on X too. The second rod of a
+ * pair stands the other side of the pin, so this rod's big end is at station +/- pinOffCm while
+ * the piston pin it shares stands at the station: the line between those two centres is
+ * SPEC.rod.spanCm = hypot(length, pinOffCm) long and leans asin(pinOffCm / spanCm) = 2.7639 deg
+ * off the bore axis, which is what `off` bakes in here (issue #90; tmp/v8-90-measure.out:
+ * aimed from the pin axis instead, the drawn small end stood 0.7000 cm beside the pin on all 8
+ * rods). Both eyes keep their bores parallel to X, because a bore runs on its pin and cannot
+ * stand at an angle to it, so the beam - and only the beam - is sheared along that same line.
+ * The group transform is a rotation about world X.
+ */
+function buildRod(cyl, materials, off) {
   const g = new THREE.Group();
   g.name = `rod-cyl${cyl.num}`;
   const put = (name, geo, mat) => {
@@ -306,20 +320,22 @@ function buildRod(cyl, materials) {
     g.add(m);
     return m;
   };
-  // canonical: big end centre at origin (axis = world X = pin axis),
-  // small end at (0, rod.length, 0); the group transform aims it per frame.
+  const skew = (geo) => {
+    geo.applyMatrix4(new THREE.Matrix4().set(1, -off / R.length, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+    return geo;
+  };
   put(`rod-cyl${cyl.num}-big`, latheX(ringX(R.bigEndRadius, C.pinRadius + 0.05, -0.65, 0.65), 36), materials.rodSteel);
   put(`rod-cyl${cyl.num}-parting`, latheX(ringX(R.bigEndRadius + 0.06, R.bigEndRadius - 0.05, -0.66, 0.66), 36), materials.fastenerDark);
   put(`rod-cyl${cyl.num}-bolt+`, worldBox(-0.3, 0.3, -2.6, -1.4, 2.1, 3.1, 0.12), materials.fastenerDark);
   put(`rod-cyl${cyl.num}-bolt-`, worldBox(-0.3, 0.3, -2.6, -1.4, -3.1, -2.1, 0.12), materials.fastenerDark);
-  put(`rod-cyl${cyl.num}-beam`, worldBox(-0.65, 0.65, 2.9, 8.2, -1.2, 1.2, 0.3), materials.rodSteel);
-  put(`rod-cyl${cyl.num}-beam2`, worldBox(-0.5, 0.5, 7.5, 13.0, -0.75, 0.75, 0.25), materials.rodSteel);
+  put(`rod-cyl${cyl.num}-beam`, skew(worldBox(-0.65, 0.65, 2.9, 8.2, -1.2, 1.2, 0.3)), materials.rodSteel);
+  put(`rod-cyl${cyl.num}-beam2`, skew(worldBox(-0.5, 0.5, 7.5, 13.0, -0.75, 0.75, 0.25)), materials.rodSteel);
   const small = put(
     `rod-cyl${cyl.num}-small`,
     latheX(ringX(R.smallEndRadius + 0.45, R.smallEndRadius - 0.2, -0.55, 0.55), 32),
     materials.rodSteel
   );
-  small.geometry.translate(0, R.length, 0);
+  small.geometry.translate(-off, R.length, 0);
   return g;
 }
 
@@ -389,12 +405,15 @@ export function createCranktrain(materials, variantId = SPEC.build.variant) {
   const rods = [];
   const pistons = [];
   for (const cyl of SPEC.cylinders) {
-    const rod = buildRod(cyl, materials);
+    // two rods share one pin: each stands off the pin centre by the published
+    // SPEC.rod.pinOffCm, and test/oil.test.mjs reads this placement back off the tree.
+    // The same number is baked into the rod part itself, so its small end reaches the
+    // piston pin at the station instead of standing beside it (issue #90).
+    const off = (cyl.bank === 'R' ? 1 : -1) * SPEC.rod.pinOffCm;
+    const rod = buildRod(cyl, materials, off);
     const piston = buildPiston(cyl, materials);
     group.add(rod, piston);
-    // two rods share one pin: each stands off the pin centre by the published
-    // SPEC.rod.pinOffCm, and test/oil.test.mjs reads this placement back off the tree
-    rods.push({ cyl, rod, off: (cyl.bank === 'R' ? 1 : -1) * SPEC.rod.pinOffCm });
+    rods.push({ cyl, rod, off });
     pistons.push({ cyl, piston });
   }
 
@@ -409,6 +428,11 @@ export function createCranktrain(materials, variantId = SPEC.build.variant) {
     for (const { cyl, rod, off } of rods) {
       const cp = crankPinPoint(cyl, theta);
       const pp = pistonPinPoint(cyl, theta);
+      // This rod's own big end stands at cp.x + off, and the part is built carrying its small
+      // end back by that same off (issue #90), so turning it about world X - the axis both
+      // bores run on - along this in-plane direction lands the drawn small end exactly on the
+      // piston pin, which test/cranktrain.test.mjs measures there. A straight part aimed along
+      // this vector left the drawn small end 0.7000 cm beside the pin (tmp/v8-90-red.out).
       d.set(pp.x - cp.x, pp.y - cp.y, pp.z - cp.z).normalize();
       rod.position.set(cp.x + off, cp.y, cp.z);
       rod.quaternion.setFromUnitVectors(Y_AXIS, d);

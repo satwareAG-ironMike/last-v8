@@ -197,6 +197,27 @@ function eachVertex(mesh, fn) {
   }
 }
 
+// Reads a drawn part's centre off its own vertices. A law that aims a part at a pin has to
+// read the part that lands on the pin, not the point the group transform is built from: a
+// rod's typed canonical small end at (0, rod.length, 0) sat exactly on the piston pin while
+// the DRAWN small end stood 0.7000 cm beside it, and two gates reported it seated (issue #90;
+// tmp/v8-90-measure.out reads both probes side by side).
+const drawnCentre = (group, name) => {
+  const m = group.getObjectByName(name);
+  assert.ok(m, `the drawn tree has no ${name} to measure`);
+  m.updateWorldMatrix(true, true);
+  return new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+};
+
+// Issue #90's aim laws: AIM_EPS is 1e-5 cm. A mesh point is stored as a float32, whose step at
+// the 16.5 cm station is 1.9e-6 cm, so nothing read off the drawn tree can be pinned closer;
+// the worst residual over the 64 rod poses these laws walk is 4.5e-9 cm (tmp/v8-90-measure.out),
+// and the defect they refuse is 0.7000 cm - five orders above the bound they hold to.
+// AIM_THETAS spreads the cycle: 0 and 180 are cyl 1/6 TDC and BDC, 90 and 271 sit mid-stroke
+// on the cross-plane throws, 37/123/315/359 are not multiples of 90 at all.
+const AIM_EPS = 1e-5;
+const AIM_THETAS = [0, 37, 90, 123, 180, 271, 315, 359];
+
 test('crank solids: counterweights inside the bay at r <= counterRadius, mains at r <= mainRadius', async () => {
   const { group } = await buildCranktrain();
   const crank = group.getObjectByName('crank');
@@ -296,13 +317,16 @@ test('pistons and rods track timing.js exactly at an arbitrary crank angle', asy
     assert.ok(Math.abs(Math.abs(off) - 0.7) < 1e-6, `cyl ${cyl.num}: rod offset on pin = ${off}`);
     assert.ok((cyl.bank === 'R') === (off > 0), `cyl ${cyl.num}: rod sits on the wrong side`);
 
-    // rod small end sits ON the shared pin: piston pin y/z exactly, laterally
-    // offset by its bank side (bank R +0.7, bank L -0.7 along the pin axis)
-    const small = new THREE.Vector3(0, SPEC.rod.length, 0).applyQuaternion(rod.quaternion).add(rod.position);
-    assert.ok(Math.abs(small.x - (pp.x + off)) < EPS,
-      `cyl ${cyl.num}: small end x=${small.x}, expected ${pp.x + off} on the pin`);
-    assert.ok(Math.abs(small.y - pp.y) < EPS && Math.abs(small.z - pp.z) < EPS,
-      `cyl ${cyl.num}: small end ${small.toArray()} off the piston pin axis ${[pp.y, pp.z]}`);
+    // rod small end sits ON the piston pin it shares, read off the drawn small-end boss.
+    // The probe here used to transform the typed canonical point (0, rod.length, 0) and
+    // expected it at pp.x + off, which is how a small end standing 0.7000 cm beside the pin
+    // was reported seated through two gates (issue #90; tmp/v8-90-measure.out).
+    const small = drawnCentre(group, `rod-cyl${cyl.num}-small`);
+    const xyz = (v) => v.map((n) => n.toFixed(4)).join(', ');
+    assert.ok(
+      Math.abs(small.x - pp.x) < EPS && Math.abs(small.y - pp.y) < EPS && Math.abs(small.z - pp.z) < EPS,
+      `cyl ${cyl.num}: small end ${xyz(small.toArray())} off the piston pin ${xyz([pp.x, pp.y, pp.z])}`
+    );
   }
 });
 
@@ -326,7 +350,71 @@ test('rod big/small end BOSS MESHES physically sit on the crankpin and piston pi
     const cS = bbS.getCenter(new THREE.Vector3());
     const rS = Math.hypot(cS.y - pp.y, cS.z - pp.z);
     assert.ok(rS < 0.02, `cyl ${cyl.num}: small-end boss centre r=${rS.toFixed(3)} off piston pin`);
-    assert.ok(cS.x >= pp.x - 2.9 && cS.x <= pp.x + 2.9, `cyl ${cyl.num}: small end off the pin span`);
+    // and along the pin: the pin is a bore through the piston at this cylinder's station, so a
+    // boss centre stood off in x is beside it, not on it. The +/- 2.9 pin-width window this law
+    // used to allow is exactly the blindness issue #90 names - it passed a 0.7000 cm miss.
+    assert.ok(Math.abs(cS.x - pp.x) < 0.02,
+      `cyl ${cyl.num}: small-end boss centre x=${cS.x.toFixed(4)} stands ${(cS.x - pp.x).toFixed(4)} cm off its piston pin at x ${pp.x} - beside the pin, not on it`);
+  }
+});
+
+// ---- issue #90: a drawn rod reaches the piston pin its own big end stands on -------------
+//
+// Two rods share one crank pin, each stood off the pin centre by SPEC.rod.pinOffCm along that
+// pin, and each small end runs on its own piston pin, which stands on the throw's own plane at
+// the cylinder station. So one rod's own axis is the line from its big end centre to that
+// piston pin, and the geometry says what that line has to be: hypot(length, pinOffCm) =
+// 14.5169 cm long, asin(pinOffCm / span) = 2.7639 deg off the bore axis. tmp/v8-90-measure.mjs
+// -> tmp/v8-90-measure.out reads exactly that off the drawn tree, on all 8 rods at all 8 angles
+// below; tmp/v8-90-red.out is the same tree before the fix, where the small end stood 0.7000 cm
+// off its piston pin while the old typed probe reported it seated - the issue's table,
+// re-measured here. The published span is SPEC.rod.spanCm, derived from the same length and
+// offset in src/engine/spec.js, so the renderer draws a rod the engine owns instead of
+// inventing a second length.
+test('rods: every drawn rod lands its own small end on the piston pin it shares, at the published span', async () => {
+  const { group, update } = await buildCranktrain();
+  for (const theta of AIM_THETAS) {
+    update(theta);
+    for (const cyl of SPEC.cylinders) {
+      const pp = pistonPinPoint(cyl, theta);
+      const pin = new THREE.Vector3(pp.x, pp.y, pp.z);
+      const rod = group.getObjectByName(`rod-cyl${cyl.num}`);
+      assert.ok(rod, `cyl ${cyl.num}: the tree draws no rod group`);
+      rod.updateWorldMatrix(true, true);
+      const big = new THREE.Vector3().setFromMatrixPosition(rod.matrixWorld); // the big-end bore centre
+      const small = drawnCentre(group, `rod-cyl${cyl.num}-small`);
+      const gap = small.distanceTo(pin);
+      assert.ok(gap < AIM_EPS,
+        `cyl ${cyl.num} (${cyl.bank} bank) at crank ${theta}: its drawn small end stands ${gap.toFixed(4)} cm off the piston pin it shares at x ${pp.x}, y ${pp.y.toFixed(4)}, z ${pp.z.toFixed(4)}; its own big end is at x ${(pp.x + (cyl.bank === 'R' ? 1 : -1) * SPEC.rod.pinOffCm).toFixed(4)}, so the rod was aimed from the pin axis instead of from that big end (issue #90)`);
+      const span = big.distanceTo(pin);
+      assert.ok(Math.abs(span - SPEC.rod.spanCm) < AIM_EPS,
+        `cyl ${cyl.num} at crank ${theta}: its big-end centre to piston-pin span measures ${span.toFixed(4)} cm, not the published SPEC.rod.spanCm ${SPEC.rod.spanCm.toFixed(4)} = hypot(rod.length ${SPEC.rod.length}, rod.pinOffCm ${SPEC.rod.pinOffCm})`);
+      assert.ok(Math.abs(small.distanceTo(big) - span) < AIM_EPS,
+        `cyl ${cyl.num} at crank ${theta}: the distance between its own two eyes is ${small.distanceTo(big).toFixed(4)} cm while its big end to its piston pin measures ${span.toFixed(4)} cm - a rod is a rigid part, so it cannot reach both as the crank turns`);
+    }
+  }
+});
+
+// The rod reaches its pin by skewing, the way a side-by-side rod does: its eyes stay bored
+// along the pin axes, because a bore that runs on a pin cannot stand at an angle to it. The
+// transverse terms of a rotation about world X are exactly 0 (tmp/v8-90-measure.out reads
+// 0.000e+0 deg), so 1e-12 of the unit axis refuses the 2.7639 deg (4.8e-2) tilt that aiming
+// the whole rod at the piston pin with one free quaternion would draw.
+test('rods: a rod reaches its piston pin by skew, not by tilting its bores off the pins they run on', async () => {
+  const { group, update } = await buildCranktrain();
+  for (const theta of AIM_THETAS) {
+    update(theta);
+    for (const cyl of SPEC.cylinders) {
+      for (const eye of ['big', 'small']) {
+        const m = group.getObjectByName(`rod-cyl${cyl.num}-${eye}`);
+        assert.ok(m, `cyl ${cyl.num}: the tree draws no ${eye}-end boss`);
+        m.updateWorldMatrix(true, true);
+        const e = m.matrixWorld.elements;
+        const transverse = Math.hypot(e[1], e[2]); // the image of local +X off world X
+        assert.ok(transverse < 1e-12,
+          `cyl ${cyl.num} at crank ${theta}: its ${eye}-end bore stands ${transverse.toExponential(3)} of a unit vector off world X, the pin axis it runs on; only the beam skews (issue #90)`);
+      }
+    }
   }
 });
 
