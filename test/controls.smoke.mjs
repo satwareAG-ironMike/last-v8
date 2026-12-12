@@ -23,6 +23,25 @@ import { join } from 'node:path';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const r2 = (n) => +n.toFixed(2);
 
+// Issue #99: budgets for the pinned SwiftShader page, MEASURED not typed. Slice 8R
+// (71cbad3) pinned `--use-gl=angle --use-angle=swiftshader` in test/support/browser.mjs
+// so row P1-G6's pixel floors measure the backend CI has (issue #91); that pin took the
+// page from ~650 frames per script position to ~104, and every budget this file derived
+// on the old page became a stopwatch the pinned page cannot stop in time. Measured on
+// the pinned page, two launches 2026-12-12 with 1-min load 15..16 at start
+// (tmp/v8-8m-smoke-m2.out, tmp/v8-8m-smoke-m3.out):
+//   settle 'apart'    worst 19 994 ms   settle 'together'  worst 37 727 ms
+//   one animation frame  ~790 ms (31 590 ms / 40 frames; 4 769 ms / 6; 7 938 ms / 10)
+// Both budgets sit at coverage 2 above the slowest landing, and every refusal names
+// what it counted (the discipline of issue #96). The gate passed a full run at
+// load 15.75 with these budgets (tmp/v8-8m-smoke-final.out: CONTROLS OK, exit 0).
+const FRAME_MS = 1600; // 2x the slowest measured frame on the pinned backend
+const SETTLE = {
+  pollMs: 100,
+  apartMs: 40000,   // 2 x the slowest measured separation (19 994 ms)
+  togetherMs: 80000, // 2 x the slowest measured collapse (37 727 ms)
+};
+
 /** One keyboard press, down and up, as a real key event on the focused element. */
 const KEYS = {
   w: ['w', 'KeyW', 87],
@@ -126,7 +145,7 @@ try {
       const r = await rectOf(sel);
       if (!r) throw new Error(`control ${sel} is not in the page`);
       await clickAt(r.x, r.y);
-      await sleep(120);
+      await oneFrame(); // the panel redraws its labels and aria state in the frame loop (issue #99)
       return r;
     };
     const pressKey = async (name) => {
@@ -141,7 +160,7 @@ try {
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
       await sleep(ms);
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
-      await sleep(120);
+      await oneFrame(); // one frame so the readout a later snap takes is this key's, not the last frame's (issue #99)
     };
     // The page's own viewport, measured rather than assumed, so a canvas gesture
     // lands where the user's cursor would land.
@@ -182,7 +201,9 @@ try {
     };
     /** Wait for the damped easing to finish on the page's own clock. */
     const settle = async (want) => {
-      for (let i = 0; i < 140; i++) {
+      const budgetMs = want === 'apart' ? SETTLE.apartMs : SETTLE.togetherMs;
+      const t0 = Date.now();
+      for (let i = 0; i < budgetMs / SETTLE.pollMs; i++) {
         const v = JSON.parse(await evalJs('JSON.stringify(window.__v8.viewState())'));
         // The easing is exponential (fraction += (goal-fraction)*k, SPEC.view.damping
         // 9/s): a goal of 1 is approached, never snapped. Reading the hoist at
@@ -190,20 +211,40 @@ try {
         // sampling a view that was still travelling. 1e-6 is the view's own residual.
         const done = want === 'apart' ? 1 - v.fraction < 1e-6 && v.moved > 0 : v.fraction === 0 && v.moved === 0;
         if (done) return v;
-        await sleep(100);
+        await sleep(SETTLE.pollMs);
       }
-      throw new Error(`the ${want === 'apart' ? 'separation' : 'collapse'} did not settle to 1e-6 within 14 s`);
+      const last = JSON.parse(await evalJs('JSON.stringify(window.__v8.viewState())'));
+      const polls = budgetMs / SETTLE.pollMs;
+      throw new Error(`the ${want === 'apart' ? 'separation' : 'collapse'} did not settle to 1e-6 within `
+        + `${budgetMs} ms (${polls} polls of ${SETTLE.pollMs} ms; residual ${want === 'apart' ? 1 - last.fraction : last.fraction} after ${Date.now() - t0} ms `
+        + `on the pinned backend - budget per the SETTLE block, issue #99)`);
     };
     /** Let the page run N real animation frames: the loop repaints the crank poses
      * and the HUD on its own clock, so a measurement taken between frames is not a
      * measurement of what the user sees. */
     const breathe = async (frames = 40) => {
       const from = await evalJs('window.__v8.frameCount()');
-      for (let i = 0; i < 60; i++) {
+      const budgetMs = frames * FRAME_MS;
+      for (let i = 0; i < budgetMs / 150; i++) {
         await sleep(150);
         if ((await evalJs('window.__v8.frameCount()')) - from >= frames) return;
       }
-      throw new Error(`the page produced fewer than ${frames} animation frames in 9 s`);
+      const landed = (await evalJs('window.__v8.frameCount()')) - from;
+      throw new Error(`the page produced ${landed} of ${frames} animation frames inside ${budgetMs} ms `
+        + `on the pinned backend - budget per the FRAME_MS measurement, issue #99`);
+    };
+    /** One real frame after an interaction: the panel syncs its DOM readouts inside the
+     * frame loop, so on the pinned page (a frame is ~790 ms, issue #99) a wall-clock
+     * sleep of 120 ms reads the DOM of a click the loop has not yet redrawn. Waiting
+     * one frameCount advance is the frame-based form of what those sleeps approximated
+     * on the 60 fps page these budgets were cut on. */
+    const oneFrame = async () => {
+      const from = await evalJs('window.__v8.frameCount()');
+      for (let i = 0; i < FRAME_MS / 100; i++) {
+        await sleep(100);
+        if ((await evalJs('window.__v8.frameCount()')) - from >= 1) return;
+      }
+      throw new Error(`the page painted no animation frame inside ${FRAME_MS} ms on the pinned backend (issue #99)`);
     };
 
     const version = await evalJs('window.__v8.version');
@@ -312,12 +353,12 @@ try {
     if (atMin.running !== true) bad.push('running the slider stopped the engine');
     // the clamp is the authority: whatever the code sets, the panel shows that
     await evalJs('window.__v8.setRpm(99999); "ok"');
-    await sleep(200);
+    await oneFrame();
     const clamped = await snap('7 setRpm(99999) clamped');
     if (clamped.stateRpm !== published[1] || clamped.rpm !== published[1])
       bad.push(`setRpm(99999): state ${clamped.stateRpm}, slider shows ${clamped.rpm} - the panel must echo the clamp`);
     await evalJs('window.__v8.setRpm(1800); "ok"');
-    await sleep(200);
+    await oneFrame();
 
     // ---- movement keys must not fire out of a form field --------------------
     const beforeLeak = (await snap('8 before the WASD leak test')).pose;
@@ -853,7 +894,7 @@ try {
     await clickControl('#btn-clear');
     const blankMenu = await snap('24a the menu after CLEAR');
     await evalJs(`window.__v8.inspect(${JSON.stringify(commanded)}); "ok"`);
-    await sleep(700); // several frames of panel.sync(), no menu code involved
+    await breathe(3); // several frames of panel.sync(), no menu code involved - counted in frames (issue #99)
     const followed = await snap('24b an inspection commanded through the published setter');
     if (followed.view.inspected !== commanded)
       bad.push(`the view is inspecting ${followed.view.inspected}, the published setter was told ${commanded}`);
@@ -1024,7 +1065,7 @@ try {
      */
     const loadLaw = async (tag, rpm, throttle) => {
       await evalJs(`window.__v8.setRpm(${rpm}); window.__v8.setThrottle(${throttle}); "ok"`);
-      await sleep(240); // several panel.sync() frames, so the readout is the authority's own value
+      await oneFrame(); // the readout must be a frame painted AFTER the setter, not the last one before it (issue #99)
       const shown = JSON.parse(
         await evalJs(
           `JSON.stringify((() => { const v = window.__v8; const e = document.getElementById('advance-out'); return { line: e ? e.textContent : null, live: v.state.advance(), rpm: v.state.rpm, throttle: v.state.throttle }; })())`
@@ -1096,17 +1137,17 @@ try {
       if (atCeil.stateThrottle !== loadHi) bad.push(`the End key left the load at ${atCeil.stateThrottle} %, the published ceiling is ${loadHi} %`);
       if (atCeil.running !== false) bad.push('the load control started the engine on its own');
       await evalJs('window.__v8.setThrottle(99999); "ok"');
-      await sleep(200);
+      await oneFrame();
       const clampedLoad = await snap('29e setThrottle(99999) clamped');
       if (clampedLoad.stateThrottle !== loadHi || clampedLoad.throttle !== loadHi)
         bad.push(`setThrottle(99999): state ${clampedLoad.stateThrottle} %, the control shows ${clampedLoad.throttle} % - the panel must echo the clamp`);
       await evalJs('window.__v8.setThrottle(-25); "ok"');
-      await sleep(200);
+      await oneFrame();
       const clampedLow = await snap('29f setThrottle(-25) clamped');
       if (clampedLow.stateThrottle !== loadLo || clampedLow.throttle !== loadLo)
         bad.push(`setThrottle(-25): state ${clampedLow.stateThrottle} %, the control shows ${clampedLow.throttle} %`);
       await evalJs(`window.__v8.setThrottle(${start.stateThrottle}); "ok"`);
-      await sleep(200);
+      await oneFrame(); // the readout syncs inside the frame loop (issue #99)
       const echoed = await snap('29g the widget follows a load the widget never touched');
       if (echoed.throttle !== start.stateThrottle || echoed.stateThrottle !== start.stateThrottle)
         bad.push(`a load written through the exported setter left the control at ${echoed.throttle} % and the state at ${echoed.stateThrottle} % - the panel holds no load of its own`);
@@ -1138,11 +1179,15 @@ try {
       await evalJs(
         `(() => { window.__pulse = { on: false, at: [] }; window.__v8.state.onFire((c, at) => { if (window.__pulse.on && c.num === 1) window.__pulse.at.push(at); }); return 'armed'; })()`
       );
-      /** Let the animation loop's own clock turn the crank and read the pulses back. */
+      /** Let the animation loop's own clock turn the crank and read the pulses back.
+       * The window is counted in FRAMES, not wall time: the sim advances on real dt,
+       * but a pulse can only be recorded inside a painted frame, and a frame is
+       * ~790 ms on the pinned backend (issue #99; a 900 ms wall window caught 0-1
+       * pulses where 4 frames guarantee at least 3 x 1152 deg of travel). */
       const pulseRun = async (tag) => {
         await breathe(6); // frames on the new operating point before the window opens
         await evalJs('window.__pulse.at.length = 0; window.__pulse.on = true; "open"');
-        await sleep(900); // 900 ms at this rpm is well over two 720 deg cycles of cylinder 1
+        await breathe(4); // >= 4 frames: 1200 rpm x 6 deg/s x the frame budget is many 720 deg cycles of cylinder 1
         await evalJs('window.__pulse.on = false; "closed"');
         const read = JSON.parse(
           await evalJs(
@@ -1157,11 +1202,11 @@ try {
         note(`${' '.repeat(42)}sparkAngle() publishes ${authority.want.toFixed(2)}° - powerTDC ${authority.powerTDC} - total ${authority.total}° - vacuum term ${authority.vacuum}° at ${authority.kpa.toFixed(2)} kPa`);
         if (!read.running) bad.push(`${tag}: the engine was not running, so the scene published no firing pulse to measure`);
         // A fixed operating point fires this cylinder at the SAME crank angle every
-        // 720 degrees, so the proof the window is long enough is the pulse count: at
-        // this rpm 900 ms spans ${} more than one cycle, and one pulse would mean the
-        // measurement never left a single cycle.
+        // 720 degrees, so the proof the window is long enough is the pulse count: the
+        // four-frame window spans many cycles at this rpm, and one pulse would mean
+        // the measurement never left a single cycle.
         if (read.at.length < 2)
-          bad.push(`${tag}: the live scene produced ${read.at.length} pulse of cylinder 1 in 900 ms at ${read.rpm} rpm, too few to judge a crank-degree schedule`);
+          bad.push(`${tag}: the live scene produced ${read.at.length} pulse of cylinder 1 in the four-frame window at ${read.rpm} rpm, too few to judge a crank-degree schedule`);
         if (distinct.length !== 1)
           bad.push(`${tag}: one operating point produced ${distinct.length} different crank angles for cylinder 1 (${distinct.join(', ')}), so the scene is not holding a fixed schedule at ${read.rpm} rpm and ${read.load} % load`);
         return { ...read, authority };
