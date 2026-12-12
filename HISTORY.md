@@ -68,8 +68,10 @@ rod small end sits outside it.
 `A1-G10`): each complaint in the reviewer's own words, the row that closed it, what this head
 measures, and the grade against the `3-` the review gave - with the things it does not claim stated
 beside the target. Row `A1-G9`, the plan to have Michael re-ask the original challenger for a grade,
-was withdrawn as an option by the owner on 2026-12-03 and stays open only as declared-pending manual
-evidence.
+was withdrawn as an option by the owner on 2026-12-03; the reviewer's grade arrived anyway and the
+owner reported it on 2026-12-12 - "@Bassmaster187 is b+" - so the row closed on that manual report,
+keeping the reviewer's letter grade and the rubric's self-assessed `2+` side by side without
+mapping one scale onto the other.
 
 ## Acceptance follow-up
 
