@@ -13,11 +13,13 @@ re-checked by `test/grade.test.mjs`, which refuses a rubric line whose number it
 longer produces. No number in this file is hand-copied from a transcript (AGENTS.md
 generated-drift rule, taught the hard way in row A1-G8).
 
-The grade itself is self-assessed. The manual route row `A1-G9` names - Michael re-asking
+The grade below was self-assessed. The manual route row `A1-G9` names - Michael re-asking
 @Bassmaster187 for a grade on the `v8.0.0` cutaway - was withdrawn by the owner on 2026-12-03
-("A1-G9 ... is not an option"), so row `A1-G9` stays open as declared-pending manual evidence
-and the answer to the grade question is this rubric: each complaint, the row that closed it, and
-what the build measures.
+("A1-G9 ... is not an option"), so this rubric became the answer in its place: each complaint,
+the row that closed it, and what the build measures. That stand-in no longer stands alone: the
+reviewer's own grade arrived and the owner reported it on 2026-12-12, so row `A1-G9` (closed:
+owner-reported grade, 2026-12-12) now carries a number of its own while this rubric keeps the
+measured trail that answers each complaint.
 
 ## 1. "that is not what an engine block looks like, and you also could not build cooling of the engine block this way"
 
@@ -172,6 +174,12 @@ points at a closed gate row with a runnable oracle and recorded runs - `A1-G2` (
 bearings), `A1-G6` (closed: casting, jackets, passages, inspectable census) - plus `A1-G1` (closed:
 no follower-face penetration over a full 720 deg in both variants).
 
+Both grades, side by side, each in its own scale: this rubric self-assesses `2+` against the
+review's `3-` at `v1.0.0`, and the reviewer's own re-grade is B+ - the owner reported it on
+2026-12-12, verbatim "@Bassmaster187 is b+". B+ is a letter grade; `2+` and `3-` are the scale
+the review itself used in November. This section states the two side by side and claims no
+arithmetic mapping one scale onto the other.
+
 What this rubric does not claim, stated where the target grade sits:
 
 - The screenshot evidence half of complaints 1, 5 and 6 is rows `P1-G6` (closed) and `A1-G5` (closed),
@@ -190,6 +198,8 @@ What this rubric does not claim, stated where the target grade sits:
   manufacturable *geometry* (split caps, line bores, inserts, ground profile stages), not as a
   manufacturing plan.
 
-Row `A1-G9` (open: Michael re-asking @Bassmaster187) was withdrawn as an option by the owner's
-instruction of 2026-12-03 and stays as declared-pending manual evidence. This rubric is the
-answer in its place.
+Row `A1-G9` (closed: the reviewer's grade arrived and the owner reported it, 2026-12-12) was
+withdrawn as an option by the owner's instruction of 2026-12-03; the grade arrived anyway, the
+owner's report stands as the row's manual evidence, and the row claims nothing beyond that
+report. This rubric stays as the measured answer to each complaint: it is the gate, B+ is the
+reviewer's own number, and the two are kept apart on purpose.
