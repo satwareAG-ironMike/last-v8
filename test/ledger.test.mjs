@@ -19,7 +19,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -273,4 +273,49 @@ test('scripts/ledger-run.sh strips the duration node prints beside a # TODO or #
   assert.match(tap.text, /^ok 2 - t # TODO$/m, `the TAP-shaped record lost its todo marker:\n${tap.text}`);
   assert.match(tap.text, /^ok 3 - s # SKIP$/m, `the TAP-shaped record lost its skip marker:\n${tap.text}`);
   assert.ok(!/duration_ms/.test(tap.text), 'a TAP-shaped record kept node duration_ms lines');
+});
+
+// Issue #63, measured: `bash scripts/ledger-audit.mjs` ran the JavaScript as shell; the
+// `import` line resolved to /usr/bin/import (ImageMagick) and the pipeline hung for
+// 18 minutes producing nothing. Every .mjs gate tool must name its interpreter and make
+// the wrong one fail at parse time, before any body line can execute.
+test('every scripts/*.mjs names node and refuses bash at parse time (issue #63)', () => {
+  const dir = join(import.meta.dirname, '..', 'scripts');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort();
+  assert.ok(files.length >= 3, `scripts/ holds ${files.length} .mjs files; the audited gate tools are three or more`);
+  for (const f of files) {
+    const p = join(dir, f);
+    const text = readFileSync(p, 'utf8');
+    assert.equal(text.split('\n')[0], '#!/usr/bin/env node',
+      `${f} does not name its interpreter, so "bash scripts/${f}" stays a live way to run its lines as shell (issue #63)`);
+    assert.ok(statSync(p).mode & 0o111, `${f} is not executable, so its shebang is unreadable by anyone who runs it directly (issue #63)`);
+    assert.match(text, /^if \(process\.env\.BASH_VERSION === '__bash-is-interpreting-me__'\) \{$/m,
+      `${f} carries no parse-time trip line beside its shebang (issue #63)`);
+    assert.ok(!/^if \(process\.env\.BASH_VERSION\) \{$/m.test(text),
+      `${f} refuses on bare BASH_VERSION truthiness: the GitHub Actions runner EXPORTS BASH_VERSION, so that check ` +
+      `refuses every legitimate node run in CI (measured: env BASH_VERSION=5.2.15 node scripts/ledger-audit.mjs ` +
+      `exited 2 with the naive guard); the trip line must compare against a sentinel no tool sets (issue #63)`);
+    assert.ok(!text.slice(0, text.indexOf('if (process.env.BASH_VERSION')).includes('`'),
+      `${f}'s guard header contains a backtick: bash executes whatever it names BEFORE it reaches the trip line, ` +
+      `which is exactly how the /usr/bin/import hang happened (issue #63)`);
+    const r = spawnSync('bash', [p], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(r.status, 2,
+      `bash scripts/${f} exited ${r.status === null ? `killed on timeout (${r.error && r.error.code})` : r.status} ` +
+      `instead of a parse-time refusal within 10 s - a hung audit reads as a slow audit (issue #63):\n${r.stderr.slice(-300)}`);
+    assert.match(`${r.stderr}`, /syntax error/,
+      `bash scripts/${f} exited 2 without a parse error; the refusal must come from the trip line's shell syntax, not from an accidental failure (issue #63):\n${r.stderr.slice(-300)}`);
+  }
+  // The trip line as BEHAVIOUR, on a copy cheap enough to run: the same header over a body
+  // that marks execution, run by node with the CI runner's exported BASH_VERSION (must run),
+  // and by bash (must refuse before the body).
+  const header = readFileSync(join(dir, 'ledger-audit.mjs'), 'utf8').split('\n}\n')[0] + '\n}\n';
+  const probe = join(mkdtempSync(join(tmpdir(), 'last-v8-trip-')), 'probe.mjs');
+  writeFileSync(probe, header + "console.log('BODY-RAN');\n");
+  const ci = spawnSync(process.execPath, [probe], { encoding: 'utf8', timeout: 10000, env: { ...process.env, BASH_VERSION: '5.2.15(1)-release' } });
+  assert.equal(`${ci.stdout}${ci.stderr}`, 'BODY-RAN\n',
+    `the guard refused a node run with BASH_VERSION exported - the GitHub Actions environment, where every gate run would die (issue #63):\n${ci.stderr.slice(-300)}`);
+  const sh = spawnSync('bash', [probe], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(sh.status, 2,
+    `bash ran the probe body instead of refusing (status ${sh.status}):\n${sh.stdout}${sh.stderr.slice(-300)}`);
+  assert.ok(!sh.stdout.includes('BODY-RAN'), 'the probe body ran under bash - the trip line came too late (issue #63)');
 });
