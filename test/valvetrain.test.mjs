@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SPEC, camAxisStation, wrap360, signedAngle, endDiscFaceX } from '../src/engine/spec.js';
+import { SPEC, camAxisStation, wrap360, signedAngle, endDiscFaceX, bankUp, bankOut, camAxisBank } from '../src/engine/spec.js';
 import { bandIndexOf, chainPose, driveContract, rootRadius, wrapRadius } from '../src/engine/drive.js';
 import { engineUnits, proxyMaterials } from './support/engine-triangles.mjs';
 import {
@@ -186,26 +186,92 @@ test('A1-G6 derived for V12: a drawn lobe holds its drawn follower - the face th
   assert.ok(Math.abs(worst.off) <= 0.05, `the drawn lobe at ${worst.at} presents ${worst.face.toFixed(4)} cm toward its follower while the published follower plane stands ${worst.want.toFixed(4)} cm off the cam axis: a follower either rides the face the profile machines, or it hangs in the air, or it cuts into the nose. Issue #8's v8 row A1-G6 requires lift from the follower's own contact law and the knife-edge oracle replaced rather than left beside a no-penetration gate`);
 });
 
-test('A1-G7 derived for V12: a cam bearing is a shell under a split cap with a published running clearance and an oil hole', { todo: true }, async () => {
+// Issue #125 close-out. This is the valvetrain's own view of the cam bearing: the shaft
+// this train turns must ride the published oil film INSIDE a shell under a split cap at
+// every station it crosses. The casting-side law (test/heads.test.mjs) measures cradle,
+// cap and shell against the published stack inside each head; what this law measures is
+// the gap between the two drawn assemblies, station by station, the same gap this file
+// measured as solid iron when its audit last ran: journal 1.75 under a 2.05 sleeve,
+// 0.30 cm of material and no film at all (tmp/v12-125-base.out, the todo clause's own
+// audit line). The stack itself - journal -> film -> shell -> line bore - is published
+// once in SPEC.cam.bearing (src/engine/spec.js), and src/render/heads.js + this tree's
+// camshaft draw from it, so the law below measures, it does not restate.
+test('A1-G7 derived for V12: a cam bearing is a shell under a split cap with a published running clearance and an oil hole', async () => {
   const { group } = await buildValvetrain();
+  const heads = await buildHeads();
   group.updateMatrixWorld(true);
-  const shells = count(group, 'bearing-');
-  const caps = count(group, 'bearing-cap') + count(group, 'cap-');
-  let holes = 0;
-  group.traverse((o) => { if (o.isMesh && /oil|drilling|gallery|hole/.test(o.name)) holes++; });
-  const journal = H.camJournalRadius;
-  const brg = SPEC.cam.bearingR;
+  heads.group.updateMatrixWorld(true);
+  const B = SPEC.cam.bearing;
+  const EPS = 1e-4; // drawn-radius tolerance of this tree's split-tunnel law (baked quaternion + lathe trig)
+  let cradles = 0, caps = 0, shells = 0, drilled = 0;
+  let jrLo = Infinity, jrHi = -Infinity, worst = { off: 0, at: '' };
+  for (const bank of ['L', 'R']) for (const valve of ['intake', 'exhaust']) {
+    const up = new THREE.Vector3().fromArray(bankUp(bank));
+    const out = new THREE.Vector3().fromArray(bankOut(bank));
+    const [camA, camO] = camAxisBank(bank, valve);
+    const radial = (p) => Math.hypot(p.dot(up) - camA, p.dot(out) - camO);
+    const shaft = group.getObjectByName(`camshaft-${bank}-${valve}`);
+    assert.ok(shaft, `the drawn ${bank} ${valve} camshaft is missing: the journal is the bearing surface this row gates`);
+    // the lathe vertices stand at the journal's two ends, so the radius is read once
+    // over the shaft (a straight turned journal) and the reach is gated per station
+    const tv = new THREE.Vector3();
+    let jr = 0, xLo = Infinity, xHi = -Infinity;
+    const pos = shaft.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      tv.fromBufferAttribute(pos, i);
+      shaft.localToWorld(tv);
+      jr = Math.max(jr, radial(tv));
+      xLo = Math.min(xLo, tv.x); xHi = Math.max(xHi, tv.x);
+    }
+    jrLo = Math.min(jrLo, jr); jrHi = Math.max(jrHi, jr);
+    for (const bx of SPEC.cam.bearings) {
+      assert.ok(xLo <= bx - SPEC.cam.bearingHalf + EPS && xHi >= bx + SPEC.cam.bearingHalf - EPS,
+        `${bank} ${valve}: the drawn journal spans x ${xLo.toFixed(2)}..${xHi.toFixed(2)} and stops short of the ${SPEC.cam.bearingHalf} cm bearing width at its published station x ${bx} - a shaft that does not reach its own bearing rides on nothing`);
+      const cradle = heads.group.getObjectByName(`cradle-${bank}-${valve}-${bx}`);
+      const cap = heads.group.getObjectByName(`cap-${bank}-${valve}-${bx}`);
+      assert.ok(cradle && cap,
+        `${bank} ${valve} station x ${bx}: ${(cradle ? 1 : 0) + (cap ? 1 : 0)} of 2 tunnel halves drawn - a line-bored tunnel is a cradle in the casting under a cap that comes off, issue #8's v8 row A1-G7`);
+      cradles++; caps++;
+      for (const half of ['cap', 'cradle']) {
+        const sh = heads.group.getObjectByName(`shell-${bank}-${valve}-${bx}-${half}`);
+        assert.ok(sh, `${bank} ${valve} station x ${bx}: no ${half} shell half drawn - a bearing is a replaceable shell pressed into each half of the tunnel`);
+        shells++;
+        if (sh.userData.oilAz) drilled++;
+        const sp = sh.geometry.attributes.position;
+        let rMin = Infinity;
+        for (let i = 0; i < sp.count; i++) {
+          tv.fromBufferAttribute(sp, i);
+          sh.localToWorld(tv);
+          rMin = Math.min(rMin, radial(tv));
+        }
+        const film = rMin - jr;
+        const off = film - B.oilFilm;
+        if (Math.abs(off) > Math.abs(worst.off)) worst = { off, at: `${bank} ${valve} x ${bx} ${half}` };
+        assert.ok(Math.abs(off) < EPS,
+          `${worst.at}: the drawn journal stands ${jr.toFixed(4)} cm off its line and the drawn shell's inside face ${rMin.toFixed(4)} cm - a measured film of ${film.toFixed(4)} cm against the published ${B.oilFilm} cm. ${film <= 0 ? 'Shaft on shell: no film means the sleeve this issue measured, iron shearing iron.' : `A gap wider than the published film is the ${B.oilFilm} cm bearing floating as rattle, the shrink-fit of a different thickness.`}`);
+      }
+    }
+  }
+  assert.ok(B.oilFilm > 0 && B.oilFilm < 0.10,
+    `the bearing row publishes ${B.oilFilm} cm of running clearance: a bearing needs a published film the shaft can float on, not an iron shrink-fit (issue #125 measured 0.30 cm of material between journal and sleeve)`);
+  const stations = 2 * 2 * SPEC.cam.bearings.length;
+  assert.equal(cradles, stations, `${cradles} cradles for ${stations} published stations: every station a cam rides needs its tunnel half in the casting`);
+  assert.equal(caps, stations, `${caps} caps for ${stations} published stations: a tunnel without its cap is not line-bored and nothing comes off for the shell`);
+  assert.equal(shells, 2 * stations, `${shells} shell halves for ${stations} published stations: each tunnel carries one replaceable shell in each half`);
+  assert.equal(drilled, shells, `${drilled} of ${shells} shell halves carry the published oil azimuth (bearings.js camOilAz): a bearing without a supplied hole is not a bearing - the drawn drilling through that azimuth is gated by test/heads.test.mjs`);
   console.log(
-    `bearing audit: the drawn train carries ${shells} bearing parts, ${caps} cap parts and ${holes} oil-hole parts for 4 shafts ` +
-      `x ${SPEC.cam.bearings.length} published stations; published radii: journal ${journal}, bearing ${brg} (a ${(brg - journal).toFixed(4)} cm ` +
-      `difference, which at this thickness is solid iron, not a film)`
+    `bearing audit: ${stations} published stations (4 shafts x ${SPEC.cam.bearings.length}) carry ${cradles} cradles, ${caps} caps, ${shells} shell halves, ` +
+      `${drilled} drilled at their own cam line's published oil azimuth; the drawn journal stands ${jrLo.toFixed(4)}..${jrHi.toFixed(4)} cm off its line and the drawn ` +
+      `shells' inside faces leave a film within ${Math.abs(worst.off).toFixed(6)} cm of the published ${B.oilFilm} cm (worst at ${worst.at || 'no deviation'})`
   );
-  assert.ok(caps >= shells, `${shells} bearing parts stand with ${caps} caps: a line-bored tunnel is a shell under a split cap at every station, and issue #8's v8 row A1-G7 closes on exactly that with running clearance and an oil hole per shell`);
-  assert.ok(holes >= shells, `${holes} oil-hole parts beside ${shells} bearings: a bearing without a supplied hole is not a bearing`);
-  assert.ok(brg - journal < 0.10, `journal ${journal} under a ${brg} cm bearing is ${brg - journal} cm of material: a bearing needs a published running clearance the shaft can float on, not an iron shrink-fit`);
 });
 
-test('A1-G7 derived for V12: nothing load-bearing is bored smaller than the lobe nose it has to let through, and every lobe is kept clear of the station its shaft rides in', { todo: true }, async () => {
+// Issue #125 close-out: this clause measured clean on the V12 tree already when the
+// row's fill recorded its control (nose 2.80 through a 2.05 bore kept clear by every
+// station sitting between lobe pairs; moving one station onto 27.5 fires the overlap
+// refusal, re-measured for this slice in tmp/v12-125-nc-nose.out), so it drops its
+// `todo` and stands as the active geometry law it is.
+test('A1-G7 derived for V12: nothing load-bearing is bored smaller than the lobe nose it has to let through, and every lobe is kept clear of the station its shaft rides in', async () => {
   const { group } = await buildValvetrain();
   group.updateMatrixWorld(true);
   const nose = Math.max(...valves.map((v) => lobeProfileRadius(v, 0)));
@@ -257,6 +323,16 @@ async function buildValvetrain() {
   for (const n of ['camShaft', 'camLobe', 'bucket', 'springSteel', 'valveIntake', 'valveExhaust', 'fastenerDark', 'chainSteel'])
     mats[n] = new THREE.MeshStandardMaterial({ name: n });
   return createValvetrain(mats);
+}
+
+// the bearing law below measures across the two drawn assemblies (issue #125): the
+// shells line the head tunnels, so the head tree has to stand beside the shaft tree.
+async function buildHeads() {
+  const { createHeads } = await import('../src/render/heads.js');
+  const mats = {};
+  for (const n of ['castAluminumHead', 'copperGasket', 'fastenerSteel', 'bearingShell',
+    'valveIntake', 'valveExhaust', 'chainSteel']) mats[n] = new THREE.MeshStandardMaterial({ name: n });
+  return createHeads(mats);
 }
 
 function count(group, prefix) {

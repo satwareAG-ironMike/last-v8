@@ -825,6 +825,30 @@ evidence.
  output-sha256=088eab535cc6cc2e135627c795be715426a80243dbb21f3c2b5789488551f3d3: the 2N-4 rung re-routes the gallery
  into the drum side walls and feeds the gallery from there.
 
+  RE-STATED ADDITIVELY at the issue #125 close-out slice: the two drawn cam-shell clauses named
+  above dropped their `todo` and stand ACTIVE. What blocked them was the derivation this slice
+  closes: the bearing clause no longer compares the journal against the line-bore radius - the
+  0.30 cm of "solid iron" its audit printed while it was still a `todo` (tmp/v12-125-base.out
+  output-sha256=c593f8840d32b1f78a7ab26f96a9a0f9f2427c0a1e0fda2583f435f6197bba0f) - it measures the gap
+  BETWEEN the two drawn assemblies: at each of the 36 published stations (4 shafts x 9) the drawn
+  journal radius, the drawn shells' inside faces against the published `oilFilm`, a cradle and cap
+  pair, and two shell halves drilled at their own cam line's published oil azimuth
+  (test/valvetrain.test.mjs). The row's own `CHECK` re-run at this head prints tests 45 pass 44
+  fail 0 todo 1 (tmp/v12-125-check.out
+  output-sha256=e2bfce3785049e8fc70ad3e114eba9493909cfe31199437d190f3762362ecb65), the clause file
+  itself tests 13 pass 13 fail 0 todo 0 (tmp/v12-125-green3.out
+  output-sha256=501581afef6c12ef29541ff65a3e3753486f317562bbb7021b3fd74989c72017). The bites were
+  re-measured on this tree: drawing the journal 0.30 cm fatter refuses "Shaft on shell"
+  (tmp/v12-125-nc-shaft.out output-sha256=eef333edbbb5634039f5fb9df7ef22eccfdb810ddcc67c32dffee31240488d13),
+  publishing a 0 cm film refuses "a bearing needs a published film the shaft can float on, not an
+  iron shrink-fit" (tmp/v12-125-nc-film.out
+  output-sha256=e2ef2db501d7293adf3e5634de886d4731b256934d0d11adf3a5af7e6248a0be), and moving one
+  bearing station onto lobe station 27.5 fires the nose clause's refusal "bearing 27.5 and lobe
+  station 27.5 overlap by 2.40 cm" (tmp/v12-125-nc-nose.out
+  output-sha256=0f1431e8af55466455e1001ec47029fe2fceac0c0cba73cac77c71159bb91e53), the same message
+  the 2A-era control printed. One clause of this row's `CHECK` stays declared pending: the
+  through-crank rod-feed drillings in test/oil.test.mjs.
+
 
 
 - [x] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
