@@ -297,9 +297,11 @@ function blockParts(id) {
       // so the bore cannot reach them and they keep their flat cast top.
       for (const sgn of [1, -1]) {
         const [ly0, ly1] = sgn > 0 ? [OHV.skirtInboardY, OHV.skirtHalfY] : [-OHV.skirtHalfY, -OHV.skirtInboardY];
-        push(`main-neck-x${c}${sgn > 0 ? '+' : '-'}`, (p) => Math.abs(p[0] - c) <= 0.8 + EPS
-          && p[1] >= ly0 - EPS && p[1] <= ly1 + EPS
-          && p[2] >= OHV.skirtCornerZ - EPS && p[2] <= SHELL_TOP + EPS,
+        // Issue #87: these legs are drawn with worldBox(...,0.2), a RoundedBoxGeometry
+        // whose every edge is rounded at 0.20 cm, so the cast carries no iron in the
+        // quarter-cylinder outside each edge fillet. The map says the same thing the
+        // drawing says: inside the box AND outside every edge's fillet cut.
+        push(`main-neck-x${c}${sgn > 0 ? '+' : '-'}`, filletWorld(c - 0.8, c + 0.8, ly0, ly1, OHV.skirtCornerZ, SHELL_TOP, 0.2),
           claimWorld(c - 0.8, c + 0.8, ly0, ly1, OHV.skirtCornerZ, SHELL_TOP));
       }
       const crownZ = -(OHV.belowCrankCm - OHV.tunnelWallR); // the cast crown of the tunnel
@@ -453,6 +455,23 @@ function worldSpan(meshes) {
  *   planes    a merged casting: the machined bank planes its faces stand on
  */
 const claimWorld = (x0, x1, y0, y1, z0, z1) => ({ frame: 'world', x0, x1, y0, y1, z0, z1 });
+// Exact membership of src/render/parts.js worldBox(x0,x1,y0,y1,z0,z1,r): a
+// RoundedBoxGeometry with every edge rounded at r = min(fillet, 0.45 x the shortest
+// dim) (issue #87). A point is iron iff it is inside the box and, at every edge pair
+// of faces, stays inside that edge's quarter cylinder: the fillet machines the corner
+// away exactly where (r - d1)^2 + (r - d2)^2 > r^2.
+const filletWorld = (x0, x1, y0, y1, z0, z1, fillet) => {
+  const r = Math.min(fillet, 0.45 * Math.min(x1 - x0, y1 - y0, z1 - z0));
+  if (r <= 0.01) return (p) => p[0] >= x0 - EPS && p[0] <= x1 + EPS && p[1] >= y0 - EPS && p[1] <= y1 + EPS
+    && p[2] >= z0 - EPS && p[2] <= z1 + EPS;
+  return (p) => {
+    if (p[0] < x0 - EPS || p[0] > x1 + EPS || p[1] < y0 - EPS || p[1] > y1 + EPS || p[2] < z0 - EPS || p[2] > z1 + EPS) return false;
+    const d = [p[0] - x0, x1 - p[0], p[1] - y0, y1 - p[1], p[2] - z0, z1 - p[2]];
+    for (const [a, b] of [[0, 2], [0, 3], [0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 5], [2, 4], [2, 5], [3, 4], [3, 5]])
+      if (d[a] < r && d[b] < r && (r - d[a]) ** 2 + (r - d[b]) ** 2 > r * r + EPS) return false;
+    return true;
+  };
+};
 // a ring or sector machined ABOUT the crank axis: its own frame is the polar one the seat bore
 // is bored in, psi in the src/render/machining.js convention (0 = +y, 90 = +z) that
 // SPEC.block.mainSeat.lineBorePlaneDeg and the shell half names are published in.
@@ -958,40 +977,43 @@ function posedTree(root) {
   root.updateMatrixWorld(true, true);
   return root;
 }
-// A cylinder part travels along a BANK axis, and the banks stand 45 deg off the
-// crank axis. A world-aligned box around such a mesh therefore claims iron - and
-// air - in the wall band beside the bore it is nowhere near, which is exactly the
-// region a feed drilling has to run in. So every part the cranktrain names after a
-// cylinder is measured from its own vertices in that cylinder's bank frame:
-// (x, along up the bore, out outboard away from the V). Parts that ride the crank
-// axis keep the world box, which is their own natural frame.
-const BANK_OF_CYL = new Map(SPEC.cylinders.map((c) => [c.num, c.bank]));
-
+// Issue #88: a part that turns about the CRANK axis claims, while running, the volume
+// it SWEEPS, and that volume is an (x, radius) annulus the crank frame reads exactly
+// from any pose: radius = hypot(y, z) about the x axis. A world box was not: its
+// corners stood at r up to 3.82 for a journal whose widest vertex is 2.70 (measured
+// in this issue), so the map claimed rotating metal a round part never reaches.
+// A part the cranktrain names after a cylinder gets this envelope only when its own
+// circle is centred on a parallel of the crank axis: a rod's big end, cap bolts and
+// parting face turn about the crank axis, so no pose can lie about their annulus.
+// A beam, small end, piston or ring travels the bank axis instead - a one-pose box
+// around it is not a sweep, and claiming one would repeat the box-corner mistake the
+// other way. Measured pre-#88 those bank-frame entries handed the bank frame's {x,a,o}
+// object to code reading [0],[1],[2]: NaN min/max that classified nothing
+// (tmp/v8-8n-red.out). They stay out of the rotating census until a map can name
+// their real sweep.
 function cranktrainParts(id) {
   const root = posedTree(createCranktrain(treeMats(), id).group); // {group, update, crank}
   const list = [];
-  const world = (p) => [p[0], p[1], p[2]];
+  const crankRadial = (p) => [p[0], Math.hypot(p[1], p[2]), 0];
   const V3 = new THREE.Vector3();
   root.traverse((o) => {
     if (!o.isMesh) return;
-    const m = o.name.match(/cyl(\d+)/);
-    const bank = m ? BANK_OF_CYL.get(Number(m[1])) : null;
-    const of = bank ? F[bank].of : world;
+    if (/cyl\d+/.test(o.name) && !/-(big|bolt\+|bolt-|parting)$/.test(o.name)) return;
     const q = [];
     const pos = o.geometry?.attributes?.position;
-    if (bank && pos) {
+    if (pos) {
       for (let i = 0; i < pos.count; i++) {
         V3.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-        q.push(of([V3.x, V3.y, V3.z]));
+        q.push(crankRadial([V3.x, V3.y, V3.z]));
       }
     } else {
       const b = new THREE.Box3().setFromObject(o);
-      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) q.push(of([x, y, z]));
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) q.push(crankRadial([x, y, z]));
     }
     list.push({
       name: o.name,
-      of,
-      frame: bank ?? 'world',
+      of: crankRadial,
+      frame: 'crankRadial',
       min: [Math.min(...q.map((c) => c[0])), Math.min(...q.map((c) => c[1])), Math.min(...q.map((c) => c[2]))],
       max: [Math.max(...q.map((c) => c[0])), Math.max(...q.map((c) => c[1])), Math.max(...q.map((c) => c[2]))],
     });
@@ -1017,8 +1039,13 @@ export function oilOracle(variant = SPEC.build.variant) {
   const classify = (p) => {
     const rot = crank.find((c) => {
       const q = c.of(p);
-      return q[0] >= c.min[0] && q[0] <= c.max[0] && q[1] >= c.min[1] && q[1] <= c.max[1]
-        && q[2] >= c.min[2] && q[2] <= c.max[2];
+      // EPS like every other membership test in this map: the swept envelope's
+      // r-floor is a vertex reading, and a cap-centre vertex lands at r 4.9e-16,
+      // so the crank axis itself would fall outside its own journal without it
+      // (measured issue #88). 1e-6 is nowhere near the 0.01+ corner gaps the
+      // 8Q-a law refuses.
+      return q[0] >= c.min[0] - EPS && q[0] <= c.max[0] + EPS && q[1] >= c.min[1] - EPS && q[1] <= c.max[1] + EPS
+        && q[2] >= c.min[2] - EPS && q[2] <= c.max[2] + EPS;
     });
     if (rot) return { state: 'rotating', name: rot.name };
     const s = inAny(solids, p);

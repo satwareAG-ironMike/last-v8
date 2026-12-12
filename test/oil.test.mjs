@@ -541,9 +541,19 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
     if (!o.isMesh || !IRON_MATERIALS.includes(o.material.name)) return;
     o.updateWorldMatrix(true, false);
     const s = sectionOf(o);
+    const box = new THREE.Box3().setFromObject(o);
+    // A section whose y/z outline is narrower than the solid's own box is a rounded
+    // solid (RoundedBoxGeometry caps sit inside their stock, issue #87); its section
+    // is NOT the extruded outline, so drawn() must raycast it instead.
+    let rounded = false;
+    if (s && s.edges) {
+      const V = s.edges.flat();
+      const span = (i) => Math.max(...V.map((v) => v[i])) - Math.min(...V.map((v) => v[i]));
+      rounded = span(0) < box.max.y - box.min.y - 0.02 || span(1) < box.max.z - box.min.z - 0.02;
+    }
     solids.push({
-      name: o.name || o.userData.part, box: new THREE.Box3().setFromObject(o), mesh: o,
-      edges: s ? s.edges : null, x0: s ? s.span[0] : null, x1: s ? s.span[1] : null,
+      name: o.name || o.userData.part, box, mesh: o,
+      edges: s ? s.edges : null, x0: s ? s.span[0] : null, x1: s ? s.span[1] : null, rounded,
     });
   });
   const drawn = (p) => {
@@ -551,7 +561,13 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
     const hits = [];
     for (const s of solids) {
       if (!s.box.containsPoint(q)) continue;
-      if (s.edges) { if (inSection(s.edges, p[1], p[2])) hits.push(s.name); continue; }
+      if (s.edges && !s.rounded) { if (inSection(s.edges, p[1], p[2])) hits.push(s.name); continue; }
+      // Issue #87: a worldBox(..., fillet) solid is a RoundedBoxGeometry, and its x-cap
+      // boundary is the cap's inset flat - NOT the section the solid extrudes along.
+      // Reading the leg as that cap's extrusion placed "no iron" at (11.00, y 4.13,
+      // z -8.29), the middle of the leg's own side face. A rounded box is ONE watertight
+      // mesh with no internal seams, so the parity raycast - the method this file uses
+      // for everything without a clean section - is exact for it.
       const from = s.box.min.x - 1;
       const rc = new THREE.Raycaster(new THREE.Vector3(from, p[1], p[2]), new THREE.Vector3(1, 0, 0), 0, p[0] - from);
       if (rc.intersectObject(s.mesh, true).length % 2 === 1) hits.push(s.name);
@@ -677,6 +693,13 @@ test('oil (slice 8Q-a): the iron test/support/oil-iron.mjs maps is the iron src/
   console.log(`oil 8Q-a map vs drawing: ${rows.join('; ')}`);
   console.log(`  named gaps this pair-check allows, each carried by an issue: ${fillets.length} points in the boot-leg fillet band the map does not model (issue #87), `
     + `${corners.length} in the corner of a crank box wider than the round part it stands for (issue #88)`);
+  // Issues #87 and #88 are FIXED map claims, not permanent geography: the fillet band
+  // and the box corner are now modelled exactly (filletWorld in test/support/oil-iron.mjs
+  // and the swept (x, radius) crank envelope), so an excuse taken here is a regression.
+  assert.equal(fillets.length, 0,
+    `the map again claims iron in a boot-leg fillet band the drawing machines away (issue #87 regressed): first at ${fillets.map(where)[0]}`);
+  assert.equal(corners.length, 0,
+    `the map again claims rotating metal in a crank box corner the round part never reaches (issue #88 regressed): first at ${corners.map(where)[0]}`);
   console.log(`  the bands behind them (issue #87): `
     + `${legs.map((l) => `${l.name} cast y ${l.cast[0].toFixed(3)}..${l.cast[1].toFixed(3)} z ${l.cast[2].toFixed(3)}..${l.cast[3].toFixed(3)} machined y ${l.machined[0].toFixed(3)}..${l.machined[1].toFixed(3)} z ${l.machined[2].toFixed(3)}..${l.machined[3].toFixed(3)}`).join('; ')}`);
   assert.deepEqual(bad, [], `the iron test/support/oil-iron.mjs maps is not the iron src/render/block.js casts:\n  ${bad.join('\n  ')}`);

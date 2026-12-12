@@ -307,7 +307,7 @@ function rodFeeds(mains) {
       drillR: FEED_R,
       az: arriveAz(path, CR.radius * dir[1], CR.radius * dir[2]), // the exit's own azimuth
       path,
-      allow: { rotating: true }, // bored in the crank's own metal, inside its throw
+      allow: { rotating: true }, // bored in the crank's own metal, inside its throw; the tip mid the pin film stands inside the big end's own sweep (issue #88)
     });
   }
   return feeds;
