@@ -59,7 +59,7 @@ const scan = (re) => {
   return hits;
 };
 
-console.log(`== procedural-only audit (static), ${new Date().toISOString()} ==`);
+console.log('== procedural-only audit (static) ==');
 console.log(`files scanned: ${files.length} under src/ and public/`);
 
 let total = 0;
