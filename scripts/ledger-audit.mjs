@@ -1,3 +1,19 @@
+#!/usr/bin/env node
+// Issue #63: this tool is a node program. Running it as "bash scripts/<tool>.mjs" would
+// execute the JavaScript as shell commands: most lines only print "command not found",
+// but a line naming import resolves to /usr/bin/import (ImageMagick) and hangs the
+// pipeline. The "if (...) {" trip line below is a bash syntax error, so a wrong
+// interpreter aborts at parse time before any body line runs. The comparison against a
+// sentinel is deliberate: GitHub Actions EXPORTS BASH_VERSION, so the bare truthiness
+// check issue #63 sketched would refuse every legitimate node run on the CI runner
+// (measured: env BASH_VERSION=5.2.15 node scripts/ledger-audit.mjs exits 2 with the
+// naive check). The sentinel makes the line dead code under node and a parse-time
+// refusal under bash. No backticks in this comment on purpose: bash executes whatever
+// they name before reaching the trip line.
+if (process.env.BASH_VERSION === '__bash-is-interpreting-me__') {
+  console.error("this tool is a node program; run it with: node " + process.argv[1]);
+  process.exit(2);
+}
 // Ledger audit: recompute every gate-sig the way the recipe at the head of GATES.md
 // defines it, and check every evidence file the ledger names against the hash it cites.
 // Written after the G7 entry, because a ledger a reviewer cannot recompute is a list of
