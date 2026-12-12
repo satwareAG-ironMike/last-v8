@@ -54,6 +54,12 @@ const PEAK_EXH_CYL1 = crankEvent(CYL1, eventMid('exhaust'));
 const PEAK_INT_CYL2 = crankEvent(CYL2, eventMid('intake'));
 const ANGLES = [0, 90, 180, PEAK_EXH_CYL1, 340, PEAK_INT_CYL2, 540, 719];
 
+// A tolerance for a reading taken off DRAWN vertices. three stores those as float32, whose step
+// at the 16.5 cm station is 1.9e-6 cm, and the page reports them rounded to six decimals, so
+// nothing read this way can be pinned tighter: the same read over all 64 rod poses leaves
+// 4.5e-9 cm (tmp/v8-90-measure.out). Reads taken off a group transform stay at 1e-9.
+const DRAWN_EPS = 1e-5;
+
 // ---- page-side: measure the rendered tree against the authority ----------------
 // No backticks inside: this whole body is inserted into a template literal below.
 const MEASURE = `(async () => {
@@ -126,22 +132,30 @@ const MEASURE = `(async () => {
     pistonG.updateWorldMatrix(true, true);
     const cp = tm.crankPinPoint(cyl, theta);
     const pp = tm.pistonPinPoint(cyl, theta);
-    const off = cyl.bank === 'R' ? 0.7 : -0.7; // two cylinders share one crankpin: their rods sit side by side on it
+    const off = (cyl.bank === 'R' ? 1 : -1) * S.rod.pinOffCm; // two cylinders share one crankpin: their rods sit side by side on it
     const big = new THREE.Vector3().setFromMatrixPosition(rodG.matrixWorld);
-    const small = new THREE.Vector3(0, S.rod.length, 0).applyMatrix4(rodG.matrixWorld);
+    // The DRAWN small end, off its own box. The typed canonical point (0, rod.length, 0) this
+    // probe used to transform is where a straight rod's small end would be: it read the 0.7 cm
+    // bank offset to 6.7e-16 while the drawn small end stood that same 0.7 cm beside the piston
+    // pin, so this gate reported the rod seated through it (issue #90; tmp/v8-90-measure.out).
+    const smallMesh = rodG.getObjectByName('rod-cyl' + cyl.num + '-small');
+    const small = smallMesh
+      ? new THREE.Box3().setFromObject(smallMesh).getCenter(new THREE.Vector3())
+      : null;
     const axis = new THREE.Vector3(...v.bankUp(cyl.bank));
     const rel = new THREE.Vector3().setFromMatrixPosition(pistonG.matrixWorld);
     const along = rel.dot(axis);
     const station = S.block.stations[cyl.station];
     const pe = extents('piston-cyl' + cyl.num, cyl.bank, station);
     const le = extents('liner-cyl' + cyl.num, cyl.bank, station);
-    const smallBank = small.clone().applyMatrix4(bankInv(cyl.bank));
+    const smallBank = small ? small.clone().applyMatrix4(bankInv(cyl.bank)) : null;
     chain.push({
       cyl: cyl.num, bank: cyl.bank, station, stroke: tm.strokeOf(cyl, theta),
+      smallEndMissing: !smallMesh,
       bigEndToCrankPinPlusOff: r(big.distanceTo(new THREE.Vector3(cp.x + off, cp.y, cp.z))),
-      rodSpan: r(small.distanceTo(big)),
+      rodSpan: small ? r(small.distanceTo(big)) : null,
       pistonGroupAlongError: r(Math.abs(along - tm.pistonAlong(cyl, theta))),
-      smallEndToPistonPinAuthority: r(small.distanceTo(new THREE.Vector3(pp.x, pp.y, pp.z))),
+      smallEndToPistonPinAuthority: small ? r(small.distanceTo(new THREE.Vector3(pp.x, pp.y, pp.z))) : null,
       bankOffset: off,
       pistonAlong: r(pe.alongLo, 3) + '..' + r(pe.alongHi, 3),
       pistonAlongLo: r(pe.alongLo, 4), pistonAlongHi: r(pe.alongHi, 4),
@@ -156,10 +170,12 @@ const MEASURE = `(async () => {
       wallClearance: r(le.radialIn - pe.radialOut, 4),
       // bank coords: x is the crank-axis station, y is along the bore, z is out of it.
       // The side-by-side offset of two rods on one crankpin runs along the station
-      // axis, so containment is measured as the radial distance to the bore axis.
-      smallEndRadialToBoreAxis: r(Math.hypot(smallBank.x - station, smallBank.z), 4),
+      // axis, so containment is measured as the radial distance to the bore axis - and
+      // that distance is 0.0000, because the small end shares the piston pin, which sits
+      // on the axis; issue #90 read 0.7 here with the drawn rod beside the pin.
+      smallEndRadialToBoreAxis: small ? r(Math.hypot(smallBank.x - station, smallBank.z), 4) : null,
       smallEndInsidePiston:
-        smallBank.y > pe.alongLo && smallBank.y < pe.alongHi && Math.hypot(smallBank.x - station, smallBank.z) < pe.radialOut,
+        !!small && smallBank.y > pe.alongLo && smallBank.y < pe.alongHi && Math.hypot(smallBank.x - station, smallBank.z) < pe.radialOut,
       verts: pe.verts,
     });
   }
@@ -399,7 +415,8 @@ const MEASURE = `(async () => {
     coverHome: cover('piston-cyl1'),
     spec: {
       boreRadius: S.block.boreRadius, boreStartA: S.block.boreStartA, deckA: S.block.deckA,
-      stroke: S.stroke, rodLength: S.rod.length, smallEndRadius: S.rod.smallEndRadius, maxLift: V.maxLift,
+      stroke: S.stroke, rodLength: S.rod.length, rodSpan: S.rod.spanCm, pinOff: S.rod.pinOffCm,
+      smallEndRadius: S.rod.smallEndRadius, maxLift: V.maxLift,
       retainerGap: H.retainerGap, halfSpeedRatio: S.cam.halfSpeedRatio,
     },
   };
@@ -996,14 +1013,16 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
     materialLaw(m.materials, theta);
 
     for (const c of m.chain) {
+      if (c.smallEndMissing)
+        bad.push(`cyl ${c.cyl}: its rod group draws no small-end boss, so its small end cannot be measured against the piston pin it shares at all (issue #90)`);
       if (!(c.bigEndToCrankPinPlusOff < 1e-9))
         bad.push(`cyl ${c.cyl}: its rod's big end is ${c.bigEndToCrankPinPlusOff} cm off its crankpin at crank ${theta}`);
-      if (Math.abs(c.rodSpan - m.spec.rodLength) > 1e-9)
-        bad.push(`cyl ${c.cyl}: the distance between its rod's ends is ${c.rodSpan}, the published rod length is ${m.spec.rodLength} - a rod is a rigid part`);
+      if (Math.abs(c.rodSpan - m.spec.rodSpan) > DRAWN_EPS)
+        bad.push(`cyl ${c.cyl}: the distance between its rod's own eyes is ${c.rodSpan} cm, the published span from its big end to the piston pin it shares is ${m.spec.rodSpan} cm = hypot(rod.length ${m.spec.rodLength}, rod.pinOffCm ${m.spec.pinOff}) - a rod is a rigid part`);
       if (!(c.pistonGroupAlongError < 1e-9))
         bad.push(`cyl ${c.cyl}: its piston stands ${c.pistonGroupAlongError} cm from where timing.js puts the pin at crank ${theta}`);
-      if (Math.abs(c.smallEndToPistonPinAuthority - Math.abs(c.bankOffset)) > 1e-9)
-        bad.push(`cyl ${c.cyl}: its rod's small end is ${c.smallEndToPistonPinAuthority} cm from the piston-pin axis; the two cylinders on one crankpin sit side by side, so it must be exactly the ${Math.abs(c.bankOffset)} cm bank offset`);
+      if (c.smallEndToPistonPinAuthority > DRAWN_EPS)
+        bad.push(`cyl ${c.cyl}: its rod's drawn small end stands ${c.smallEndToPistonPinAuthority} cm off the piston pin it shares at crank ${theta}; the two cylinders on one crankpin sit side by side, so the rod has to reach from its own big end back to the pin at the station (issue #90)`);
       if (Math.abs(c.bankOffset) > m.spec.smallEndRadius)
         bad.push(`the ${c.bankOffset} cm side-by-side offset exceeds the ${m.spec.smallEndRadius} cm rod bush radius on cyl ${c.cyl}`);
       if (!c.smallEndInsidePiston)

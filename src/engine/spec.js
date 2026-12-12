@@ -61,7 +61,18 @@ export const SPEC = {
   // and test/oil.test.mjs measures the drawn eye's own bbox centre against it, so the
   // number is read off the tree rather than typed beside it (slice 8Q-b, issue #8;
   // tmp/v8-8qb-red.out: cyl 1 (L bank) at station 16.5 measures x 15.8000).
-  rod: { length: 14.5, bigEndRadius: 3.1, capRadius: 3.1, smallEndRadius: 1.7, beamWidth: 2.4, pinOffCm: 0.7 },
+  //
+  // length is the crank pin to piston pin distance IN THE THROW'S OWN PLANE: it is what
+  // pistonAlong() moves the piston on, and crankPinPoint()/pistonPinPoint() stand exactly
+  // this far apart. spanCm is the line one rod is DRAWN on - from its own big end centre,
+  // which stands at station +/- pinOffCm on the shared pin, to the piston pin it shares, which
+  // stands at the station: the hypot of those two legs, 14.5169 cm, leaning asin(pinOffCm /
+  // spanCm) = 2.7639 deg off the bore axis (issue #90; tmp/v8-90-measure.out). Deriving it here
+  // means a rod's length cannot be re-published without its drawn skew moving with it.
+  rod: {
+    length: 14.5, bigEndRadius: 3.1, capRadius: 3.1, smallEndRadius: 1.7, beamWidth: 2.4, pinOffCm: 0.7,
+    get spanCm() { return Math.hypot(this.length, this.pinOffCm); },
+  },
 
   // Skirt must clear the counterweight tips: at BDC the pin sits 10.5 up the
   // bore, the skirt bottom 10.5 - skirtLength = 6.5 > counterRadius + 0.15.
