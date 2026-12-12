@@ -257,10 +257,10 @@ test('scripts/ledger-run.sh strips the duration node prints beside a # TODO or #
   const hashOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
   const one = recordFixture(dir, 'spec1.out', 'spec');
-  assert.match(one.text, /^.* t # TODO$/m, `the record lost the todo clause itself:\n${one.text}`);
-  assert.match(one.text, /^.* s # SKIP$/m, `the record lost the skipped clause itself:\n${one.text}`);
   assert.ok(!/\([0-9.]+ms\) # (TODO|SKIP)$/.test(one.text),
     `the record carries a wall-clock duration beside a # TODO / # SKIP marker, so its hash cannot be re-derived:\n${one.text}`);
+  assert.match(one.text, /^.* t # TODO$/m, `the record lost the todo clause itself:\n${one.text}`);
+  assert.match(one.text, /^.* s # SKIP$/m, `the record lost the skipped clause itself:\n${one.text}`);
   assert.match(one.text, /^ℹ todo 1$/m, "the record lost node's own todo count");
 
   const two = recordFixture(dir, 'spec2.out', 'spec');
@@ -318,4 +318,24 @@ test('every scripts/*.mjs names node and refuses bash at parse time (issue #63)'
   assert.equal(sh.status, 2,
     `bash ran the probe body instead of refusing (status ${sh.status}):\n${sh.stdout}${sh.stderr.slice(-300)}`);
   assert.ok(!sh.stdout.includes('BODY-RAN'), 'the probe body ran under bash - the trip line came too late (issue #63)');
+});
+
+// Issue #43's first leak, measured on this line at 5cfdaf6: the audit stamped its own
+// header (`== procedural-only audit (static), 2026-11-25T19:12:43.963Z ==`), so two
+// records of one run hashed differently and rows A1-G6 / P1-G7 cited stopwatches. The
+// stamp is gone (blob 007dacfb); this law is what the fix lacked when it landed - the
+// same hole reopened silently on v12, where the old header still ran at e9d9487.
+test('scripts/procedural-audit.mjs is re-derivable: no wall-clock stamp in the recorded stream (issue #43)', () => {
+  assert.ok(!/new Date\(\)/.test(readFileSync('scripts/procedural-audit.mjs', 'utf8')),
+    'the audit stamps its stream with the wall clock, so a record of it cannot be re-run to the same hash (issue #43)');
+  const dir = mkdtempSync(join(tmpdir(), 'last-v12-proc-'));
+  const hashOf = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
+  const [a, b] = ['a.out', 'b.out'].map((n) => join(dir, n));
+  for (const log of [a, b]) {
+    const r = spawnSync('bash', ['scripts/ledger-run.sh', log, process.execPath, 'scripts/procedural-audit.mjs'], { encoding: 'utf8', env: runnerEnv() });
+    assert.equal(r.status, 0, `the recorded procedural audit exited ${r.status}:\n${r.stderr.slice(-300)}`);
+  }
+  assert.equal(hashOf(a), hashOf(b),
+    `two back-to-back records of one command hashed differently - the stream carries a run-dependent line (issue #43):\n  ${hashOf(a)}\n  ${hashOf(b)}`);
+  assert.match(readFileSync(a, 'utf8'), /PROCEDURAL ONLY/, 'the record lost the gate marker the CHECK lines assert');
 });
