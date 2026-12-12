@@ -124,24 +124,26 @@ test('scripts/ledger-audit.mjs indexes every declared row and survives a tree wi
     assert.ok(!unrec.includes(id), `the audit cannot recompute ${id}'s recorded gate-sig from the published recipe`);
   }
 
-  const manualLine = out.match(/rows declared without an oracle \(manual evidence\): (\d+) - (.*)/);
-  assert.ok(manualLine, `the audit does not name the rows it treats as manual:\n${out.slice(0, 600)}`);
-  assert.equal(Number(manualLine[1]), manual.length, `audit calls ${manualLine[1]} rows manual, the file declares ${manual.length}`);
-  assert.deepEqual(manualLine[2].split(', ').sort(), manual.sort(), `manual rows disagree: audit "${manualLine[2]}" vs file ${manual.join(', ')}`);
-  // Measured here (issue #121): the audit calls a row "manual" for the mechanical reason that
-  // it carries no `CHECK:` line, which on this ledger catches two different states - G14,
-  // closed on a recorded human act, and G16, still OPEN because its merge half has not
-  // happened. The two halves have different obligations, so the census is split by box state
-  // and each half is checked against its own standard.
-  const closedManual = manual.filter((id) => /^- \[x\] /m.test(blockTitle(id)));
-  const openPending = manual.filter((id) => !closedManual.includes(id));
-  assert.ok(closedManual.length >= 1 && closedManual.length + openPending.length === manual.length,
-    `the no-oracle census splits as ${closedManual.length} closed / ${openPending.length} open of ${manual.length}`);
-  for (const id of closedManual) {
+  // Issue #130 (ported from the v8 line): the audit itself now prints the no-oracle census
+  // split by box state, because one line named G14 - closed on a recorded human act - and
+  // G16 - still OPEN because its merge half has not happened - with the same words. Each
+  // half is checked against its own standard, and the two halves must sum to the file's
+  // no-oracle rows.
+  const closedLine = out.match(/rows closed without an oracle \(manual evidence\): (\d+) - (.*)/);
+  const openLine = out.match(/rows open without an oracle \(pending a declared act\): (\d+) - (.*)/);
+  assert.ok(closedLine && openLine, `the audit prints one no-oracle class while the ledger holds two states - ` +
+    `a row closed on a human act and a row open with an owed act (issue #130):\n${out.slice(0, 600)}`);
+  const closedNamed = closedLine[2] === 'none' ? [] : closedLine[2].split(', ');
+  const openNamed = openLine[2] === 'none' ? [] : openLine[2].split(', ');
+  assert.equal(Number(closedLine[1]), closedNamed.length, `the closed census line counts ${closedLine[1]} rows and names ${closedNamed.length}`);
+  assert.equal(Number(openLine[1]), openNamed.length, `the open census line counts ${openLine[1]} rows and names ${openNamed.length}`);
+  assert.deepEqual([...closedNamed, ...openNamed].sort(), [...manual].sort(),
+    `the split census disagrees with the file's no-oracle rows: audit "${[...closedNamed, ...openNamed].join(', ')}" vs file ${[...manual].join(', ')}`);
+  for (const id of closedNamed) {
     const b = blocks.get(id).join('\n');
     assert.match(b, /manual/i, `row ${id} is closed on no oracle, and its evidence does not name the human act that closes it`);
   }
-  for (const id of openPending) {
+  for (const id of openNamed) {
     const b = blocks.get(id).join('\n');
     assert.ok(/REMAINING|pending|cannot close|not yet/i.test(b),
       `row ${id} has no oracle and is still open, but its evidence names no remaining act, so nothing says what would close it:\n${b.slice(0, 300)}`);
