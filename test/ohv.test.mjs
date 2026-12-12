@@ -14,7 +14,7 @@
 // ---------------------------------------------------------------------------
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SPEC, wrap360, wrap720, signedAngle, polarDir, BANKS, bankUp, bankOut } from '../src/engine/spec.js';
+import { SPEC, wrap360, wrap720, signedAngle, polarDir, BANKS, bankUp, bankOut, panFlangeHalfWidth } from '../src/engine/spec.js';
 import { crankEvent, eventMid, eventDuration, lobeFaceDistance } from '../src/engine/timing.js';
 import * as OHV from '../src/engine/ohv.js';
 import {
@@ -367,4 +367,136 @@ test('one pushrod per lifter bore: 24 lines, coaxial with their followers, clear
     assert.ok(perp(tipPt, Lf) >= V.ohv.rocker.rodTipClr - 1e-9,
       `rod ${rod.cyl} ${rod.valve} passes ${perp(tipPt, Lf).toFixed(3)} cm off the opposite valve tip; ${V.ohv.rocker.rodTipClr} owed`);
   }
+});
+
+// ---- issue #16: this casting must HOUSE the cam tunnel (v12 re-measurement) ----
+// The title clause re-measured on this tree before any law existed
+// (tmp/v12-16-probe.mjs -> tmp/v12-16-probe.out, the run this RED names): at the
+// published camBelowCrankCm 10.40 the machined tunnel floor stands at z -13.00 and
+// the boss skin floor at -13.35, while the only pan-rail face this tree publishes
+// is the DOHC one at -11.60 - the tunnel floor stood 1.40 cm below it (the drawn
+// boss reached 1.75 cm below, inside the drawn oil-pan volume). v8 measured 2.0 cm
+// at C 10.8 with a 2.80 face; the defect class is identical, the number is this
+// tree's. The rod big-end law above pins the depth (0.35 cm of its 0.3 floor), so
+// the casting follows the issue's own prescription - the deep-skirt, Y-block kind,
+// "a rail of today's own depth" (panFlangeZ - panRailZ = 0.45) hung below the
+// tunnel. The pan and stand re-pin the issue lists as the follow-on stays with
+// the sump-layout rung src/engine/oil.js already names.
+
+test('issue #16: the OHV pan datum houses the machined tunnel above the variant pan rail', () => {
+  const st = OHV.ohvCamStack();
+  const D = V.ohv.camBelowCrankCm;
+  const floorZ = -D - st.tunnelBore;
+  assert.ok(typeof OHV.ohvPanDatum === 'function',
+    `ohv.js publishes no ohvPanDatum(): the machined tunnel floor stands z ${floorZ.toFixed(2)}, ${(floorZ - SPEC.block.panRailZ).toFixed(2)} cm below the pan-rail face ${SPEC.block.panRailZ}, and no variant rail exists - the casting cannot house the OHV cam tunnel (issue #16, tmp/v12-16-probe.out)`);
+  const pan = OHV.ohvPanDatum();
+  // derived rows, not typed numbers: the stack planes and today's own rail depth
+  const railDepth = SPEC.block.panFlangeZ - SPEC.block.panRailZ; // 0.45
+  assert.ok(Math.abs(pan.bossFloorZ - (-D - st.skinEnv)) < 1e-9,
+    `the datum boss floor ${pan.bossFloorZ.toFixed(4)} must be the cam axis less the skin envelope ${st.skinEnv}`);
+  assert.ok(Math.abs(pan.tunnelFloorZ - floorZ) < 1e-9,
+    `the datum tunnel floor ${pan.tunnelFloorZ.toFixed(4)} must be the cam axis less the machined bore ${st.tunnelBore}`);
+  assert.ok(Math.abs((pan.panFlangeZ - pan.panRailZ) - railDepth) < 1e-9,
+    `the skirt rail depth ${pan.panFlangeZ - pan.panRailZ} must equal today's own rail depth ${railDepth} (the issue's "a rail of today's own depth")`);
+  const stepped = Math.floor((pan.bossFloorZ - pan.skirtRailWallCm) / 0.05) * 0.05;
+  assert.ok(Math.abs(pan.panRailZ - stepped) < 1e-9,
+    `the variant rail ${pan.panRailZ.toFixed(4)} must be the boss floor ${pan.bossFloorZ.toFixed(4)} minus the published ${pan.skirtRailWallCm} seal wall, stepped down to the tree's 0.05 grid`);
+  assert.ok(Math.abs(pan.halfWidthCm - panFlangeHalfWidth(SPEC.block.panFlangeZ)) < 1e-9,
+    `the skirt rail must stand in the flange lane the stand already bolts to (${panFlangeHalfWidth(SPEC.block.panFlangeZ).toFixed(4)}), not a lane of its own`);
+  // the housing clauses the issue's title turns on:
+  assert.ok(pan.panRailZ < SPEC.block.panRailZ,
+    `the variant pan-rail face ${pan.panRailZ.toFixed(2)} must hang below the DOHC face ${SPEC.block.panRailZ}: the OHV build EXTENDS the casting below it, it does not move the face the DOHC build bolts to`);
+  assert.ok(pan.tunnelFloorZ - pan.panRailZ >= railDepth - 1e-9,
+    `the machined tunnel floor stands ${(pan.tunnelFloorZ - pan.panRailZ).toFixed(2)} cm above the variant pan-rail face ${pan.panRailZ.toFixed(2)}, a full rail depth ${railDepth} owed - this is issue #16's housing clause: the floor must stand ABOVE the rail the pan bolts to, not 1.40 cm below the DOHC face`);
+  assert.ok(pan.bossFloorZ - pan.panRailZ >= pan.skirtRailWallCm - 1e-9,
+    `the boss skin floor ${pan.bossFloorZ.toFixed(2)} keeps ${(pan.bossFloorZ - pan.panRailZ).toFixed(3)} cm of casting over the seal plane ${pan.panRailZ.toFixed(2)}; ${pan.skirtRailWallCm} owed (same thin-floor wall SPEC.oil.ohv.reliefFloorWallCm holds over the bore)`);
+  assert.ok(pan.tunnelFloorZ - pan.panFlangeZ >= 0.05,
+    `the machined tunnel floor ${pan.tunnelFloorZ.toFixed(2)} stands ${(pan.tunnelFloorZ - pan.panFlangeZ).toFixed(2)} cm above the skirt top plane ${pan.panFlangeZ.toFixed(2)} - the skirt may not intrude into the bored tunnel`);
+  // the issue's constraint table against the tunnel outer face, at published planes
+  const bigEnd = SPEC.crank.radius + SPEC.rod.bigEndRadius; // 7.1, the binding row
+  const cw = SPEC.crank.counterRadius; // 6.3
+  const pinSweep = SPEC.crank.radius + SPEC.crank.pinRadius; // 6.4
+  for (const [row, sweep] of [['rod big end', bigEnd], ['counterweight', cw], ['crank pin sweep', pinSweep]]) {
+    assert.ok(D - st.skinEnv - sweep >= 0.3,
+      `issue #16 table: the ${row} circle ${sweep} stands ${(D - st.skinEnv - sweep).toFixed(3)} cm off the ${st.skinEnv} tunnel outer face, 0.3 owed`);
+  }
+  console.log(`issue #16 pan datum: variant rail ${pan.panRailZ.toFixed(2)} / flange ${pan.panFlangeZ.toFixed(2)} in the ${pan.halfWidthCm.toFixed(4)} lane; tunnel floor ${pan.tunnelFloorZ.toFixed(2)} stands ${(pan.tunnelFloorZ - pan.panRailZ).toFixed(2)} cm above the rail (DOHC face ${SPEC.block.panRailZ}, floor was 1.40 below it); big-end/counterweight/pin-sweep room ${(D - st.skinEnv - bigEnd).toFixed(3)}/${(D - st.skinEnv - cw).toFixed(3)}/${(D - st.skinEnv - pinSweep).toFixed(3)}`);
+});
+
+test('issue #16: the drawn skirt houses the boss floor and the drawn cam stands housed inside the bored tunnel', async () => {
+  assert.ok(typeof OHV.ohvPanDatum === 'function',
+    'ohv.js publishes no ohvPanDatum(), so the drawn housing has no datum to be measured against (issue #16, tmp/v12-16-probe.out)');
+  const pan = OHV.ohvPanDatum();
+  const st = OHV.ohvCamStack();
+  const D = V.ohv.camBelowCrankCm;
+  const THREE = await import('three');
+  const fakeMats = new Proxy({}, { get: (_t, name) => ({ name: String(name) }) });
+  const housing = (await import('../src/render/ohv-block.js')).createOhvHousing(fakeMats);
+  housing.updateMatrixWorld(true, true);
+  const wbox = (pred) => {
+    const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+    housing.traverse((o) => {
+      if (!o.isMesh || !pred(o.name)) return;
+      const pos = o.geometry.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        b.x0 = Math.min(b.x0, v.x); b.x1 = Math.max(b.x1, v.x);
+        b.y0 = Math.min(b.y0, v.y); b.y1 = Math.max(b.y1, v.y);
+        b.z0 = Math.min(b.z0, v.z); b.z1 = Math.max(b.z1, v.z);
+      }
+      return true;
+    });
+    return b;
+  };
+  const skirt = wbox((n) => n === 'ohv-skirt');
+  assert.ok(Number.isFinite(skirt.z0),
+    `the variant housing casts no ohv-skirt solid: the tunnel floor ${(-D - st.tunnelBore).toFixed(2)} stands 1.40 cm below the DOHC pan-rail face with nothing cast below it (issue #16)`);
+  assert.ok(Math.abs(skirt.z1 - pan.panFlangeZ) < 1e-4 && Math.abs(skirt.z0 - pan.panRailZ) < 1e-4,
+    `the drawn skirt spans z ${skirt.z0.toFixed(4)}..${skirt.z1.toFixed(4)}, the published datum rails it at ${pan.panRailZ.toFixed(4)}..${pan.panFlangeZ.toFixed(4)}`);
+  assert.ok(Math.abs(skirt.y1 - pan.halfWidthCm) < 1e-4 && Math.abs(skirt.y0 + pan.halfWidthCm) < 1e-4,
+    `the drawn skirt stands |y| <= ${skirt.y1.toFixed(4)}, the published rail lane is ${pan.halfWidthCm.toFixed(4)}`);
+  const boss = wbox((n) => /^ohv-cam-boss$/.test(n));
+  assert.ok(boss.z0 < skirt.z1 - 0.2 && skirt.x0 <= boss.x0 + 1e-4 && skirt.x1 >= boss.x1 - 1e-4,
+    `the skirt must run the tunnel's span and reach above the boss skin floor ${boss.z0.toFixed(2)} so the two fuse into one casting: skirt ${skirt.x0.toFixed(1)}..${skirt.x1.toFixed(1)} top ${skirt.z1.toFixed(2)}`);
+  assert.ok(skirt.z1 <= -D - st.tunnelBore + 1e-4,
+    `the drawn skirt top ${skirt.z1.toFixed(4)} intrudes past the machined tunnel floor ${(-D - st.tunnelBore).toFixed(4)}`);
+  // the drawn cam, housed: widest outline inside the bore, lowest iron above the floor
+  const cam = (await import('../src/render/ohv-cam.js')).createOhvCam(fakeMats);
+  cam.group.updateMatrixWorld(true, true);
+  const ax = OHV.ohvCamAxis();
+  let rMax = 0; let zMin = Infinity;
+  cam.group.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      rMax = Math.max(rMax, Math.hypot(v.y - ax.y, v.z - ax.z));
+      zMin = Math.min(zMin, v.z);
+    }
+  });
+  assert.ok(rMax <= st.tunnelBore + 1e-4,
+    `the drawn cam's widest outline stands ${rMax.toFixed(4)} cm off its axis, outside the machined tunnel bore ${st.tunnelBore} - the tunnel does not house the cam it bored for`);
+  assert.ok(zMin >= -D - st.tunnelBore - 1e-4,
+    `the drawn cam's lowest iron z ${zMin.toFixed(4)} stands below the machined tunnel floor ${(-D - st.tunnelBore).toFixed(4)}`);
+  // the constraint table on drawn iron: boss skin + skirt are the crank-facing faces
+  // (the retainer stands in the drive's own front band, cleared by the 2N-4c laws)
+  const bigEnd = SPEC.crank.radius + SPEC.rod.bigEndRadius;
+  let rcMin = Infinity;
+  housing.traverse((o) => {
+    if (!o.isMesh || !/^ohv-(cam-boss|skirt)$/.test(o.name)) return;
+    const pos = o.geometry.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      rcMin = Math.min(rcMin, Math.hypot(v.y, v.z));
+    }
+  });
+  // float32 vertices, the same quantisation room the 2N-4d relief law reads (0.34)
+  assert.ok(rcMin >= bigEnd + 0.34,
+    `a drawn housing vertex stands ${rcMin.toFixed(4)} off the crank axis, inside the ${bigEnd} rod big-end circle plus the drawn-margin floor - issue #16's binding row on drawn iron`);
+  assert.ok(rcMin >= SPEC.crank.counterRadius + 0.3 && rcMin >= SPEC.crank.radius + SPEC.crank.pinRadius + 0.3,
+    `drawn housing reach ${rcMin.toFixed(4)} fails the counterweight ${SPEC.crank.counterRadius} / crank pin sweep ${SPEC.crank.radius + SPEC.crank.pinRadius} rows of the issue #16 table (0.3 owed)`);
+  console.log(`issue #16 drawn housing: skirt z ${skirt.z0.toFixed(2)}..${skirt.z1.toFixed(2)} |y|<=${skirt.y1.toFixed(3)} spans the boss ${boss.x0.toFixed(1)}..${boss.x1.toFixed(1)}; drawn cam r ${rMax.toFixed(4)} in the ${st.tunnelBore} bore, lowest iron z ${zMin.toFixed(2)} above floor ${(-D - st.tunnelBore).toFixed(2)}; housing min crank reach ${rcMin.toFixed(4)}`);
 });

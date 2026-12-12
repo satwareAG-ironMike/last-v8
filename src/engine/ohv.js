@@ -22,7 +22,7 @@
 // pendingHardware names every piece the housing and follower rungs still owe
 // (block cam tunnel, lifters, pushrods, rockers, rocker covers).
 // ---------------------------------------------------------------------------
-import { SPEC, STATION_JOINTS_X, BANKS, DEG, polarDir, bankUp, bankOut, wrap360, signedAngle } from './spec.js';
+import { SPEC, STATION_JOINTS_X, BANKS, DEG, polarDir, bankUp, bankOut, wrap360, signedAngle, panFlangeHalfWidth } from './spec.js';
 import {
   camAzimuth, crankEvent, eventMid, lobeFaceDistance, lobeProfileRadius,
   lobeContactWalk, lobeContactCurvature,
@@ -337,6 +337,48 @@ export function ohvCamStack() {
   const skinEnv = tunnelBore + TUNNEL_SKIN;
   const towerR = Math.ceil((V.camBelowCrankCm + skinEnv) / 0.05) * 0.05;
   return { nose, journalR, ringId, tunnelBore, skinEnv, towerR };
+}
+
+/**
+ * The Y-block pan datum the OHV build casts to house its own cam tunnel
+ * (issue #16, v12 form). Measured before this row existed, on the published
+ * stack and the drawn boss (tmp/v12-16-probe.mjs -> tmp/v12-16-probe.out): at
+ * camBelowCrankCm 10.40 the machined tunnel floor stands z -13.00 and the boss
+ * skin floor z -13.35, while the only pan-rail face the tree then published was
+ * the DOHC one at -11.60 - the tunnel floor stood 1.40 cm BELOW the face the pan
+ * bolts to (v8 measured 2.0 cm at C 10.8 with a 2.80 face; same defect, this
+ * tree's numbers), and the drawn boss hung inside the drawn oil-pan volume.
+ * The rod big end pins the cam depth (0.35 of margin over its 7.1 circle, the
+ * law in test/ohv.test.mjs), so no shallower cam can lift the floor over the
+ * DOHC rail: at bore floor >= -11.60 the depth would need D <= 9.00 against the
+ * big-end floor D >= 10.35. The casting therefore follows the issue's own
+ * prescription - the deep-skirt (Y-block) kind, "a rail of today's own depth"
+ * (panFlangeZ - panRailZ = 0.45) cast below the tunnel. Every row derives:
+ *   skirtRailWallCm  the wall the boss skin floor keeps over the seal plane
+ *                    (the same thin-floor wall SPEC.oil.ohv.reliefFloorWallCm
+ *                    holds over the bore at the clamp windows)
+ *   bossFloorZ       -D - skinEnv:  the lowest casting face about the cam axis
+ *   tunnelFloorZ     -D - tunnelBore: the machined bore floor
+ *   panRailZ         the variant pan-rail face: boss floor less the seal wall,
+ *                    stepped DOWN to the tree's 0.05 grid (-13.55)
+ *   panFlangeZ       panRailZ + today's rail depth (-13.10)
+ *   halfWidthCm      the flange lane the stand already bolts to
+ * What this datum does NOT do, disclosed: it does not move the DOHC rail plane,
+ * and it does not re-hang the shared oil-pan/pump iron - the sump layout the
+ * boss already stands inside (src/engine/oil.js, "its own rung") and the stand
+ * re-pin the issue lists behind the casting stay those rungs' own work.
+ */
+export function ohvPanDatum() {
+  const st = ohvCamStack();
+  const D = V.camBelowCrankCm;
+  const railDepthCm = SPEC.block.panFlangeZ - SPEC.block.panRailZ; // 0.45, today's own depth
+  const skirtRailWallCm = SPEC.oil.ohv.reliefFloorWallCm; // 0.2, the tree's thin-floor wall
+  const bossFloorZ = -(D + st.skinEnv);
+  const tunnelFloorZ = -(D + st.tunnelBore);
+  const panRailZ = Math.floor((bossFloorZ - skirtRailWallCm) / 0.05) * 0.05;
+  const panFlangeZ = Math.round((panRailZ + railDepthCm) / 0.05) * 0.05;
+  const halfWidthCm = panFlangeHalfWidth(SPEC.block.panFlangeZ);
+  return { railDepthCm, skirtRailWallCm, bossFloorZ, tunnelFloorZ, panRailZ, panFlangeZ, halfWidthCm };
 }
 
 /**

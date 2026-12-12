@@ -9,9 +9,9 @@
 // SPEC.variants.ohv - nothing in this file may type a cam number of its own.
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
-import { latheX } from './parts.js';
+import { latheX, worldBox } from './parts.js';
 import { SPEC } from '../engine/spec.js';
-import { ohvCamStack, ohvCamJournals } from '../engine/ohv.js';
+import { ohvCamStack, ohvCamJournals, ohvPanDatum } from '../engine/ohv.js';
 
 /** Closed annulus profile [radius, along] pairs for latheX. */
 const ringX = (rOut, rIn, x0, x1) => [
@@ -86,6 +86,18 @@ export function createOhvHousing(materials) {
     aboutCam(latheX(ringX(st.skinEnv + 0.5, st.ringId, fore.x1, fore.x1 + 0.5), 48)),
     materials.castIronBlock
   );
+
+  // 4. the Y-block skirt (issue #16): the variant's own pan-mating rail, cast
+  //    below the cam tunnel so the machined floor (-13.00, was 1.40 cm below the
+  //    DOHC rail face -11.60, tmp/v12-16-probe.out) stands above the face the pan
+  //    bolts to: rail z -13.55, flange z -13.10, today's own rail depth 0.45, in
+  //    the flange lane the stand already bolts to. The slab top plane stays
+  //    0.10 cm below the machined bore floor and its bottom keeps the published
+  //    0.2 seal wall under the boss skin floor, 0.10 cm above the OHV risers'
+  //    pan-level leg (z -13.90 + drill 0.25). Re-hanging the shared pan/pump iron
+  //    on this rail is the sump-layout rung src/engine/oil.js already names.
+  const pan = ohvPanDatum();
+  put('ohv-skirt', worldBox(bossX0, bossX1, -pan.halfWidthCm, pan.halfWidthCm, pan.panRailZ, pan.panFlangeZ, 0.1), materials.castIronBlock);
 
   return group;
 }
