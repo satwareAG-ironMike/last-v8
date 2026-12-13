@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPEC, wrap360, wrap720, signedAngle, camAxisStation, HEAD_TOP_A } from '../src/engine/spec.js';
+import { ohvLifterGallery } from '../src/engine/layout.js';
 import {
   crankPinPoint,
   pistonPinPoint,
@@ -267,6 +268,21 @@ test('A1-G1 no lobe crosses its follower face and no follower flies: contact ove
     assert.ok(curv > 0,
       `${valve}: the machined outline undercuts a flat follower, tightest radius of curvature ${curv.toFixed(4)} cm`);
   }
+  // Issue #108: the same rule for the OHV row's flat-face followers. Their face is
+  // the shoe src/engine/layout.js derives as the walk at this cam's own grind plus
+  // the margin - so both variants owe the patch the same 0.15 cm of iron, and the
+  // walk the contact law derives has to fit under the published half by that rule.
+  const ohvG = ohvLifterGallery();
+  assert.ok(Number.isFinite(ohvG.faceAcrossHalfCm) && Number.isFinite(ohvG.faceMarginCm),
+    `the OHV gallery publishes no shoe half or face margin (${ohvG.faceAcrossHalfCm}/${ohvG.faceMarginCm}) - the walk the contact law derives has no published iron to fit under, which is the gap issue #108 files`);
+  const ohvGrind = ohvG.worstOutlineR - SPEC.head.camBaseRadius;
+  for (const valve of ['intake', 'exhaust']) {
+    const w = lobeMaxWalk(valve, ohvGrind);
+    assert.ok(w <= ohvG.faceAcrossHalfCm - ohvG.faceMarginCm + 1e-9,
+      `ohv ${valve}: contact walks ${w.toFixed(4)} cm across the OHV shoe (half ${ohvG.faceAcrossHalfCm.toFixed(4)} cm, limit ${ohvG.faceAcrossHalfCm - ohvG.faceMarginCm} at the ${ohvGrind.toFixed(4)} cm grind)`);
+  }
+  assert.ok(ohvG.faceMarginCm === 0.15,
+    `the OHV shoe margin ${ohvG.faceMarginCm} is not the 0.15 cm this law gates the DOHC face at - one flat-face rule, not two (issue #108)`);
 });
 
 // ---- A1-G3: the lobe is a machined profile, not a cosine drawn on a ray ------

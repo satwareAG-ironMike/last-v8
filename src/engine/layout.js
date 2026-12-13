@@ -14,7 +14,7 @@ import { SPEC, DEG, valveSide, panFlangeHalfWidth, endDiscFaceX, bankUp, bankOut
 import {
   boreR as lineBoreR, boltCircumR, castOdR, noseR, housingInRel, housingOutRel,
 } from './bearings.js';
-import { camLiftCm, lobeProfileRadius, valveSeatPoint, valveAxisDir } from './timing.js';
+import { camLiftCm, lobeProfileRadius, lobeMaxWalk, valveSeatPoint, valveAxisDir } from './timing.js';
 import { chainPitch } from './drive.js';
 
 /** the variant entry a switch value selects - unpublished names are refused by name */
@@ -463,6 +463,29 @@ export function ohvLifterGallery() {
   const pitchCm = BR.lobeWidthCm;
   const boreRadius = (pitchCm - wall) / 2;
   const stemRadius = boreRadius - P.oilFilm;
+  // Issue #108: the contact patch of a flat-face follower does not stand still - the
+  // lobe's own contact law walks it off the follower ray, and at the lift this cam
+  // grinds (its widest outline over the base circle the followers ride) the published
+  // profile derives lobeMaxWalk() cm of it - more than twice the 0.4850 cm the bore
+  // leaves for a round face. So this gallery machines the contact face as a
+  // rectangular shoe across the walk direction, not a bore-cut circle: the half the
+  // shoe owes across is the walk the lobes derive plus the same 0.15 cm face margin
+  // the DOHC bucket law applies (test/timing.test.mjs gates the DOHC walk at
+  // bucketRadius - 0.15); the other half stays the follower radius the bore is
+  // machined for, and the shoe is kept out of the guide below its mouth. The swept
+  // corner has to stay inside the machined tunnel and outside the room the crank
+  // swings are owed - both are refused here, not deferred to a law.
+  const baseR = SPEC.head.camBaseRadius;
+  const grindCm = H.worstOutlineR - baseR;
+  const walkMaxCm = Math.max(lobeMaxWalk('intake', grindCm), lobeMaxWalk('exhaust', grindCm));
+  const faceMarginCm = 0.15; // the DOHC bucket's face margin, applied to this face
+  const faceAcrossHalfCm = walkMaxCm + faceMarginCm;
+  const shoeCornerR = Math.hypot(faceAcrossHalfCm, H.worstOutlineR); // full-lift corner, off the cam axis
+  if (shoeCornerR > H.tunnelBoreR)
+    throw new Error(`the #108 shoe corner sweeps ${shoeCornerR.toFixed(4)} cm off the cam axis at full lift, outside the ${H.tunnelBoreR.toFixed(4)} cm machined tunnel bore - this walk cannot be shod in this tunnel`);
+  const shoeCrankR = C - shoeCornerR; // closest a swept corner could ever stand to the crank axis
+  if (shoeCrankR < reliefR)
+    throw new Error(`the #108 shoe corner comes within ${shoeCrankR.toFixed(4)} cm of the crank axis, inside the ${reliefR.toFixed(4)} cm room the crank-side swings are owed`);
   const lines = ['R', 'L'].flatMap((bank) => ['intake', 'exhaust'].map((valve) => ({ bank, valve })));
   const banks = {};
   for (const [bank, b] of Object.entries(SPEC.banks)) {
@@ -519,6 +542,8 @@ export function ohvLifterGallery() {
     reliefR, maxSweep: H.maxSweep, crankSideAirCm: T.crankSideAirCm,
     tunnelBoreR: H.tunnelBoreR, worstOutlineR: H.worstOutlineR, belowCrankCm: C,
     arcStepRad: H.arcStepRad, banks,
+    // issue #108: the shoe this gallery's followers are cut with
+    grindCm, walkMaxCm, faceMarginCm, faceAcrossHalfCm, shoeCornerR, shoeCrankR,
   };
 }
 
@@ -546,11 +571,16 @@ export function ohvLifters(G = ohvLifterGallery(), H = ohvHousing()) {
     for (const bore of g.bores) {
       const faceMin = baseR; // at zero lift the face stands on the base circle
       const faceMax = baseR + liftMax; // at full lift it stands on the swept outline
+      // issue #108: the shoe that carries the contact walk below the guide mouth.
+      const shoeHeightCm = g.guideFrom - faceMax - G.oilFilm;
+      if (shoeHeightCm <= 0)
+        throw new Error(`${bore.name}: the #108 shoe needs ${(-shoeHeightCm).toFixed(4)} cm more than the room from the full-lift face to the guide mouth leaves after the oil film, so this follower cannot be shod and guided at once`);
       lifters.push({
         name: bore.name, cyl: bore.cyl, valve: bore.valve, bank, x: bore.x,
         radius: G.stemRadius, boreRadius: G.boreRadius, oilFilm: G.oilFilm,
         length: g.bodyLength,
         faceMin, faceMax,
+        faceAcrossHalfCm: G.faceAcrossHalfCm, faceXHalfCm: G.stemRadius, shoeHeightCm,
         topMin: faceMin + g.bodyLength, topMax: faceMax + g.bodyLength,
         axisOut: g.axisOut, axisAlong: g.axisAlong,
         guideFrom: g.guideFrom, guideTo: g.guideTo,
@@ -578,6 +608,12 @@ export function ohvLifters(G = ohvLifterGallery(), H = ohvHousing()) {
     crankSideAirCm: G.crankSideAirCm,
     maxSweep: G.maxSweep,
     tunnelBoreR: G.tunnelBoreR,
+    // issue #108: the published shoe, per follower and as the row's own facts
+    faceAcrossHalfCm: G.faceAcrossHalfCm,
+    faceMarginCm: G.faceMarginCm,
+    walkMaxCm: G.walkMaxCm,
+    grindCm: G.grindCm,
+    shoeHeightCm: Math.min(...lifters.map((l) => l.shoeHeightCm)),
   };
 }
 

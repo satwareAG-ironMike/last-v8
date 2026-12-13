@@ -250,7 +250,21 @@ function buildOhvLifters(materials) {
   const out = [];
   for (const f of F.lifters) {
     const d = new THREE.Vector3().fromArray(bankUp(f.bank));
-    const mesh = new THREE.Mesh(disc(f.radius, f.radius, f.length, 32), materials.bucket);
+    // Issue #108: the contact face is a rectangular SHOE, not the bore-cut circle.
+    // Its long half (f.faceAcrossHalfCm) lies across the walk direction - in the
+    // face plane, perpendicular to both the bore axis and the cam axis; with this
+    // quaternion (a rotation about X that carries Z onto d) that is the mesh's own
+    // local Y. The short half stays the follower radius the bore machines for, and
+    // the shoe occupies the bottom f.shoeHeightCm of the body, so the face stays at
+    // the contact distance, the body top the pushrod rides stays where slice 8L-a
+    // published it, and the shoe never enters the guide (faceMax + shoeHeight +
+    // oilFilm == guideFrom, src/engine/layout.js).
+    const shoeH = f.shoeHeightCm;
+    const body = disc(f.radius, f.radius, f.length - shoeH, 32);
+    body.translate(0, 0, shoeH / 2);
+    const shoe = new THREE.BoxGeometry(2 * f.faceXHalfCm, 2 * f.faceAcrossHalfCm, shoeH, 2, 4, 1);
+    shoe.translate(0, 0, -f.length / 2 + shoeH / 2);
+    const mesh = new THREE.Mesh(mergeGeometries([body, shoe], false), materials.bucket);
     mesh.name = f.name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

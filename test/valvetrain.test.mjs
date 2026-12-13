@@ -1559,11 +1559,23 @@ test(`${TRAIN}: the OHV build draws 16 lifters, each one inside the void its blo
     const verts = worldVerts(m);
     let rMax = -Infinity, tMin = Infinity, tMax = -Infinity;
     let crankMin = Infinity, linerMin = Infinity, inIron = 0, faceVerts = 0, faceSpread = 0, faceR = 0;
+    // Issue #108 splits this reading: the round body that rides the bore owes the
+    // oil film to the bore, and the shoe that carries the contact walk stands below
+    // the guide mouth where no bore is machined - its limits are the published shoe
+    // half and the tunnel/guide/crank room, asserted alongside.
+    const u = new THREE.Vector3(0, -fr.d.z, fr.d.y); // across the walk: in the face plane, off the cam axis
+    let rBody = -Infinity, shoeVerts = 0, shoeAcross = 0, shoeX = 0;
     for (const p of verts) {
       const t = fr.t(p), perp = fr.perp(p);
       if (t < tMin) tMin = t;
       if (t > tMax) tMax = t;
       if (perp > rMax) rMax = perp;
+      if (perp <= f.radius + CORNER) rBody = Math.max(rBody, perp);
+      else {
+        shoeVerts += 1;
+        shoeAcross = Math.max(shoeAcross, Math.abs(p.clone().sub(fr.origin).dot(u)));
+        shoeX = Math.max(shoeX, Math.abs(p.x - f.x));
+      }
       const rr = fr.offCrank(p); if (rr < crankMin) crankMin = rr;
       const ll = fr.offLiner(p); if (ll < linerMin) linerMin = ll;
       const q = iron.at(p);
@@ -1581,14 +1593,18 @@ test(`${TRAIN}: the OHV build draws 16 lifters, each one inside the void its blo
     assert.ok(guide > 0 && Math.abs(guide - want) < CORNER,
       `${f.name}: its body overlaps the bore this block bored for it (t ${g.guideFrom.toFixed(4)}..${g.guideTo.toFixed(4)}) by ${guide.toFixed(5)} cm, `
       + `not the ${want.toFixed(5)} cm the guide gives a body at the ${lift0.toFixed(5)} cm lift it rides in the baked pose`);
-    assert.ok(G.boreRadius - rMax >= G.oilFilm - CORNER,
-      `${f.name}: the drawn body leaves only ${(G.boreRadius - rMax).toFixed(5)} cm inside its ${G.boreRadius.toFixed(4)} cm bore, under the ${G.oilFilm.toFixed(4)} cm oil film this tree runs every bearing on`);
-    assert.ok(Math.abs(rMax - f.radius) < CORNER,
-      `${f.name}: the drawn body measures r ${rMax.toFixed(5)} off its axis, not the published ${f.radius.toFixed(5)} cm the bore less the oil film gives`);
+    assert.ok(G.boreRadius - rBody >= G.oilFilm - CORNER,
+      `${f.name}: the drawn body leaves only ${(G.boreRadius - rBody).toFixed(5)} cm inside its ${G.boreRadius.toFixed(4)} cm bore, under the ${G.oilFilm.toFixed(4)} cm oil film this tree runs every bearing on`);
+    assert.ok(Math.abs(rBody - f.radius) < CORNER,
+      `${f.name}: the drawn body measures r ${rBody.toFixed(5)} off its axis, not the published ${f.radius.toFixed(5)} cm the bore less the oil film gives`);
+    // the #108 shoe: drawn iron exactly the published rectangle, and nothing in
+    // between - a vertex off the body circle owes the shoe its measurement
+    assert.ok(shoeVerts > 0 && Math.abs(shoeAcross - f.faceAcrossHalfCm) < CORNER && Math.abs(shoeX - f.faceXHalfCm) < CORNER,
+      `${f.name}: the drawn shoe measures ${shoeAcross.toFixed(5)} x ${shoeX.toFixed(5)} cm of face (${shoeVerts} vertices), not the published ${f.faceAcrossHalfCm.toFixed(5)} cm across the contact walk x ${f.faceXHalfCm.toFixed(5)} cm - issue #108 cuts this follower's face from the walk its lobes derive`);
     // a FLAT tappet: the cam-side face is one plane across the bore axis and it
-    // spans the whole body, or the follower is not riding the lobe face to face
-    assert.ok(faceVerts > 8 && faceSpread <= CORNER && Math.abs(faceR - f.radius) < CORNER,
-      `${f.name}: its cam-side face is ${faceVerts} vertices spread ${faceSpread.toFixed(6)} cm along the axis out to r ${faceR.toFixed(5)}, not a ${f.radius.toFixed(5)} cm flat plane across the bore`);
+    // spans the whole shoe, or the follower is not riding the lobe face to face
+    assert.ok(faceVerts > 8 && faceSpread <= CORNER && Math.abs(faceR - Math.hypot(f.faceXHalfCm, f.faceAcrossHalfCm)) < CORNER,
+      `${f.name}: its cam-side face is ${faceVerts} vertices spread ${faceSpread.toFixed(6)} cm along the axis out to r ${faceR.toFixed(5)}, not one flat plane across the published shoe (${Math.hypot(f.faceXHalfCm, f.faceAcrossHalfCm).toFixed(5)} cm corner off the axis)`);
     assert.ok(tMin >= f.faceMin - CORNER && tMax <= f.faceMin + F.liftMaxCm + f.length + CORNER,
       `${f.name}: the drawn body spans t ${tMin.toFixed(5)}..${tMax.toFixed(5)}, outside the ${f.faceMin.toFixed(5)}..${(f.faceMin + F.liftMaxCm + f.length).toFixed(5)} this variant can ever occupy`);
     assert.ok(Math.abs(tMin - (f.faceMin + lift0)) < CORNER && Math.abs(tMax - (f.faceMin + lift0 + f.length)) < CORNER,
@@ -1598,7 +1614,7 @@ test(`${TRAIN}: the OHV build draws 16 lifters, each one inside the void its blo
     assert.ok(linerMin >= SPEC.block.boreShellRadius - CORNER,
       `${f.name}: its body stands ${linerMin.toFixed(4)} cm off its cylinder's bore axis, and this block casts liner iron out to ${SPEC.block.boreShellRadius} cm`);
     perBank[f.bank] += 1;
-    rows.push(`${f.bank}${f.cyl}${f.valve[0]} r${rMax.toFixed(4)} face ${faceVerts}v/${faceSpread.toFixed(5)} t${tMin.toFixed(3)}..${tMax.toFixed(3)} guide ${guide.toFixed(4)} iron ${inIron} crank ${crankMin.toFixed(4)} liner ${linerMin.toFixed(4)}`);
+    rows.push(`${f.bank}${f.cyl}${f.valve[0]} r${rBody.toFixed(4)}/shoe${rMax.toFixed(4)} face ${faceVerts}v/${faceSpread.toFixed(5)} t${tMin.toFixed(3)}..${tMax.toFixed(3)} guide ${guide.toFixed(4)} iron ${inIron} crank ${crankMin.toFixed(4)} liner ${linerMin.toFixed(4)}`);
     // the inspection menu has to be able to NAME the part it picks
     const lbl = partLabel(f.name);
     assert.notEqual(lbl, f.name, `${f.name}: partLabel() returns the raw name, so the inspection menu drops this lifter`);
@@ -1832,15 +1848,20 @@ test('A1-G1 the drawn OHV lifters ride their lobes: no lobe crosses the follower
       if (lift > 1e-9) lifted++;
     }
   }
-  // Printed, and named as a measurement this law does NOT gate: the contact patch offset
-  // across the follower face. Row A1-G1's title asks for contact and no intersection, which
-  // the two assertions below measure. Whether that patch stays inside a 0.4850 cm lifter face
-  // is a different claim, and it does not hold either: this law prints 1.0116 cm of walk across a
-  // 0.4850 cm face (the published profile alone reads 0.9728 cm), and issue #108 files it with this
-  // run as its measurement, and this row states the open half rather than gating it off.
+  // Issue #108 GATE: the contact patch the lobes present walks off the follower ray,
+  // and this audit reads how far drawn lobe iron reaches across the cam axis at the
+  // contact. The shoe the gallery now cuts (src/engine/layout.js ohvLifterGallery:
+  // the contact law's walk at this grind plus the DOHC face margin) has to carry it
+  // with the oil film still owed. Before #108 this line only PRINTED the walk - a
+  // 1.0116 cm walk across a 0.4850 cm round face - and stated the open half; the
+  // face is now the derived rectangle, so the same measurement closes the issue.
+  assert.ok(Number.isFinite(F.faceAcrossHalfCm), `the gallery publishes no shoe half to walk against: ohvLifters().faceAcrossHalfCm reads ` +
+    `${F.faceAcrossHalfCm} - with only the round bore-cut face there is no iron that owes the contact walk a limit, which is the open half issue #108 closes`);
+  assert.ok(walk < F.faceAcrossHalfCm - F.oilFilm, `drawn lobe iron reaches ${walk.toFixed(4)} cm across the cam axis at the contact ` +
+    `(${walkAt}) - the published shoe half is ${F.faceAcrossHalfCm.toFixed(4)} cm and the oil film owes ${(F.faceAcrossHalfCm - F.oilFilm).toFixed(4)} cm of it (issue #108)`);
   console.log(`A1-G1 OHV mesh audit: 720 crank samples x ${F.lifters.length} lifters = ${poses} follower poses, verts/lobe ${verts}, ` +
     `worst penetration ${pen.toFixed(6)} cm, worst stand-off gap ${stand.toFixed(6)} cm, worst posed-face error ${faceErr.toFixed(6)} cm, ` +
-    `lifted samples ${lifted}, contact patch walks ${walk.toFixed(4)} cm across a ${F.lifters[0].radius.toFixed(4)} cm lifter face (${walkAt})`);
+    `lifted samples ${lifted}, contact patch walks ${walk.toFixed(4)} cm inside the ${F.faceAcrossHalfCm.toFixed(4)} cm shoe half (limit ${(F.faceAcrossHalfCm - F.oilFilm).toFixed(4)} cm, issue #108) (${walkAt})`);
   assert.ok(pen < PEN_TOL, `an OHV lobe crosses its follower's own face by ${pen.toFixed(6)} cm at ${penAt} (tol ${PEN_TOL}): row A1-G1's ` +
     `clause is "does not intersect it", measured on this variant the same mesh audit measures the DOHC buckets`);
   assert.ok(stand < STAND_TOL, `an OHV lifter stands off its lobe by ${stand.toFixed(6)} cm at ${standAt} (tol ${STAND_TOL}): a follower ` +
@@ -1849,6 +1870,37 @@ test('A1-G1 the drawn OHV lifters ride their lobes: no lobe crosses the follower
     `This law reads the face off the mesh precisely so a pose error cannot hide behind the lift number`);
   assert.ok(lifted >= SPEC.cylinders.length * 2 * 2, `only ${lifted} of ${poses} OHV follower samples were lifted over the cycle: ` +
     `the lobes never reach their followers`);
+});
+
+test(`${TRAIN}: the shoe the OHV followers are cut with is the walk their lobes derive, and its corner stays in tunnel, guide and crank room (issue #108)`, async () => {
+  const L = await ohvLayout();
+  const { lobeMaxWalk } = await import('../src/engine/timing.js');
+  const G = L.ohvLifterGallery();
+  const F = L.ohvLifters();
+  const grind = G.worstOutlineR - SPEC.head.camBaseRadius; // the lift this cam grinds its followers to
+  assert.ok(Number.isFinite(G.walkMaxCm) && Number.isFinite(G.faceMarginCm) && Number.isFinite(G.faceAcrossHalfCm),
+    `the gallery publishes no #108 shoe: walkMaxCm/faceMarginCm/faceAcrossHalfCm read ${G.walkMaxCm}/${G.faceMarginCm}/${G.faceAcrossHalfCm} - the face is still the bore-cut circle, and this law exists to police the shoe that replaces it`);
+  assert.ok(Math.abs(grind - F.liftMaxCm) < 1e-12,
+    `the shoe is cut at a grind ${grind.toFixed(6)} cm that is not the ${F.liftMaxCm.toFixed(6)} cm lift this cam gives its followers - walk the lobes derive at the wrong lift cover nothing`);
+  // (a) the published half IS the contact law's walk at that grind plus its margin -
+  // recomputed here from timing.js, never typed beside it
+  const walkI = lobeMaxWalk('intake', grind), walkE = lobeMaxWalk('exhaust', grind);
+  assert.ok(Math.abs(G.faceAcrossHalfCm - (Math.max(walkI, walkE) + G.faceMarginCm)) < 1e-12,
+    `the shoe half ${G.faceAcrossHalfCm.toFixed(6)} cm is not the walk the contact law derives (${walkI.toFixed(4)}/${walkE.toFixed(4)} cm) plus its margin ${G.faceMarginCm} - #108's face is a derived cover, and a number typed beside the law is exactly what this clause refuses`);
+  for (const [v, w] of [['intake', walkI], ['exhaust', walkE]])
+    assert.ok(w + G.faceMarginCm <= G.faceAcrossHalfCm + 1e-9,
+      `${v}: the contact law walks ${w.toFixed(4)} cm and the shoe half is ${G.faceAcrossHalfCm.toFixed(4)} cm - the patch would run off the iron`);
+  // (b) one margin for both variants: the DOHC bucket law gates its face at
+  // bucketRadius - 0.15 (test/timing.test.mjs); this face carries the same margin
+  assert.ok(G.faceMarginCm === 0.15, `the OHV shoe margin is ${G.faceMarginCm}, not the 0.15 cm the DOHC bucket's face law applies - one flat-face rule, not two`);
+  // (c) the swept corner: inside the machined tunnel at full lift, outside the room
+  // the crank swings are owed, and out of the guide by the published film
+  assert.ok(G.shoeCornerR <= G.tunnelBoreR, `the shoe corner sweeps ${G.shoeCornerR.toFixed(4)} cm off the cam axis at full lift, outside the ${G.tunnelBoreR.toFixed(4)} cm machined tunnel bore`);
+  assert.ok(G.shoeCrankR >= G.reliefR, `the shoe corner comes within ${G.shoeCrankR.toFixed(4)} cm of the crank axis, inside the ${G.reliefR.toFixed(4)} cm room the crank-side swings are owed`);
+  for (const f of F.lifters)
+    assert.ok(f.faceMax + f.shoeHeightCm + f.oilFilm <= f.guideFrom + CORNER,
+      `${f.name}: its shoe top at full lift stands ${f.faceMax + f.shoeHeightCm.toFixed(4)} cm out with the film spent, at the ${f.guideFrom.toFixed(4)} cm guide mouth - a shoe cannot enter the bore it is wider than`);
+  console.log(`${TRAIN} shoe: grind ${grind.toFixed(4)} cm, walk ${walkI.toFixed(4)}/${walkE.toFixed(4)} cm intake/exhaust, shoe half ${G.faceAcrossHalfCm.toFixed(4)} cm (+${G.faceMarginCm} margin), corner ${G.shoeCornerR.toFixed(4)} of ${G.tunnelBoreR.toFixed(4)} tunnel cm, crank-side ${G.shoeCrankR.toFixed(4)} of ${G.reliefR.toFixed(4)} relief cm, shoe ${F.shoeHeightCm.toFixed(4)} cm under a ${F.lifters[0].guideFrom.toFixed(4)} cm guide mouth`);
 });
 
 test(`A1-G1 the OHV chain's drawn teeth never cross a drawn roller, and its plates keep the channel the tooth rides in`, async () => {
