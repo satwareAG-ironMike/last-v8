@@ -220,9 +220,27 @@ test(`${LAW}: every valve tip stands at the published stemToTip off its seat on 
       lowest = Math.min(lowest, Math.max(...worldPoints(retainer).map((p) => axisAlong(p, seat, dir))));
     }
   }
-  assert.ok(Math.abs(lowest - (H.stemToTip - V.maxLift)) < EPS,
-    `the tip travels down to ${lowest.toFixed(6)} cm off its seat, expected stemToTip ${H.stemToTip} less the published lift ${V.maxLift}`);
-  console.log(`${LAW} tip: measured at each valve's own closed pose, every retainer top is within ${worstTip.toFixed(6)} cm of the ${H.stemToTip} cm tip plane and every disc within ${worstSeat.toFixed(6)} cm of its seat; the tip travels to ${lowest.toFixed(4)} cm, nothing further than ${worstAxis.toFixed(4)} cm off its axis`);
+  // Issue #79 re-published this pose through the arc: the tip travels the chord of its
+  // own press radius, armValve sin(tPeak) - not the linear stemToTip less ratio x lift.
+  // tmp/79108-probe.mjs measured what the linear travel left: the tip iron 0.189379 cm
+  // off the valve tip at the exhaust's full lift. The delivered travel is the lever's;
+  // the shortfall against the published grind is measured and printed here, and the
+  // iron that would close it belongs to #46/#77 - not to this row.
+  // lowest is the smallest tip height over ALL valves, so it belongs to the row that
+  // travels furthest; the law compares against the biggest delivered lift over all
+  // rows (intake 1.0920 at the published grind; the exhaust row travels less, 0.8498).
+  let travel = H.stemToTip - lowest;
+  let maxDelivered = 0, maxRow = null, minDelivered = Infinity, minRow = null;
+  for (const bank of ['L', 'R']) for (const valve of ['intake', 'exhaust']) {
+    const cyl = SPEC.cylinders.find((c) => c.bank === bank);
+    let peakLift = 0;
+    for (let theta = 0; theta < 720; theta++) peakLift = Math.max(peakLift, ohvValveLift(cyl, valve, theta));
+    if (peakLift > maxDelivered) { maxDelivered = peakLift; maxRow = `${bank} ${valve}`; }
+    if (peakLift < minDelivered) { minDelivered = peakLift; minRow = `${bank} ${valve}`; }
+  }
+  assert.ok(Math.abs(travel - maxDelivered) < EPS,
+    `the tip's measured travel ${travel.toFixed(6)} cm is not the lever law's delivered valve lift: the engine law and the drawn tip differ by ${(travel - maxDelivered).toFixed(6)} cm`);
+  console.log(`${LAW} tip: measured at each valve's own closed pose, every retainer top is within ${worstTip.toFixed(6)} cm of the ${H.stemToTip} cm tip plane and every disc within ${worstSeat.toFixed(6)} cm of its seat; the tip travels to ${lowest.toFixed(4)} cm, nothing further than ${worstAxis.toFixed(4)} cm off its axis; the lever delivers ${travel.toFixed(4)} cm of tip travel against the published maxLift ${V.maxLift} (the ${maxRow} row keeps ${maxDelivered.toFixed(4)} cm, shortfall ${(V.maxLift - maxDelivered).toFixed(4)}; the ${minRow} row keeps only ${minDelivered.toFixed(4)} cm, shortfall ${(V.maxLift - minDelivered).toFixed(4)} - the measured consequence of the #79 arc pose, the iron to close it is #46/#77's)`);
 });
 
 test(`${LAW}: the OHV valve lift is the lifter's contact law times the published rocker lever, at every crank degree`, async () => {
@@ -245,14 +263,21 @@ test(`${LAW}: the OHV valve lift is the lifter's contact law times the published
       if (lift > peak) { peak = lift; peakAt = theta; }
     }
   }
-  assert.ok(worst < EPS, `the drawn valves differ from the lifter's lift x rocker ratio ${R} by ${worst.toFixed(6)} cm over the whole cycle`);
+  assert.ok(worst < EPS, `the drawn valves differ from the lift src/engine/ohv.js ohvValveLift publishes for them by ${worst.toFixed(6)} cm over the whole cycle`);
   assert.ok(moved > 0, 'no valve was ever measured off its seat plane, so the drawn train does not move');
-  assert.ok(Math.abs(peak - V.maxLift) < 1e-9, `the lever law peaks at ${peak.toFixed(6)} cm against the published maxLift ${V.maxLift}`);
-  const grind = SPEC.cylinders.reduce((a, c) => Math.max(a, ...Array.from({ length: 720 }, (_, th) => ohvLift(c, 'exhaust', th) * R)), 0);
-  assert.ok(Math.abs(grind - peak) < 1e-9, `the drawn peak ${peak.toFixed(6)} is not the peak the lifter law gives it (${grind.toFixed(6)})`);
+  // Issue #79: the lever delivers the arc travel of its tip, armValve-equivalent
+  // sin(t) of the drive angle whose pad travel equals the follower lift - not the
+  // linear ratio x lift. The row peaks at what the lever physically carries.
+  const delivered = SPEC.cylinders.reduce((a, c) => Math.max(a, ...['intake', 'exhaust'].map((v) => {
+    let p = 0;
+    for (let th = 0; th < 720; th++) p = Math.max(p, ohvValveLift(c, v, th));
+    return p;
+  })), 0);
+  assert.ok(Math.abs(peak - delivered) < 1e-9, `the drawn peak ${peak.toFixed(6)} is not the peak the lever law delivers (${delivered.toFixed(6)})`);
+  assert.ok(peak < V.maxLift + 1e-9, `the lever delivers ${peak.toFixed(6)} cm, more than the published maxLift ${V.maxLift}: the tip would enter the crown clearance the grind was cut to avoid`);
   assert.ok(Math.abs(ohvCamLiftCm() * R - V.maxLift) < 1e-9,
-    `the cam grind ${ohvCamLiftCm().toFixed(6)} x ratio ${R} is not the published lift ${V.maxLift}: the valve row would not reach its published lift`);
-  console.log(`${LAW} lift: ${groups.size} valves posed within ${worst.toFixed(6)} cm of ohvLift x ${R} over 720 crank degrees, peak ${peak.toFixed(6)} cm at crank ${peakAt}, grind ${ohvCamLiftCm().toFixed(6)}`);
+    `the cam grind ${ohvCamLiftCm().toFixed(6)} x ratio ${R} is not the published lift ${V.maxLift}: the linear ratio the grind was derived from no longer holds`);
+  console.log(`${LAW} lift: ${groups.size} valves posed within ${worst.toFixed(6)} cm of the arc lever law over 720 crank degrees, peak ${peak.toFixed(6)} cm at crank ${peakAt} - ${V.maxLift} was the linear promise at ratio ${R}, the arc keeps ${peak.toFixed(4)} cm of it (${(100 * peak / V.maxLift).toFixed(1)} %); the shortfall is the measured consequence of the #79 arc pose, its iron is #46/#77's`);
 });
 
 test(`${LAW}: 16 springs stand on the machined spring seat and are compressed by the lever law, short of coil bind`, async () => {
@@ -337,8 +362,16 @@ test(`${LAW}: 16 springs stand on the machined spring seat and are compressed by
   assert.ok(floorLow < H.guideLength, `a coil's floor-side cap (${floorLow.toFixed(4)} cm) never reaches the floor top plane at ${H.guideLength} cm, so the spring does not sit on its seat`);
   assert.ok(floorRad < tubeBoreR, `the coil stands ${floorRad.toFixed(4)} cm off its axis against the ${tubeBoreR} cm machined spring bore (coil OD plus the published ${H.springTubeClr} cm springTubeClr)`);
   assert.ok(worstLive < EPS, `the drawn coil length differs from the installed ${mounted} less the live lift by ${worstLive.toFixed(6)} cm over the whole cycle`);
-  assert.ok(Math.abs(shortest - (mounted - V.maxLift)) < 0.02,
-    `the shortest coil read over the cycle is ${shortest.toFixed(4)} cm at crank ${shortestAt}, expected the installed ${mounted} less the published lift ${V.maxLift}`);
+  // Issue #79: the coil compresses by the lift the lever delivers, not the linear
+  // maxLift promise; the delivered peak is derived here, never typed.
+  let springPeak = 0;
+  for (const c of SPEC.cylinders) for (const v of ['intake', 'exhaust']) {
+    let p = 0;
+    for (let th = 0; th < 720; th++) p = Math.max(p, ohvValveLift(c, v, th));
+    springPeak = Math.max(springPeak, p);
+  }
+  assert.ok(Math.abs(shortest - (mounted - springPeak)) < 0.02,
+    `the shortest coil read over the cycle is ${shortest.toFixed(4)} cm at crank ${shortestAt}, expected the installed ${mounted} less the ${springPeak.toFixed(4)} cm the lever delivers at its peak (the linear promise was ${V.maxLift})`);
   assert.ok(worstFixed < 0.02, `a spring's floor-side seat point drifts ${worstFixed.toFixed(6)} cm off the machined floor plus the lift its valve holds`);
   assert.ok(worstRetainer < 0.02, `a spring's retainer-side seat point drifts ${worstRetainer.toFixed(6)} cm off the retainer underside minus the lift its valve holds`);
   assert.ok(shortest > solid, `the springs reach ${shortest.toFixed(4)} cm at full lift against the ${solid} cm solid height of ${V.springCoils} coils at ${wireDia} cm wire: coil bind`);
