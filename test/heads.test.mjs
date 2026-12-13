@@ -1260,16 +1260,34 @@ test('A1-G6 8E: the drawn coolant members measure at their published windows', a
 test('A1-G6 8E: the coolant assembly census is measured from the tree and its names are its own', async () => {
   const { createCoolant } = await import('../src/render/coolant.js')
     .catch((e) => { throw new Error(`A1-G6 8E: src/render/coolant.js is not in the tree (the census has nothing to count): ${e.message}`); });
+  const eng = await import('../src/engine/coolant.js');
   const net = await netHeads(SPEC.build.variant, 'the census has no published member list to compare with');
+  // Issue #40 grew the assembly: the 94 cast legs plus the external loop hardware,
+  // one mesh per published leg of coolantLoop(), plus the impeller the pump turns.
+  const loop = typeof eng.coolantLoop === 'function' ? eng.coolantLoop(SPEC.build.variant) : { hardware: [] };
+  const hwMembers = loop.hardware.map((h) => h.member);
   const { group } = createCoolant(proxyMaterials(), SPEC.build.variant);
   const drawn = [];
   group.traverse((o) => { if (o.isMesh) drawn.push(o.name); });
   assert.equal(new Set(drawn).size, drawn.length, `the drawn assembly repeats a name: ${drawn.filter((n, i) => drawn.indexOf(n) !== i).join(', ')}`);
-  assert.equal(drawn.length, net.members.length,
-    `the drawn coolant assembly holds ${drawn.length} meshes while the published network lists ${net.members.length} members - the census has to be one measured number, not two typed ones`);
-  const missing = net.members.filter((n) => !drawn.includes(n));
-  const extra = drawn.filter((n) => !net.members.includes(n));
-  assert.ok(missing.length === 0 && extra.length === 0, `published but not drawn: ${missing.join(', ') || '-'} / drawn but not published: ${extra.join(', ') || '-'}`);
+  const member = (n) => (net.members.includes(n) ? n : hwMembers.find((m) => n === m || n.startsWith(`${m}-`)) ?? null);
+  const castDrawn = drawn.filter((n) => net.members.includes(n));
+  assert.equal(castDrawn.length, net.members.length,
+    `${castDrawn.length} drawn meshes carry cast-member names while the published cast network lists ${net.members.length} members - a cavity leg is drawn exactly once`);
+  const missingCast = net.members.filter((n) => !drawn.includes(n));
+  const missingHw = hwMembers.filter((m) => !drawn.some((d) => member(d) === m));
+  const extra = drawn.filter((n) => !member(n));
+  assert.ok(missingCast.length === 0 && missingHw.length === 0 && extra.length === 0,
+    `published but not drawn: ${[...missingCast, ...missingHw].join(', ') || '-'} / drawn but not published: ${extra.join(', ') || '-'}`);
+  // the loop hardware is drawn as exactly its published legs, plus the impeller
+  const wantHw = new Set(loop.hardware.flatMap((h) => h.legs.map((L) => `${h.member}-${L.role}`)));
+  wantHw.add('coolant-pump-impeller-hub');
+  for (let b = 0; b < 6; b++) wantHw.add(`coolant-pump-impeller-blade-${b}`);
+  const hwDrawn = drawn.filter((n) => !net.members.includes(n));
+  assert.equal(hwDrawn.length, wantHw.size,
+    `the drawn loop hardware holds ${hwDrawn.length} meshes while the published loop legs plus the impeller want ${wantHw.size} - the census has to be one measured number, not two typed ones`);
+  const wantExtra = hwDrawn.filter((n) => !wantHw.has(n));
+  assert.ok(wantExtra.length === 0, `loop meshes no published leg names: ${wantExtra.join(', ')}`);
   // no coolant name may shadow a casting member: the inspection menu and the
   // teardown table key members by name
   const { createBlock } = await import('../src/render/block.js');

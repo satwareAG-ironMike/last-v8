@@ -1312,14 +1312,66 @@ SPEC.coolant = {
     { id: 'out-in', o0: SPEC.block.boreShellRadius + SPEC.block.linerWallCm + 0.4, o1: SPEC.oil.railOut - SPEC.oil.feedDrillR - 0.1 },
     { id: 'out-out', o0: SPEC.oil.railOut + SPEC.oil.feedDrillR + 0.1, o1: SPEC.block.deckHalfWidth - 0.35 },
   ],
+  // ---- issue #40: the flow side - a crank-driven pump and the external loop ----
+  // Every plane below is one window of the loop, measured against the DRAWN engine
+  // by tmp/v8-40-warranty.mjs: nothing inside 3 cm of a loop window touches it
+  // except the named mates, and every rotating part keeps at least 0.8 cm.
+  // World-frame legs read a = y, o = z (the bank frames differ from the world only
+  // by a rotation about x).
+  pump: {
+    member: 'coolant-pump',
+    // keyed straight to the crank nose spigot: the ratio is the key, not a typed 1
+    drive: { from: 'crank', keyed: true, keyedTo: 'nose-spigot', ratio: 1 },
+    body: { a0: -4.2, a1: 4.2, o0: -4.2, o1: 4.2, x0: 30.9, x1: 33.9 },
+    coupling: { a0: -1.0, a1: 1.0, o0: -1.0, o1: 1.0, x0: 29.9, x1: 30.9 },
+    inlet: { a0: -1.6, a1: 1.6, o0: 3.0, o1: 5.2, x0: 31.4, x1: 33.0 },
+    outlet: { a0: -4.2, a1: 4.2, o0: 3.0, o1: 4.2, x0: 30.9, x1: 33.9 },
+  },
+  loop: {
+    // cast supply way: a cored mouth in the block fore face at the low corner and
+    // a riser through the end-disc iron into the bottom of the out-out jacket band
+    mouth: { a0: 10.3, a1: 11.3, o0: 5.55, o1: 6.75, x0: 22.15, x1: 22.3 },
+    riser: { a0: 10.3, a1: 12.05, o0: 6.4, o1: 6.75, x0: 21.35, x1: 22.25 },
+    // cast return takeoff through the head end wall into the fore cross gallery
+    takeoff: { a0: 24.6, a1: 25.4, o0: -0.9, o1: 1.2, x0: 26.9, x1: 28.55 },
+    // cast drain at the lowest jacket corner; the mouth breaks the casting skin
+    drain: { a0: 10.4, a1: 12.0, o0: 6.3, o1: 6.98, x0: 19.6, x1: 21.0 },
+    drainMouth: { a0: 10.4, a1: 12.0, o0: 6.9, o1: 7.05, x0: 20.0, x1: 20.6 },
+    // bolt-on supply hose: elbow on the pump housing, a bend, a run inboard of
+    // both cam chain runs, and a flange across the fore face onto the cast mouth
+    hoseSupply: [
+      { role: 'elbow', a0: 3.4, a1: 7.6, o0: 0.7, o1: 2.1, x0: 30.9, x1: 31.9 },
+      { role: 'bend', a0: 6.5, a1: 9.0, o0: -0.5, o1: 2.1, x0: 30.9, x1: 31.9 },
+      { role: 'run', a0: 7.0, a1: 13.0, o0: -0.5, o1: 0.5, x0: 22.35, x1: 30.9 },
+      { role: 'flange', a0: 9.8, a1: 13.0, o0: -0.5, o1: 6.75, x0: 22.15, x1: 23.5 },
+    ],
+    // bolt-on return hose stub through the corridor outboard of the supply run
+    hoseReturn: { a0: 24.4, a1: 25.2, o0: 1.0, o1: 1.35, x0: 28.3, x1: 31.35 },
+    // the world-frame Y-cross: two arms off the stubs, a trough across the nose
+    // centre and a drop that carries all the return water down into the thermostat.
+    // The legs stand fore of x 31.0 so the supply run's outer corner shares no
+    // quad with them - the only way around the thermostat runs back through iron.
+    cross: [
+      { role: 'arm-upper', sign: +1, a0: 12.0, a1: 19.4, o0: 12.8, o1: 17.8, x0: 31.0, x1: 31.6 },
+      { role: 'arm-lower', sign: +1, a0: 7.0, a1: 12.4, o0: 9.4, o1: 14.2, x0: 31.0, x1: 31.6 },
+      { role: 'arm-upper', sign: -1, a0: 12.0, a1: 19.4, o0: 12.8, o1: 17.8, x0: 31.0, x1: 31.6 },
+      { role: 'arm-lower', sign: -1, a0: 7.0, a1: 12.4, o0: 9.4, o1: 14.2, x0: 31.0, x1: 31.6 },
+      { role: 'trough', a0: -7.0, a1: 7.0, o0: 8.6, o1: 10.6, x0: 31.0, x1: 33.0 },
+      { role: 'drop', a0: -3.0, a1: 3.0, o0: 6.3, o1: 9.0, x0: 31.0, x1: 31.6 },
+    ],
+    // the restriction: a housing across the drop with an open window smaller than it
+    thermostat: { a0: -1.4, a1: 1.4, o0: 5.2, o1: 6.6, x0: 31.4, x1: 33.0 },
+    thermostatOpen: { a0: -0.7, a1: 0.7, o0: 5.6, o1: 6.2, x0: 31.4, x1: 33.0 },
+  },
   // what this row does NOT model, stated so the open gates are read for what they
-  // are missing: nothing here moves water, and no external loop exists.
+  // are missing: the loop moves water only as far as geometry goes - the pump drive
+  // is modelled since issue #40, the flow rate and temperature are not.
   pending: {
     drawnHoles: [],
     open: [
-      'water pump', 'thermostat', 'radiator and hose routes', 'jacket drain',
-      'coolant flow or pressure (nothing in SPEC models a pump drive or a temperature)',
+      'radiator - the loop has no heat exchanger, so the water returns to the pump as hot as it left',
+      'coolant flow or temperature (the pump drive is modelled, how much water moves and what it costs in degrees is not)',
     ],
-    issues: { pump: '#8', externalLoop: '#8' },
+    issues: { pump: '#40', externalLoop: '#40', radiator: '#8', flowModel: '#8' },
   },
 };

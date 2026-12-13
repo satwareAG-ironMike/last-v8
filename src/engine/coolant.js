@@ -22,8 +22,9 @@
 // and every one of them is thinner than the walk that measured it.
 //
 // What is NOT here, stated rather than hidden (SPEC.coolant.pending):
-//   nothing moves this water - no pump, no thermostat, no radiator or hose route,
-//   no drain, and SPEC models no pump drive or temperature;
+//   the loop has no radiator - the water returns to the pump as hot as it left -
+//   and no flow rate or temperature: issue #40 modelled the pump drive, not the
+//   hydraulics;
 //   the jackets are cavities in the drawn castings, not machined holes: no coolant
 //   bore is drawn as a drilling the way the oil ways are.
 import { SPEC } from './spec.js';
@@ -204,6 +205,89 @@ export function coolantNetwork(variantId = SPEC.build.variant) {
       banks: 2,
     },
     pending: C.pending,
+  };
+}
+
+/**
+ * Issue #40: the cast network AND the external loop, published together - a keyed
+ * crank-driven pump, a cast supply way and return takeoff per bank, bolt-on hoses,
+ * a world-frame return cross, the thermostat restriction across its drop and a
+ * drain at each bank's lowest jacket corner. The cast half is exactly what
+ * coolantNetwork publishes; the loop arrives in NEW arrays (hardware, pump,
+ * counts.hardware) so every 8E law keeps reading the same 94 cast members.
+ * World-frame legs read a = y, o = z.
+ */
+export function coolantLoop(variantId = SPEC.build.variant) {
+  const net = coolantNetwork(variantId);
+  const L = C.loop;
+  const P = C.pump;
+  const hardware = [];
+  for (const bank of ['L', 'R']) {
+    hardware.push({
+      member: `coolant-supply-way-${bank}`, kind: 'supply-way', bank, cast: 'block',
+      legs: [
+        { frame: bank, role: 'mouth', leg: { ...L.mouth } },
+        { frame: bank, role: 'riser', leg: { ...L.riser } },
+      ],
+    });
+    hardware.push({
+      member: `coolant-return-takeoff-${bank}`, kind: 'takeoff', bank, cast: 'head',
+      legs: [{ frame: bank, role: 'takeoff', leg: { ...L.takeoff } }],
+    });
+    hardware.push({
+      member: `coolant-drain-${bank}`, kind: 'drain', bank, cast: 'block',
+      legs: [{ frame: bank, role: 'drain', leg: { ...L.drain } }],
+      mouthWindow: { ...L.drainMouth },
+    });
+    hardware.push({
+      member: `coolant-hose-supply-${bank}`, kind: 'hose-supply', bank, cast: 'hardware',
+      legs: L.hoseSupply.map((s) => ({ frame: bank, role: s.role, leg: { a0: s.a0, a1: s.a1, o0: s.o0, o1: s.o1, x0: s.x0, x1: s.x1 } })),
+    });
+    hardware.push({
+      member: `coolant-hose-return-${bank}`, kind: 'hose-return', bank, cast: 'hardware',
+      legs: [{ frame: bank, role: 'stub', leg: { ...L.hoseReturn } }],
+    });
+  }
+  hardware.push({
+    member: P.member, kind: 'pump', bank: null, cast: 'hardware',
+    drive: { ...P.drive },
+    legs: [
+      { frame: 'world', role: 'body', leg: { ...P.body } },
+      { frame: 'world', role: 'coupling', leg: { ...P.coupling } },
+      { frame: 'world', role: 'inlet', leg: { ...P.inlet } },
+    ],
+  });
+  hardware.push({
+    member: 'coolant-thermostat-fore', kind: 'thermostat', bank: null, cast: 'hardware',
+    restricts: 'coolant-return-cross-fore',
+    openWindow: { frame: 'world', leg: { ...L.thermostatOpen } },
+    legs: [{ frame: 'world', role: 'housing', leg: { ...L.thermostat } }],
+  });
+  hardware.push({
+    member: 'coolant-return-cross-fore', kind: 'return-cross', bank: null, cast: 'hardware',
+    legs: L.cross.map((s) => {
+      const flip = (v) => (s.sign > 0 ? v : -v);
+      const side = s.sign < 0 ? '-L' : (s.role.startsWith('arm') ? '-R' : '');
+      const [lo, hi] = [flip(s.a0), flip(s.a1)].sort((m, n) => m - n);
+      return {
+        frame: 'world', role: s.role + side,
+        leg: { a0: lo, a1: hi, o0: s.o0, o1: s.o1, x0: s.x0, x1: s.x1 },
+      };
+    }),
+  });
+  return {
+    ...net,
+    pump: {
+      member: P.member,
+      kind: 'pump',
+      drive: { ...P.drive },
+      windows: {
+        inlet: { frame: 'world', leg: { ...P.inlet } },
+        outlet: { frame: 'world', leg: { ...P.outlet } },
+      },
+    },
+    hardware,
+    counts: { ...net.counts, hardware: hardware.length },
   };
 }
 
