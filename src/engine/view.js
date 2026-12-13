@@ -115,6 +115,11 @@ const DIRS = {
   // the cylinder they were machined into, which is neither a bank axis nor the
   // crank nose, so it is a family of its own.
   tunnel: () => [1, 0, 0],
+  // Issue #40: the external coolant loop is bolted on fore of the timing case -
+  // hoses, cross, thermostat and the keyed pump all leave off the nose. Same axis
+  // as the cam pullers, but its own chain, so the loop travels without disturbing
+  // the families it was measured beside.
+  'coolant-loop': () => [1, 0, 0],
 };
 
 const rule = (re, family, stage) => ({ re, family, stage });
@@ -258,6 +263,17 @@ export function explodeRules() {
     rule(/^rocker-cyl\d+-(intake|exhaust)$/, (n) => `bore-${partBank(n)}`, 3),
     rule(/^shaft-[LR]-(intake|exhaust)$/, (n) => `bore-${partBank(n)}`, 3),
     rule(/^shaft-[LR]-(intake|exhaust)-oil$/, (n) => `bore-${partBank(n)}`, 3),
+
+    // ---- issue #40: the external coolant loop (GATES row A1-G6, flow half). The
+    // hoses unbolt first, then the cross and the thermostat standing between them
+    // and the pump, and the keyed pump last - all fore off the nose it is bolted
+    // at. The cast supply ways, return takeoffs and drains are bored iron: they
+    // get no rule, the same reading the 8E coolant passages get. Mesh names carry
+    // the leg role as a suffix (`coolant-hose-supply-L-elbow`), so the (-|$) tails.
+    rule(/^coolant-hose-(supply|return)-[LR](-|$)/, 'coolant-loop', 1),
+    rule(/^coolant-return-cross-fore(-|$)/, 'coolant-loop', 2),
+    rule(/^coolant-thermostat-fore(-|$)/, 'coolant-loop', 2),
+    rule(/^coolant-pump(-|$)/, 'coolant-loop', 3),
   ];
 }
 
@@ -711,6 +727,60 @@ export function partLabel(name) {
     return `Head cross gallery - ${coolantGallery[1] === 'L' ? 'left' : 'right'} bank ${coolantGallery[3]} end wall, `
       + `one passage bridging the valley side and both outboard flanks out to |o| ${C.waterOutCm}, standing `
       + `${C.crossFloorClrCm} cm of cast floor above the head deck face`;
+  }
+  // Issue #40: the external loop - pump, cast ways, bolt-on hoses, cross, thermostat
+  // and drains. Meshes carry their leg role as a suffix (`coolant-hose-supply-L-elbow`),
+  // so every branch matches the published member with or without it.
+  const L = C.loop;
+  const roleTail = (m) => (m ? ` (${m.replace(/-/g, ' ')})` : '');
+  const clPump = /^coolant-pump(?:-(body|coupling|inlet|impeller(?:-hub|-blade-\d+)?))?$/.exec(name);
+  if (clPump) {
+    const P = C.pump;
+    return `Water pump - the ${P.drive.ratio}:1 pump keyed to the ${P.drive.keyedTo} and turned by the crank `
+      + `(SPEC.coolant.pump.drive): inlet at z ${P.inlet.o0}..${P.inlet.o1}, outlet for both banks' supply hoses `
+      + `at the housing top${roleTail(clPump[1])}`;
+  }
+  const clWay = /^coolant-supply-way-([LR])(?:-(mouth|riser))?$/.exec(name);
+  if (clWay) {
+    return `Cast supply way - ${clWay[1] === 'L' ? 'left' : 'right'} bank: the cored mouth in the block fore face `
+      + `at a ${L.mouth.a0}..${L.mouth.a1} and the riser through the end-disc iron up to the jacket floor `
+      + `a ${C.jacketFloorA}, where the pump's water enters the ${bandName('out-out')}`;
+  }
+  const clTake = /^coolant-return-takeoff-([LR])(?:-takeoff)?$/.exec(name);
+  if (clTake) {
+    return `Cast return takeoff - ${clTake[1] === 'L' ? 'left' : 'right'} bank: bored through the head fore end `
+      + `wall at the cross gallery plane a ${L.takeoff.a0}..${L.takeoff.a1}, handing the gallery's water to `
+      + `the return hose`;
+  }
+  const clDrain = /^coolant-drain-([LR])(?:-drain)?$/.exec(name);
+  if (clDrain) {
+    return `Jacket drain - ${clDrain[1] === 'L' ? 'left' : 'right'} bank: drilled at the lowest corner of the `
+      + `jacket (a ${C.jacketFloorA}, ${bandName('out-out')}) out through the casting skin, its open mouth at `
+      + `|o| ${L.drainMouth.o1} outside the ${SPEC.block.deckHalfWidth} cm skin face`;
+  }
+  const clHoseS = /^coolant-hose-supply-([LR])(?:-(elbow|bend|run|flange))?$/.exec(name);
+  if (clHoseS) {
+    return `Supply hose - ${clHoseS[1] === 'L' ? 'left' : 'right'} bank: the bolt-on leg from the pump housing `
+      + `to the cast supply-way mouth, routed inboard of both cam chain runs${roleTail(clHoseS[2])}`;
+  }
+  const clHoseR = /^coolant-hose-return-([LR])(?:-stub)?$/.exec(name);
+  if (clHoseR) {
+    return `Return hose - ${clHoseR[1] === 'L' ? 'left' : 'right'} bank: the bolt-on stub from the cast takeoff `
+      + `through the corridor outboard of the supply run into the return cross`;
+  }
+  const clCross = /^coolant-return-cross-fore(?:-(arm-upper-R|arm-lower-R|arm-upper-L|arm-lower-L|trough|drop))?$/.exec(name);
+  if (clCross) {
+    return `Return cross - the world-frame Y at the nose: two arms off the bank return hoses, a trough across `
+      + `the centre line and the drop that carries all return water into the thermostat${roleTail(clCross[1])}`;
+  }
+  const clTherm = /^coolant-thermostat-fore(?:-housing)?$/.exec(name);
+  if (clTherm) {
+    const open = (L.thermostatOpen.a1 - L.thermostatOpen.a0) * (L.thermostatOpen.o1 - L.thermostatOpen.o0);
+    const drop = L.cross.find((c) => c.role === 'drop');
+    const duct = (drop.a1 - drop.a0) * (drop.o1 - drop.o0);
+    return `Thermostat - the restriction across the return cross's drop: an open window of ${open.toFixed(2)} cm2 `
+      + `in the ${duct.toFixed(2)} cm2 drop, the only return spine from the cross back to the pump `
+      + `(SPEC.coolant.pending: no flow rate or temperature is modelled)`;
   }
   return name;
 }

@@ -125,11 +125,13 @@ engine.add(plugs.group);
 // once at construction.
 const oil = createOil(materials);
 engine.add(oil.group);
-// The cooling is drawn as the cavity network src/engine/coolant.js publishes: one mesh
-// per published leg - jacket bands in the block wall, deck risers through both castings,
-// the head end links and the cross galleries. It is static for the same reason the oil
-// ways are: SPEC.coolant.pending names the pump, thermostat and external loop this build
-// does not model.
+// The cooling is drawn as the cavity network src/engine/coolant.js publishes plus
+// the external loop issue #40 added: jacket bands in the block wall, deck risers
+// through both castings, the head end links and cross galleries, the cast supply
+// ways, return takeoffs and drains, the bolt-on hoses, the return cross, the
+// thermostat and the crank-keyed pump. The pump is the one posed member - its
+// impeller turns at the published drive ratio - so coolant.update rides the
+// animation loop below.
 const coolant = createCoolant(materials);
 engine.add(coolant.group);
 
@@ -275,6 +277,7 @@ function loop() {
   cranktrain.update(state.theta);
   valvetrain.update(state.theta);
   drive.update(state.theta); // every roller re-posed at the pitch, at the engagement the gaps present
+  coolant.update(state.theta); // the crank-keyed impeller turns at the published ratio (issue #40)
   // The tip flash is pose-driven, not frame-driven: it reads the same crank
   // degrees at 1x as at 1/50, which is what the frame-rate law gates.
   plugs.update(state.theta, state.advance().total);
