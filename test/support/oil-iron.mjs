@@ -22,7 +22,7 @@ import {
   idHalfDepth, mainCapLug, supportColumn,
 } from '../../src/engine/spec.js';
 import {
-  ohvBearings, ohvCoverLayout, ohvHousing, ohvLifterGallery, ohvPushrods, ohvRockerLayout, panPlanes,
+  ohvBearings, ohvCoverLayout, ohvHousing, ohvLifterGallery, ohvPushrods, ohvRockerLayout, ohvSealRim, panPlanes,
 } from '../../src/engine/layout.js';
 import { bearingStack } from '../../src/engine/bearings.js';
 import { createBlock } from '../../src/render/block.js';
@@ -712,6 +712,20 @@ function ohvHeadParts() {
           && tunnels.every((sh) => Math.hypot(p.a - sh.along, p.o - sh.pivotOut) >= L.shaftBoreR + EPS);
       }, bank, cs);
     });
+    // 6. the machined sealing rim (issue #80, slice 80): the land ohvSealRim() derives at
+    //    the crown face and src/render/heads.js draws SHARP as one named solid per published
+    //    segment - the inboard band on the rail, the leg segments between the two published
+    //    exhaust-outlet bridges, and the fore/aft corner tabs. The map reads every box back
+    //    from ohvSealRim(), so the claim cannot drift from the draw; nothing is bored here -
+    //    this iron stands above every oil way the head carries.
+    const rim = ohvSealRim('ohv').banks[bank];
+    const seg = (q) => ({ a0: q.along0, a1: q.along1, o0: q.out0, o1: q.out1, x0: q.x0, x1: q.x1 });
+    push(rim.inband.name, (q) => POK(F[bank].of(q), seg(rim.inband)), bank, [seg(rim.inband)]);
+    rim.legSegments.forEach((s, i) => {
+      const c = seg({ ...rim.leg, x0: s.x0, x1: s.x1 });
+      push(`${rim.leg.name}${i + 1}`, (q) => POK(F[bank].of(q), c), bank, [c]);
+    });
+    for (const t of rim.tabs) push(t.name, (q) => POK(F[bank].of(q), seg(t)), bank, [seg(t)]);
   }
   return out;
 }

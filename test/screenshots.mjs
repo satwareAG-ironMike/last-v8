@@ -1500,7 +1500,7 @@ await withPage({ query: '?variant=ohv', minFrames: 6, watchdogMs: 900000, window
   };
   console.log(`ohv valvetrain: ${ohv.counts.lifters} lifters on ${ohv.counts.gallery} cast gallery ribs under ${ohv.counts.journals} journals / ${ohv.counts.lobes} lobes / ${ohv.counts.necks} necks of one central cam; ${drawnOhv.valves} valves drawn as ${ohv.counts.valves} meshes (disc, stem, retainer) and ${drawnOhv.springs} springs for ${seats} seats; ${drawnOhv.pushrods} pushrods on the ${published.pushrods.length} lines src/engine/layout.js ohvPushrods() publishes`);
   console.log(`ohv pending hardware published by SPEC.variants.ohv.pendingHardware: ${pendingOhv.join(', ')}`);
-  console.log(`ohv cam housings drawn today: ${ohv.counts.camCovers} cam covers inherited from the shared head casting, ${drawnOhv.covers} rocker covers over ${ohv.counts.coverIron} cover solids - this variant's own closure replaces that variant's cam bosses (issue #16), and the continuous sealing land its feet still lack on that crown is #80`);
+  console.log(`ohv cam housings drawn today: ${ohv.counts.camCovers} cam covers inherited from the shared head casting, ${drawnOhv.covers} rocker covers over ${ohv.counts.coverIron} cover solids - this variant's own closure replaces that variant's cam bosses (issue #16), and the crown its feet stand on carries the machined seal rim of #80, gated by test/ohv-crown-land.test.mjs`);
   if (drawnOhv.valves !== seats)
     bad.push(`ohv: the OHV build draws ${drawnOhv.valves} valve rows for the ${seats} seats its head machines`);
   if (ohv.counts.valves !== drawnOhv.valves * 3)

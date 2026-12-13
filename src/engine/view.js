@@ -561,7 +561,7 @@ export function partLabel(name) {
     const side = ohvCover[1] === 'L' ? 'left' : 'right';
     const C = SPEC.variants.ohv.cover;
     const lay = ohvCoverLayout('ohv', C.sweepSteps).banks[ohvCover[1]];
-    return `Rocker cover - ${side} bank: a ${C.wall.toFixed(2)} cm cast aluminium closure standing on ${lay.feet.length} foot pads at the head's machined crown plane ${lay.footA.toFixed(4)} with its roof plate at ${lay.ceilingA.toFixed(4)}, holding ${C.air.toFixed(2)} cm of cover air around the ${SPEC.cylinders.length / 2} intake and ${SPEC.cylinders.length / 2} exhaust rocker arms this bank sweeps through their lift, drilled with ${lay.holes.length} plug-access holes through the roof and seated on ${lay.seats.length} bolt seats; the continuous sealing land and the drilled holes its fasteners stand in are ${C.pendingLand.issue} (${C.pendingLand.why})`;
+    return `Rocker cover - ${side} bank: a ${C.wall.toFixed(2)} cm cast aluminium closure standing on ${lay.feet.length} foot pads at the head's machined crown plane ${lay.footA.toFixed(4)} with its roof plate at ${lay.ceilingA.toFixed(4)}, holding ${C.air.toFixed(2)} cm of cover air around the ${SPEC.cylinders.length / 2} intake and ${SPEC.cylinders.length / 2} exhaust rocker arms this bank sweeps through their lift, drilled with ${lay.holes.length} plug-access holes through the roof and seated on ${lay.seats.length} bolt seats; the sealing land it stands on is machined, and ${C.pendingLand.issue} now carries only the drilled holes and the fastener family (${C.pendingLand.why})`;
   }
   const cover = /^cam-cover-([LR])-(intake|exhaust)$/.exec(name);
   if (cover) return `Cam cover - ${cover[1] === 'L' ? 'left' : 'right'} bank ${cover[2]}`;

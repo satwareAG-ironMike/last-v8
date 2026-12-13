@@ -613,10 +613,10 @@ export const SPEC = {
       // src/engine/layout.js ohvCoverLayout on the envelope ohvRockerSweep publishes).
       // test/ohv-valve.test.mjs and test/valvetrain.test.mjs gate this list against the drawn
       // count, so a family listed while drawn - or a gap drawn while unlisted - fails there.
-      // What this variant still owes is not hardware: it is the continuous machined sealing
-      // land a cover foot has to stand on, which tmp/v8-8n-crown2.out measured missing at
-      // machinedTopA between the bulkhead crowns. That gap is named where the iron is -
-      // SPEC.variants.ohv.cover.pendingLand, issue #80.
+      // What this variant still owes is not hardware: it is machined iron. Slice 80 closed
+      // the continuous sealing land at machinedTopA (ohvSealRim, drawn as seal-rim-<bank>-*
+      // solids); what remains - the drilled roof/fastener holes and the cover fastener family
+      // - is named where the iron is, SPEC.variants.ohv.cover.pendingLand, issue #80.
       pendingHardware: [],
       belowCrankCm: 10.8, // cam axis on the V bisector, below the crank centre
       // Issue #45 (slice 8I): the rocker lever ratio, valve arm over pushrod arm.
@@ -737,13 +737,25 @@ export const SPEC = {
         landFillet: 0.30,
         landInset: 0.25, // how far inside the edge of the land it stands on a foot flange stops
         seatInset: 1.20, // least distance from a bolt seat to the edge of the flange it stands on
+        // Issue #80 (slice 80): the machined sealing rim this crown carries at
+        // ohvRockerLayout().machinedTopA. src/engine/layout.js ohvSealRim() derives every
+        // rim face from these plus published planes (cavity faces, rail top, gallery band
+        // top, spine crown, bolt row, outlet disc), and src/render/heads.js draws the rim
+        // SHARP so its top face is flat land at exactly that plane.
+        rim: {
+          lip: 0.06, // how far proud of the cover's outer face the inboard rim band stands
+          toolAir: 0.60, // the rim's inboard edge past the bolt axis line: over the 0.5398 cm socket recess of that row, so the hex stays wrenchable through the rim foot
+          shelf: 0.25, // how far past the cover's outboard outer face the outboard leg runs
+          tabEmbed: 0.10, // how far past the bulkhead flat-crown edge the fore/aft corner tabs bite into the flat
+          bridgeAir: 0.10, // air each published land bridge keeps off the outlet-disc chord it excuses
+        },
         // The envelope law samples the opening turn; the cover is sized on that sample, so the
         // renderer and every law have to sweep at the same pitch or they size two different
         // boxes (tmp/v8-8n-sweepsound.out compares derived against drawn at this pitch).
         sweepSteps: 48,
         pendingLand: {
           issue: '#80',
-          why: 'tmp/8n-crown2.mjs -> tmp/v8-8n-crown2.out ray-cast the drawn OHV head crown at ohvRockerLayout().machinedTopA on a 0.25 cm grid and named the owner of every cell topping at that plane: land only on the fore/aft bulkhead crowns (bank L 1791/1814 cells, refined edges x 20.30..28.24 and out -7.64..7.64 against the casting faces at 20.30/28.25 and +/-7.65) and on the pushrod gallery (221 cells bank L, its outboard spine bar crown measured at out 8.20..8.44 against the casting planes 8.1868..8.4868, 0.3000 cm wide). Between the bulkheads at |x| under 20.3 and out under 8.19 the crown is open: the deck ribs top at 30.00, the gallery at 30.7513 and the spring tubes at 30.2235. So this cover is footed on the two bulkheads alone, its flank walls are cantilevered, and no bolt hex fits a 0.30 cm gallery strip. The same run is why the cover publishes its 16 seats (8 per bank, every one gated onto the bulkhead land by test/ohv-covers.test.mjs) and draws no fastener yet: a cap screw long enough to thread into this crown stands inside iron neither the cover flanges nor the crown has drilled',
+          why: 'the land is closed: ohvSealRim() derives the machined sealing rim at machinedTopA (inboard band on the rail, outboard leg on the gallery band butting the spine crown, fore/aft corner tabs into the bulkhead flats, two measured exhaust-outlet bridges per bank) and head-<bank> draws it as seal-rim-<bank>-* solids, gated end to end by test/ohv-crown-land.test.mjs over the cover wall loop. What this head still owes is on #80: the drilled roof/fastener holes and the cover fastener family - the 8 seats per bank are published and gated onto land, but no cap screw is drawn, and the inner head-bolt row will need its counterbore carried through the rim foot when the fasteners land',
         },
       },
       // Issue #46 (slice 8L-a): the pushrod, the bore its guide machines, and the

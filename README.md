@@ -25,9 +25,12 @@ and each bank then closes under a rocker cover of its own, `rocker-cover-L` / `r
 drawn by `src/render/heads.js rockerCover()` out of the swept-lever cavity `src/engine/layout.js
 ohvCoverLayout()` derives. `SPEC.variants.ohv.pendingHardware` is empty: every valvetrain
 family the switch owes stands in the scene. What this head still owes is machined iron rather
-than hardware - `SPEC.variants.ohv.cover.pendingLand` publishes that the cover's two feet stand
-on the fore and aft bulkhead crowns only, with no continuous sealing land between them and no
-drilled holes for the seats that layout publishes, which issue #80 files. The cover's part
+than hardware - issue #80's sealing land is closed: `src/engine/layout.js ohvSealRim()` derives
+the machined rim at `ohvRockerLayout().machinedTopA` (inboard band on the rail, outboard leg on
+the gallery band with two published exhaust-outlet bridges per bank, fore/aft corner tabs) and
+`src/render/heads.js` draws it as `seal-rim-<bank>-*` solids, gated end to end by
+`test/ohv-crown-land.test.mjs`; what `SPEC.variants.ohv.cover.pendingLand` now names is the
+drilled roof/fastener holes and the cover fastener family #80 still owes. The cover's part
 counts are printed by `node test/screenshots.mjs` and by `test/ohv-covers.test.mjs` off the
 drawn tree rather than repeated here. The OHV head casts none of the iron a DOHC head needs
 for its cam (issue #46): no bearing columns, caps, cradles, shells, retainer tabs, cap bolts,

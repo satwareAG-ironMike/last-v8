@@ -23,7 +23,7 @@ import {
   SPEC, BANKS, DEG, bankPoint, bankOut, bankUp, camAxisBank, HEAD_TOP_A,
 } from '../engine/spec.js';
 import { bearingStack } from '../engine/bearings.js';
-import { ohvCoverLayout, ohvPushrods, variantEntry, ohvRockerLayout } from '../engine/layout.js';
+import { ohvCoverLayout, ohvPushrods, ohvSealRim, variantEntry, ohvRockerLayout } from '../engine/layout.js';
 import { camAxisPoint, valveAxisDir, valveSeatPoint } from '../engine/timing.js';
 import { boxInBank, latheBank, latheX } from './parts.js';
 import {
@@ -471,6 +471,21 @@ function headCasting(bank, materials, camCarrier) {
       add(`shaft-boss-${bank}-${i + 1}`, shaftBoot(bank, x0, x1, L, room), rib, 'shaftBoss',
         { intakeX: s.x, exhaustX: es[i].x, room, boreR: L.shaftBoreR, soleA: L.machinedTopA });
     });
+
+    // 3d. the machined sealing rim (issue #80): the land ohvCoverLayout() publishes and
+    //     ohvSealRim() derives, drawn as named solids per published segment - the inboard
+    //     band from rail top to crown under the cover's inboard wall, the leg from the
+    //     gallery band top out past the cover's outboard wall (cut where the two exhaust
+    //     outlet flanges cross it), and a tab over each fore/aft wall footprint. Machined
+    //     SHARP (boxInBank fillet 0) is load-bearing: the top face must be flat crown at
+    //     exactly machinedTopA, and a cast fillet would put tangent points inside the
+    //     1e-3 land window every cover law probes with.
+    const rim = ohvSealRim('ohv').banks[bank];
+    const rimSolid = (q) => boxInBank(bank, q.along0, q.along1, q.out0, q.out1, q.x0, q.x1, 0);
+    add(rim.inband.name, rimSolid(rim.inband), rib, 'sealRim');
+    rim.legSegments.forEach((s, i) =>
+      add(`${rim.leg.name}${i + 1}`, rimSolid({ ...rim.leg, x0: s.x0, x1: s.x1 }), rib, 'sealRim'));
+    for (const t of rim.tabs) add(t.name, rimSolid(t), rib, 'sealRim');
   }
 
   // 4. the 14 cam bearing columns per bank: a split, line-bored tunnel machined to
@@ -662,8 +677,9 @@ function camCover(bank, valve, materials) {
  * the cavity, and the roof plate stands on the wall tops. The two foot flanges are the only
  * iron that touches the head: tmp/v8-8n-crown2.out measured crown land at machinedTopA on the
  * fore and aft bulkhead crowns and on the 0.30 cm pushrod-gallery spine only, so the flanges are
- * footed on the bulkheads and the flank walls are cantilevered (issue #80 carries the sealing
- * land this head still owes, and SPEC.variants.ohv.cover.pendingLand says so on the part).
+ * footed on the bulkheads. Slice 80 machined the rim under the flank walls (ohvSealRim, issue
+ * #80): the flanks now stand on sealing land without gaining a bolt, and
+ * SPEC.variants.ohv.cover.pendingLand names what #80 still owes - drilled holes and fasteners.
  */
 function rockerCover(bank, materials) {
   const C = SPEC.variants.ohv.cover;
@@ -761,8 +777,8 @@ export function createHeads(materials, variant = SPEC.build.variant) {
 
     // bolt-on cam covers close the split-cap plane the cam bearings stand under.
     // An OHV head has no cam boss to close: it carries one rocker cover per bank instead,
-    // footed on the fore/aft bulkhead crowns (slice 8N, issue #46; the sealing land this head
-    // still owes between them is SPEC.variants.ohv.cover.pendingLand, issue #80).
+    // footed on the fore/aft bulkhead crowns (slice 8N, issue #46) over the machined seal rim
+    // slice 80 added; what issue #80 still owes is in SPEC.variants.ohv.cover.pendingLand.
     if (camCarrier) {
       for (const valve of valves) group.add(camCover(bank, valve, materials));
     } else {

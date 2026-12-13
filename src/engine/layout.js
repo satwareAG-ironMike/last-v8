@@ -1015,11 +1015,19 @@ export function ohvRockerSweep(id = 'ohv', steps = 24) {
  * (1791 cells fore, 1814 aft on bank L), the pushrod gallery carries two 0.3000 cm spine-bar
  * crowns at out 6.7868..7.0868 (under the five shaft boots, so not land a cover may use) and
  * 8.1868..8.4868, and between them at |x| under 20.3 there is no crown at all - the rails and
- * deck ribs top at 27.00 and 30.00 and the spring tubes at 30.2235. That is issue #80. So this
+ * deck ribs top at 27.00 and 30.00 and the spring tubes at 30.2235. That was the land issue #80
+ * found missing. So this
  * cover is footed on exactly two flanges, fore and aft, each inside the bulkhead land by
  * cover.landInset, its in/out flank walls cantilevered off them; every bolt seat stands on a
  * flange at cover.seatInset from its edge, which puts all of them on bulkhead iron and none of
  * them on a 0.30 cm gallery strip no hex could straddle.
+ *
+ * Slice 80 closed that shortfall without moving this cover: ohvSealRim() below derives the
+ * machined rim the head now carries at machinedTopA (inboard band on the rail top, outboard leg
+ * on the gallery band with two measured exhaust-outlet bridges per bank, fore/aft corner tabs),
+ * src/render/heads.js draws it as seal-rim-<bank>-* solids, and test/ohv-crown-land.test.mjs
+ * walks the cover wall loop over the drawn iron. The cover keeps its two footed flanges: the
+ * rim is sealing land, not a bolted joint.
  *
  * The land edges come from published planes less the fillet those bulkhead boxes carry:
  * SPEC.head.edgeX - landFillet and (block deck end - SPEC.head.bulkheadInset) + landFillet in x,
@@ -1160,7 +1168,7 @@ export function ohvCoverLayout(id = 'ohv', steps = undefined) {
         along0: footA, along1: footA + C.foot,
       };
       if (f.x0 >= f.x1 || f.out0 >= f.out1)
-        throw new Error(`ohvCoverLayout(): bank ${bank} has no room for its ${end} foot flange inside the ${l.owner} land ${l.x0}..${l.x1} / ${l.out0}..${l.out1}: the cover cavity ${cavity.x0}..${cavity.x1} eats it (issue #80 carries the land this head still owes)`);
+        throw new Error(`ohvCoverLayout(): bank ${bank} has no room for its ${end} foot flange inside the ${l.owner} land ${l.x0}..${l.x1} / ${l.out0}..${l.out1}: the cover cavity ${cavity.x0}..${cavity.x1} eats it (the footed joint still needs bulkhead iron wide enough to bolt to - slice 80's rim seals the flanks but carries no foot, issue #80)`);
       if (f.x0 < l.x0 - 1e-9 || f.x1 > l.x1 + 1e-9)
         throw new Error(`ohvCoverLayout(): the bank ${bank} ${end} flange x ${f.x0.toFixed(4)}..${f.x1.toFixed(4)} reaches past the ${l.owner} crown land ${l.x0.toFixed(4)}..${l.x1.toFixed(4)} it may stand on`);
       return f;
@@ -1172,6 +1180,59 @@ export function ohvCoverLayout(id = 'ohv', steps = undefined) {
     const holes = plugs.map((p) => ({
       x: p.x, out: 0, r: SPEC.plug.boot.r + C.accessAir, along: ceilingA, cyl: p.cyl,
     }));
+    // The machined sealing rim issue #80 adds at this crown face, derived from the same
+    // published planes the cover is sized on: an inboard band standing on the machined rail
+    // (SPEC.head.railTopA) under the cover's inboard wall footprint, an outboard leg from
+    // the gallery band top (ohvPushrods().bandA0) butting the spine crown face
+    // (axisOut + bossR) out past the cover's outer face, and a tab over each fore/aft wall
+    // footprint from the bulkhead flat edge (webOut1 - landFillet) into the flat. The rim
+    // is machined SHARP - its top face is flat land at exactly footA, no cast fillet. The
+    // spans where an exhaust outlet disc (slice 8L-a, issue #46: SPEC.manifold.exOutletR
+    // about along SPEC.variants.ohv.exhaust.topA at +/- SPEC.manifold.exMergeX, standing at
+    // out from SPEC.head.webOut1 + (webOut1 - webOut0)) crosses the leg band are published
+    // as bridges: iron drawn today that the rim cannot stand through, sealed by the port
+    // flange's own joint. test/ohv-crown-land.test.mjs walks the cover wall loop over the
+    // drawn meshes and refuses a gap no measured bridge excuses.
+    const rim = {
+      inband: {
+        name: `seal-rim-${bank}-inband`,
+        x0: cavity.x0 - C.wall, x1: cavity.x1 + C.wall,
+        out0: cavity.out0 - C.wall - C.rim.lip,
+        out1: -(SPEC.head.boltOut + C.rim.toolAir),
+        along0: SPEC.head.railTopA, along1: footA,
+      },
+      leg: {
+        name: `seal-rim-${bank}-leg`,
+        x0: cavity.x0 - C.wall, x1: cavity.x1 + C.wall,
+        out0: axisOut + bossR, out1: cavity.out1 + C.wall + C.rim.shelf,
+        along0: P.bandA0, along1: footA,
+      },
+    };
+    const bridgeHalf =
+      Math.sqrt(SPEC.manifold.exOutletR ** 2 - (P.bandA0 - SPEC.variants.ohv.exhaust.topA) ** 2) + C.rim.bridgeAir;
+    rim.bridges = [SPEC.manifold.exMergeX, -SPEC.manifold.exMergeX].sort((a, b) => a - b).map((cx) => ({
+      name: `seal-rim-${bank}-bridge-${cx > 0 ? 'fore' : 'aft'}-collector`,
+      x0: cx - bridgeHalf, x1: cx + bridgeHalf,
+      out0: rim.leg.out0, out1: rim.leg.out1, along0: P.bandA0, along1: footA,
+      cause: `the exhaust outlet flange of the collector at x ${cx} (SPEC.manifold.exOutletR ${SPEC.manifold.exOutletR} about along ${SPEC.variants.ohv.exhaust.topA}) stands through the leg band here`,
+      sealedBy: `the port flange's own joint to the head's outlet face (slice 8L-a iron, issue #46)`,
+    }));
+    rim.legSegments = [];
+    for (let cur = cavity.x0 - C.wall, i = 0; ; i++) {
+      const b = rim.bridges[i];
+      rim.legSegments.push({ x0: cur, x1: b ? b.x0 : cavity.x1 + C.wall });
+      if (!b) break;
+      cur = b.x1;
+    }
+    rim.tabs = ['fore', 'aft'].map((end) => ({
+      name: `seal-rim-${bank}-tab-${end}`, end,
+      x0: end === 'fore' ? cavity.x1 : cavity.x0 - C.wall,
+      x1: end === 'fore' ? cavity.x1 + C.wall : cavity.x0,
+      out0: SPEC.head.webOut1 - C.landFillet - C.rim.tabEmbed, out1: rim.leg.out1,
+      along0: P.bandA0, along1: footA,
+    }));
+    for (const q of [rim.inband, ...rim.legSegments.map((s, i) => ({ ...rim.leg, name: `${rim.leg.name}${i + 1}`, x0: s.x0, x1: s.x1 })), ...rim.tabs])
+      land.push({ name: `${q.name}-crown`, owner: q.name, x0: q.x0, x1: q.x1, out0: q.out0, out1: q.out1, along0: footA, along1: footA });
     // `boots` is the box the cavity is sized on (the clause-3 law compares it against the
     // drawn boot iron mesh by mesh); `bootBands` names the five columns it is built from.
     // `valveRow` is the same for the spring row: the union of the coil tubes the cover's inboard
@@ -1179,13 +1240,27 @@ export function ohvCoverLayout(id = 'ohv', steps = undefined) {
     banks[bank] = {
       footA, ceilingA, cavity, inner, need, boots: bootBox, bootBands: boots, shafts, plugs,
       valveRow: springs.reduce((acc, s) => join(acc, s.box), empty()), springs,
-      land, feet, seats, holes,
+      land, feet, seats, holes, sealRim: rim,
     };
   }
   return {
     steps: n, camLift: S.camLift, footA, air: C.air, accessAir: C.accessAir,
     castAir: C.castAir, wall: C.wall, foot: C.foot, banks,
   };
+}
+
+/**
+ * Issue #80 (slice 80): the continuous sealing rim this head machines at
+ * ohvRockerLayout().machinedTopA, per bank - the same segments ohvCoverLayout() appends
+ * to `land` and src/render/heads.js draws as `seal-rim-<bank>-*` solids: the inboard
+ * band on the rail top, the outboard leg (whole `leg` envelope; `legSegments` is that
+ * envelope's x span less the two published exhaust-outlet `bridges`), and the fore/aft
+ * corner tabs biting into the bulkhead flats. Every face derives from published planes;
+ * nothing here is typed geometry.
+ */
+export function ohvSealRim(id = 'ohv') {
+  const L = ohvCoverLayout(id);
+  return { footA: L.footA, banks: { L: L.banks.L.sealRim, R: L.banks.R.sealRim } };
 }
 
 /**
