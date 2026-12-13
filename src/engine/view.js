@@ -223,7 +223,8 @@ const rule = (re, family, stage) => ({ re, family, stage });
  * Parts deliberately NOT in the table, i.e. they stay with the reference casting
  * because they have no service interface in this model: crankcase, end-of-block
  * webs and support columns, cylinder liners (press-fit in the bore tunnel), the
- * main bearing necks/shells of the case itself (main-neck-*), the pan rails, which
+ * main bearing necks and saddle carriers cast into the case itself (main-neck-*,
+ * main-saddle-*), the pan rails, which
  * are cast integral with the block, and the oil drillings bored in the casting
  * (oil-gallery, oil-sump-*, oil-main-*, oil-flank-*) and the coolant passages cast or bored in
  * it (coolant-jacket-*, coolant-port-cyl*-block): a hole cannot be separated from the metal it
@@ -232,7 +233,7 @@ const rule = (re, family, stage) => ({ re, family, stage });
 export function explodeRules() {
   return [
     rule(/^crank$/, 'down', 1),
-    rule(/^main-shell-x-?[\d.]+$/, 'down', 2),
+    rule(/^main-shell-x(-?[\d.]+)[+-]$/, 'down', 2),
     rule(/^main-cap-/, 'down', 3),
     rule(/^main-bolt-/, 'down', 4),
     rule(/^oil-pan$/, 'down', 5),
@@ -455,7 +456,12 @@ export function partLabel(name) {
   if (name === 'sprocket') return 'Cam drive sprocket (18 teeth -> cams turn at half crank)';
   if (/^main-cap-/.test(name)) return `Main bearing cap - station ${name.slice(9)}`;
   if (/^main-bolt-/.test(name)) return `Main cap bolts - station ${name.slice(10)}`;
-  if (/^main-shell-/.test(name)) return `Main bearing shell - station ${name.slice(11)}`;
+  const shell = /^main-shell-x(-?[\d.]+)([+-])$/.exec(name);
+  if (shell)
+    return `Main bearing shell - station ${shell[1]} ${shell[2] === '+' ? 'upper' : 'lower'} half - line-bored, parted at the horizontal plane (issue #47)`;
+  const saddle = /^main-saddle-x(-?[\d.]+)$/.exec(name);
+  if (saddle)
+    return `Main bearing saddle - station ${saddle[1]} - the cast carrier behind the upper half of the seat, ribbed into the drum wall`;
   if (/^main-bush-/.test(name)) return `Front/rear main bushing (${name.slice(10)})`;
   if (/^end-disc-/.test(name)) return `Block end disc (${name.slice(9)}) - the face the stand locates on`;
   if (name === 'oil-pan') return 'Oil pan (cast steel, on the pan rails)';
