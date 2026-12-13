@@ -349,10 +349,13 @@ function buildOhvValves(materials) {
  *
  * The sizing is measured, not chosen (tmp/8md-shaft4.mjs -> tmp/v8-8md-shaft4.out,
  * output-sha256 f85e5e247404f812fb7460e7d00247887e7f3e0ce9b8d52945a0a40edc335c49):
- *   - the drawn bore face stands at exactly ohvRockerLayout().shaftBoreR 0.4800 in all four
- *     bands (11232 / 11160 / 11169 / 11151 vertices on that circle), so a turned 0.4500
- *     shaft runs on the published 0.0300 cm SPEC.variants.ohv.rocker.shaftClear: the
- *     published stack IS the bearing interface;
+ *   - the drawn bore face stands at exactly ohvRockerLayout().shaftBoreR in all four
+ *     bands (11232 / 11160 / 11169 / 11151 vertices on that circle), so a turned shaft at
+ *     ohvRockerLayout().shaftR runs on the published 0.0300 cm
+ *     SPEC.variants.ohv.rocker.shaftClear: the published stack IS the bearing interface.
+ *     That record read the pair as 0.4500 bored to 0.4800; issue #74 raised the published
+ *     journal to 0.5000 (bore 0.5300) on the deflection law src/engine/stiffness.js
+ *     publishes, and this file follows it because it reads both radii from the layout.
  *   - lining the same bore with a shell at the published cam bearing stack
  *     (SPEC.cam.bearing.shellWall 0.2600 + oilFilm 0.0400) would leave a 0.1800 cm journal,
  *     39.06 times less stiff, so this bore has no bushing in it;
@@ -489,11 +492,11 @@ function buildOhvRockers(materials) {
 
       // Both arms are rooted on one published circle: the arm root radius ohvRockerLayout()
       // trims the route to, measured about this shaft line. Two facts fix that circle. An arm's
-      // bar is armHalfWidth across, so a centreline starting ON the shaft line carries iron to
-      // shaftBoreR - armHalfWidth = 0.2300 cm inside the 0.4800 cm bore the journal turns in
-      // (tmp/8me-diag.mjs), and that journal is what has to turn there. And a bar whose axis
-      // leaves the line at radius armRootR keeps its iron at armRootR - armHalfWidth =
-      // shaftBoreR at the deepest and never inside it, whatever direction the arm then runs -
+      // bar is armHalfWidth across, so a centreline starting ON the shaft line carries iron
+      // inside the bore the journal turns in (tmp/8me-diag.mjs), and that journal is what has
+      // to turn there. And a bar whose axis leaves the line at radius armRootR keeps its iron
+      // at armRootR - armHalfWidth = shaftBoreR at the deepest and never inside it, whatever
+      // direction the arm then runs -
       // the perpendicular section of a bar of radius armHalfWidth reaches at most armHalfWidth
       // back toward the line, and armRootR is exactly the radius that pays for it. So each arm's
       // centreline starts at armRootR on the in-plane ray out to its own end point, at this
@@ -501,9 +504,10 @@ function buildOhvRockers(materials) {
       // stands inside the hub's own wall band (shaftBoreR..hubR) and fuses with it, which is
       // how a cast lever is integral with its hub. tmp/8me-root.mjs -> tmp/v8-8me-root.out
       // (output-sha256 be1b36a49a7376a2f33171ab5e770bb78571c79d97435245dda70b56397ba851)
-      // measured the drawn iron of all 16 levers: 0.4800 cm - armRootR less armHalfWidth, flush
-      // with the machined bore and never inside it - out to 8.2962 cm (intake rows, tip side)
-      // and 2.1239 cm (exhaust rows).
+      // measured the drawn iron of all 16 levers: at the bore face - armRootR less
+      // armHalfWidth, 0.4800 cm at the shaft before issue #74 and 0.5300 cm at the published
+      // one (tmp/v8-74-geom.out) - flush with the machined bore and never inside it, out to
+      // 8.2962 cm (intake rows, tip side) and 2.1239 cm (exhaust rows).
       const armRoot = (pt) => {
         const ray = pt.clone().sub(hub);
         ray.x = 0; // the root circle is measured about the shaft line, and the line runs along x

@@ -36,7 +36,7 @@ const LAW = 'OHV-VALVE';
 const valves = ['intake', 'exhaust'];
 const EPS = 1e-3; // a float32 vertex against a float64 machined value
 const PAD = 0.55; // the rocker pad stand-off under the shaft plane the #45 decision measured with
-const SHAFT_R = 0.45; // the 9 mm rocker shaft the same decision measured with
+const SHAFT_R = 0.5; // the 10 mm rocker shaft issue #74 sized against its own running clearance
 
 const mats = () => new Proxy({}, { get: (t, k) => (t[k] ??= new THREE.MeshStandardMaterial({ name: String(k) })) });
 

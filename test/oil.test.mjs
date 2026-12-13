@@ -1762,7 +1762,7 @@ test('oil 8O-b: the OHV oracle states the head planes this variant actually cast
   const oracle = oilOracle('ohv');
   const P = ohvPushrods();
   const floor = Math.min(...P.rods.map((r) => r.bandFrom - r.bandLen / 2)); // 30.25: the webs' machined top
-  const crown = ohvRockerLayout().machinedTopA; // 30.7513: the face the shaft boots stand on
+  const crown = ohvRockerLayout().machinedTopA; // 30.8013: the face the shaft boots stand on
   const bad = [];
   // 1. the planes an OHV head machines are its own: the fore/aft bulkheads are topped at
   //    the crown face the shaft boots stand on, the two bored centre webs carry the pushrod

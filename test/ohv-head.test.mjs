@@ -13,7 +13,10 @@
 //     bank stand -0.3181 cm inside the exhaust rocker shaft line, the fore/aft bulkheads
 //     leave 0.6162 cm, and the 16 bucket bores come 0.4232 cm against an intake rocker.
 // Slice 8J published the lever the host iron has to hold (test/ohv-valve.test.mjs:
-// intake shaft out 2.5724, exhaust out 6.5917, shaft plane along 32.1513).
+// intake shaft out 2.5724, exhaust out 6.5917, shaft planes along 32.2013 + the 2.0000
+// stagger). Those planes read 0.0500 lower before issue #74, because iron.pad is the air
+// above the shaft's own surface: the 0.4500 journal put the exhaust row at 32.1513, the
+// 0.5000 one puts it at 32.2013 (tmp/v8-74-geom.out).
 import test from 'node:test';
 import assert from 'assert/strict';
 import * as THREE from 'three';
@@ -264,7 +267,8 @@ test(`${LAW}: SPEC publishes the rocker iron contract and src/engine/layout.js d
 // tunnels along the crank axis, which is what "line-bored" asks for:
 //   column along castingTopA .. intake.along+room,  out exhaust.pivotOut-room .. +room
 //   arm    along exhaust.along+room .. intake.along+room, out intake.pivotOut-room .. exhaust.pivotOut+room
-// with room = ohvRockerLayout().shaftBoreR + SPEC.variants.ohv.rocker.castWall = 0.7800.
+// with room = ohvRockerLayout().shaftBoreR + SPEC.variants.ohv.rocker.castWall = 0.8300 at
+// the 0.5300 bore issue #74 publishes (0.7800 at the 0.4800 bore before it).
 
 const BOSS = (bank) => new RegExp(`^shaft-boss-${bank}-[0-9]+$`);
 
@@ -340,11 +344,12 @@ test(`${LAW}: the OHV head's own casting leaves the published rocker shaft lines
   // Superseded, by the slice this section documents: "the OHV casting has to be machined to
   // the rocker clearance plane, not left at the DOHC port plane" (tmp/8k-free.mjs measured
   // the centre webs at -0.3181 cm and the fore/aft bulkheads at 0.6162 cm). A bearing cannot
-  // be machined with 0.7800 cm of iron around its own bore, so the room a shaft line is owed
+  // be machined with the boot room - shaftBoreR + castWall, 0.8300 cm at the issue #74 section
+  // - of iron around its own bore, so the room a shaft line is owed
   // is now owed to it by the iron OUTSIDE the bearing iron: a vertex may stand inside the
   // room only where a boss carries that bore, inside the band the layout derives. The
   // boundary itself is unchanged and still measured, tmp/v8-69-boss.out having read no drawn
-  // head vertex inside 0.7800 before any boss existed (closest 0.8040 to the exhaust line).
+  // head vertex inside the room as published then (0.7800, closest 0.8040 to the exhaust line).
   const worst = { shaft: Infinity, shaftAt: '' };
   let banded = 0;
   group.traverse((o) => {
@@ -411,7 +416,8 @@ test(`${LAW}: every bulkhead stands on the deck face its casting names, and the 
   // each bank stand wholly inside those walls' x and out footprint, so they are cast on them,
   // and tmp/8me-chimney.mjs measured 660 vertices of shaft-boss-L-1 sinking into chimney-L-aft
   // under a wall crowned at castingTopA 31.3713 while the boot sole stands at machinedTopA
-  // 30.7513. The fore/aft walls are machined to the same crown the hubs and soles stand on.
+  // (30.7513 as that run measured it, 30.8013 at issue #74's 0.5000 journal - tmp/v8-74-geom.out).
+  // The fore/aft walls are machined to the same crown the hubs and soles stand on.
   const P = SPEC.variants.ohv.pushrod;
   const galleryFloor = E.topA + M.exNeckR + P.bandClr;
   const planeOf = (name) => (name === 'mid1' || name === 'mid2' ? galleryFloor : L.machinedTopA);
@@ -658,7 +664,10 @@ test(`${LAW}: the boss iron keeps the published cast wall between a shaft bore a
 //   shaftClear 0.0300 = 0.4800 = ohvRockerLayout().shaftBoreR, and 11232 / 11160 / 11169 /
 //   11151 drawn head vertices stand on that 0.4800 circle in the four shaft bands with a
 //   running gap of exactly 0.0300 cm to a machined 0.4500 shaft - the published stack IS the
-//   bearing interface. Lining the same bore with a shell at the published cam stack
+//   bearing interface. Issue #74 raised the journal to 0.5000, so that identity now reads
+//   0.5000 + 0.0300 = 0.5300 (tmp/v8-74-geom.out); the clauses below take the circle from the
+//   layout, which is why raising the section re-gates the census instead of breaking it.
+//   Lining the same bore with a shell at the published cam stack
 //   (SPEC.cam.bearing.shellWall 0.2600 + oilFilm 0.0400) would leave a 0.1800 cm journal,
 //   39.06 times less stiff, so there is no bushing here.
 //   Each line carries 5 journals at 11.0000 cm spacing, a land 0.9000 wide (2 x
@@ -924,6 +933,129 @@ test(`${LAW}: every drawn rocker shaft carries the published internal oil way an
     `this law found oil at ${outlets} journal(s) of the ${L.shafts.reduce((n, s) => n + s.journals.length, 0)} the layout publishes, so it is not gating every bearing it names`);
 });
 
+// ---- issue #74: the published section against the clearance it rides in ----------------
+//
+// The bearing's own contract: SPEC.variants.ohv.rocker.shaftClear is the whole oil film
+// the turned journal runs on, so a shaft that bows by more than that presses itself into
+// the line bore it is machined into. Written RED first against the published r 0.4500:
+// tmp/v8-74-red.out refuses the end bay at 0.03447 cm = 1.15 x the 0.0300 cm clearance.
+//
+// What the issue filed (0.0501 cm = 1.67 x) is the ISOLATED-SPAN bound. The shaft slice
+// 8M-d drew is one piece over five lands, so the build's model is a continuous beam, and
+// tmp/74-shaft.mjs -> tmp/v8-74-measure.out (output-sha256
+// 0bef07fd5c35a356322c55ac793b217cf0b5130a7e871330a1b8aa689ebf9597) measured both on this
+// tree at r 0.4500 (I 0.03213 cm4 bored for the SPEC.oil.feedDrillR 0.1000 way):
+//   isolated span 11.0000, central 122.2278 kgf   0.05024 cm = 1.67 x clearance
+//   continuous, every bay at peak                 0.02601 cm = 0.87 x  (end bay)
+//   continuous, one bay at peak, rest at seat     0.03370 cm = 1.12 x  (end bay)
+//   continuous, the published cam cycle           0.03447 cm = 1.15 x  (end bay)
+// Continuity buys a factor 1.45 and the bearing still closes, so the issue's conclusion
+// stands on a better number. tmp/74-beam.mjs -> tmp/v8-74-beam.out (output-sha256
+// 0fc1832ff3f4e38443de3812ea1dbfad9cedbcc2e011979aa518560c71c8941f) cross-checked the two
+// solvers this law uses - the force method in src/engine/stiffness.js and the Hermite
+// stiffness solve in test/support/shaft-beam.mjs - at 1.1e-10 relative across the whole
+// 4x4 flexibility matrix, off-centre loads included.
+//
+// The measurement picks the SECTION, not the span. Shortening the outboard span would
+// stand a new bearing boot between the existing journal pairs, and ohvCoverLayout()
+// publishes crown land only on the fore/aft bulkhead crowns (x 20.3000..28.2500, out
+// -7.6500..7.6500) and on the 0.3000 cm pushrod-gallery spine (x -16.5250..19.8250, out
+// 8.1868..8.4868) - tmp/74-geom.mjs -> tmp/v8-74-geom.out (output-sha256
+// 47a81d1d817fec9ad03ad41bc2fe358cc66f210eff605389fed770592ccaccb1); the ray-cast that
+// named those owners is tmp/v8-8n-crown2.out, recorded on the slice 8N row of GATES.md.
+// Between one pair of lands and the next there is no iron to stand a boot on, which is
+// issue #80's missing sealing land. The floor of the section is measured too: the gate
+// below flips between r 0.4658 (1.0004 x, refuses) and r 0.4660 (0.9987 x, holds), so the
+// published section is the next whole-millimetre turned bar above it - r 0.5000, a
+// 1.0000 cm shaft, which reads 0.02259 cm = 0.75 x the clearance on the same cycle.
+
+test(`${LAW}: the published rocker shaft holds its own running clearance at every rocker bay`, async () => {
+  const L = await layoutOf();
+  const iron = SPEC.variants.ohv.rocker;
+  const mod = await import('../src/engine/stiffness.js');
+  assert.equal(typeof mod.rockerShaftDeflection, 'function',
+    'src/engine/stiffness.js publishes no rockerShaftDeflection(): the deflection of the rocker shaft under the spring load its rocker pivots with is derived nowhere, so nothing in this tree holds the published section against the clearance that section runs in');
+  const def = mod.rockerShaftDeflection('ohv');
+
+  // (1) The load chain, re-derived here from SPEC alone, is the chain issue #74 filed.
+  const R = SPEC.variants.ohv.rockerRatio;
+  const k = (mod.SPRING_G * (2 * SPEC.valves.springWireRadius) ** 4)
+    / (8 * (2 * SPEC.valves.springRadius) ** 3 * (SPEC.valves.springCoils - 2));
+  const seat = k * (SPEC.valves.springFreeLength - (H.stemToTip - H.retainerGap - H.guideLength));
+  const peak = (seat + k * SPEC.valves.maxLift) * (1 + R);
+  for (const [name, got, want] of [
+    ['spring rate k', def.load.k, k], ['seat load', def.load.seatLoad, seat],
+    ['open load at maxLift', def.load.openLoad, seat + k * SPEC.valves.maxLift],
+    ['pivot press at maxLift', def.load.pivotPeak, peak],
+  ])
+    assert.ok(Math.abs(got - want) < 1e-9,
+      `src/engine/stiffness.js publishes ${name} ${got.toFixed(4)} where this law re-derives ${want.toFixed(4)} from SPEC.valves and SPEC.variants.ohv.rockerRatio ${R}: the deflection contract is measuring a different spring than the one this head draws`);
+  for (const [name, got, want] of [
+    ['spring rate k', def.load.k, 37.6085], ['seat load', def.load.seatLoad, 7.5217],
+    ['open load', def.load.openLoad, 48.8911], ['pivot press at maxLift', def.load.pivotPeak, 122.2278],
+  ])
+    assert.ok(Math.abs(got - want) < 5e-4,
+      `${name} reads ${got.toFixed(4)} here while the load chain this issue re-measured off the drawn spring reads ${want} (tmp/v8-74-measure.out, the same four the slice 8M-d row of GATES.md records through tmp/v8-8md-shaft4.out): something in the spring geometry or the lever ratio moved under this issue`);
+
+  // (2) The contract measures the DRAWN bearing: the lands, the loaded stations, and the
+  // turned circle the render actually drew.
+  const drawn = new Map();
+  for (const bank of banks) drawn.set(bank, await ohvTrain(bank, SHAFT));
+  let bays = 0;
+  for (const line of def.lines) {
+    const s = L.shafts.find((x) => x.bank === line.bank && x.valve === line.valve);
+    assert.ok(s, `the deflection contract publishes a ${line.bank} ${line.valve} line ohvRockerLayout() does not bore`);
+    assert.deepEqual(line.journals, s.journals,
+      `the deflection contract bends the ${line.bank} ${line.valve} shaft over lands [${line.journals.join(', ')}] while the head bores it at [${s.journals.join(', ')}]: the span the deflection is measured across is not the span this casting machined`);
+    const rockers = L.sides[line.valve].rockers.filter((r) => r.bank === line.bank).map((r) => r.x).sort((a, b) => a - b);
+    assert.deepEqual(line.rockers.map((r) => +r.x.toFixed(9)), rockers.map((x) => +x.toFixed(9)),
+      `the deflection contract loads the ${line.bank} ${line.valve} line at x [${line.rockers.map((r) => r.x.toFixed(4)).join(', ')}] while the layout stands its ${rockers.length} rockers of that line at [${rockers.map((x) => x.toFixed(4)).join(', ')}]: a bay the contract does not load is a bay nothing gates`);
+    const ring = ringAt(drawn.get(line.bank).filter((p) => p.name === `shaft-${line.bank}-${line.valve}`), s, iron.shaftR);
+    assert.ok(ring.n >= 24 && ring.angles >= 12,
+      `the drawn shaft-${line.bank}-${line.valve} carries ${ring.n} vertices over ${ring.angles} angular positions on the published ${iron.shaftR} cm circle the contract bends: the deflection is being gated against a section the tree does not draw`);
+    const I = (Math.PI * (iron.shaftR ** 4 - s.oilR ** 4)) / 4;
+    assert.ok(Math.abs(line.I - I) < 1e-12,
+      `the contract bends the ${line.bank} ${line.valve} shaft with I ${line.I.toFixed(5)} cm4; the published ${iron.shaftR} cm journal bored for its ${s.oilR} cm oil way is I ${I.toFixed(5)} cm4: one of the two is not this bearing's section`);
+    assert.ok(Math.abs(line.EI - def.material.E * I) < 1e-9,
+      `the contract's EI ${line.EI.toFixed(3)} is not the published section times its own E ${def.material.E}: the beam is not prismatic`);
+    bays += line.bays.length;
+  }
+  assert.equal(bays, L.shafts.reduce((n, s) => n + L.sides[s.valve].rockers.filter((r) => r.bank === s.bank).length, 0),
+    `this law gated ${bays} rocker bays across the ${def.lines.length} shaft lines, which is not every bay of every line the layout bores, so nothing here gates the droop it names`);
+
+  // (3) An independent solve: the Hermite stiffness matrix of test/support/shaft-beam.mjs
+  // re-solves each bay under the very load vector the contract says produced it.
+  const { shaftBeamDeflection } = await import('./support/shaft-beam.mjs');
+  for (const line of def.lines) {
+    const xs = line.bays.map((b) => b.x);
+    for (const b of line.bays) {
+      assert.equal(b.loads.length, xs.length,
+        `the ${line.bank} ${line.valve} bay at x ${b.x.toFixed(4)} publishes ${b.loads.length} pivot loads for a line of ${xs.length} rockers`);
+      const d = shaftBeamDeflection({ supports: line.journals, points: xs, loads: b.loads, EI: line.EI });
+      const at = d[xs.indexOf(b.x)];
+      assert.ok(Math.abs(at - b.cm) <= Math.max(1e-9, Math.abs(b.cm) * 1e-6),
+        `the ${line.bank} ${line.valve} bay at x ${b.x.toFixed(4)} reads ${b.cm.toFixed(5)} cm in src/engine/stiffness.js and ${at.toFixed(5)} cm in the independent Hermite solve under the same loads: one of the two beam models is wrong, so no deflection in this file can be trusted`);
+    }
+    // The isolated-span closed form the issue filed has to be what the contract publishes.
+    const iso = (def.load.pivotPeak * line.spanCm ** 3) / (48 * line.EI);
+    assert.ok(Math.abs(iso - line.isolatedBoundCm) < 1e-12,
+      `the contract publishes an isolated-span bound of ${line.isolatedBoundCm.toFixed(5)} cm for the ${line.bank} ${line.valve} line; P L^3 / 48 EI with the published ${def.load.pivotPeak.toFixed(4)} kgf on the ${line.spanCm.toFixed(4)} cm longest span is ${iso.toFixed(5)} cm`);
+    assert.ok(Math.abs(line.cycleWorstCm) < line.isolatedBoundCm,
+      `the ${line.bank} ${line.valve} line's cycle worst deflection ${line.cycleWorstCm.toFixed(5)} cm is not under its isolated-span bound ${line.isolatedBoundCm.toFixed(5)} cm: a beam continuous over ${line.journals.length} lands cannot sag past a single span at the same load, so the solver is wrong`);
+  }
+
+  // (4) The gate: no bay of any line bows past the film it rides on.
+  for (const line of def.lines) {
+    for (const b of line.bays) {
+      assert.ok(Math.abs(b.cm) < line.clearance,
+        `the ${line.bank} ${line.valve} rocker shaft's bay at x ${b.x.toFixed(4)} (the lever of cyl ${b.cyl}) bows ${Math.abs(b.cm).toFixed(5)} cm at crank ${b.crankDeg.toFixed(2)} deg, where that rocker presses its pivot with ${(b.loads[line.rockers.findIndex((r) => r.x === b.x)] ?? 0).toFixed(2)} kgf: ${b.ratio.toFixed(2)} times the ${line.clearance.toFixed(4)} cm SPEC.variants.ohv.rocker.shaftClear the ${line.r.toFixed(4)} cm journal runs in, so the shaft bows more than the oil film it rides on and the bearing closes. tmp/v8-74-measure.out measured this build as the five-land continuous beam it is and bisected r 0.4658 as the section that holds this cycle worst on the clearance; the 0.05024 cm = 1.67 x isolated-span bound issue #74 filed is the pessimistic limit of the same numbers.`);
+    }
+  }
+  assert.ok(Math.abs(def.worst.cm) <= Math.max(...def.lines.flatMap((l) => l.bays.map((b) => Math.abs(b.cm)))),
+    `the contract's worst bay ${def.worst.cm.toFixed(5)} cm is past the worst bay this law found in its own per-bay rows, so the summary and the rows disagree`);
+  console.log(`${LAW} stiffness: r ${iron.shaftR.toFixed(4)} bored I ${(Math.PI * (iron.shaftR ** 4 - SPEC.oil.feedDrillR ** 4) / 4).toFixed(5)} cm4; worst bay ${def.worst.bank} ${def.worst.valve} cyl ${def.worst.cyl} at x ${def.worst.x.toFixed(4)} bows ${def.worst.cm.toFixed(5)} cm = ${def.worst.ratio.toFixed(2)} x the ${iron.shaftClear} cm clearance at crank ${def.worst.crankDeg.toFixed(2)} deg (pivot loads ${def.worst.loads.map((x) => x.toFixed(1)).join('/')} kgf); isolated-span bound ${def.lines[0].isolatedBoundCm.toFixed(5)} cm = ${(def.lines[0].isolatedBoundCm / iron.shaftClear).toFixed(2)} x`);
+});
+
 // The head's own feed drillings are the one drawn oil member that has to reach a bearing it
 // feeds, so they are measured on their own floor. A way that only passes by - the corridor's
 // link, riser, gallery and band, the block, the crank, a coolant port - owes the shaft the
@@ -1047,7 +1179,8 @@ test(`${LAW}: no drawn part other than its bores stands inside a rocker shaft's 
 //   tmp/8me-pad.mjs -> tmp/v8-8me-pad.out (output-sha256
 //     1285b252a3469a990ae913dc2260bec3760f11c2732d25439f44fa51f80b9f90) - the hub x law puts the
 //     pad 0.3300 cm fore of the hub on the left bank and 0.9900 cm aft on the right, the hub
-//     outer radius is the bore plus the cast wall (0.7800 cm), and the follower side at rest
+//     outer radius is the bore plus the cast wall (shaftBoreR + castWall: 0.7800 cm at the
+//     section measured then, 0.8300 at issue #74's), and the follower side at rest
 //     leaves 1.5360 cm (intake) but only 0.2596 cm (exhaust) against the drawn pushrod gallery
 //     iron: the exhaust pad stands inside the 0.30 cm SPEC.variants.ohv.rocker.castWall this
 //     casting owes the parts it guides, which is why src/render/heads.js machines the gallery

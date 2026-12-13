@@ -643,7 +643,43 @@ export const SPEC = {
       // least step on that sweep that clears 1.0 cm of air, and it does not move a
       // shaft into the plug's terminal band (1.4224 cm against the boot is kept).
       rocker: {
-        shaftR: 0.45, // the 9 mm rocker shaft the #45 decision measured with
+        // Issue #74: the 10 mm rocker shaft, raised from the 9 mm the #45 decision
+        // measured the lever against. The 0.4500 section bowed 0.03447 cm at the worst
+        // instant of the published cam cycle - 1.15 x the shaftClear 0.0300 film this
+        // journal runs on - so the shaft bent more than the oil it rides in and the
+        // bearing closed. tmp/74-shaft.mjs -> tmp/v8-74-measure.out (output-sha256
+        // 0bef07fd5c35a356322c55ac793b217cf0b5130a7e871330a1b8aa689ebf9597) measured the
+        // drawn shaft as the continuous five-land beam it is, under the lift law
+        // src/engine/ohv.js poses the valves with: 0.05024 cm = 1.67 x is the
+        // isolated-span bound the issue filed, 0.02601 = 0.87 x every bay at peak,
+        // 0.03370 = 1.12 x one bay at peak with the rest on their seats, 0.03447 = 1.15 x
+        // over the whole cycle. tmp/74-floor.mjs -> tmp/v8-74-floor.out (output-sha256
+        // 0afb996bb6f7a3b9dede545e8e0d2d6e55aef94c0aed00c7ab2c6a7630eecd8d) then walked
+        // the gate through the published radius: r 0.4658 still refuses at 1.0004 x and
+        // r 0.4660 holds at 0.9987 x, so the floor of this contract is measured and the
+        // published section is the next whole millimetre of turned bar above it - r
+        // 0.5000 reads 0.02259 cm = 0.75 x on the same cycle (tmp/74-beam.mjs ->
+        // tmp/v8-74-beam.out, output-sha256
+        // 0fc1832ff3f4e38443de3812ea1dbfad9cedbcc2e011979aa518560c71c8941f). Stated the
+        // other way: at r 0.5000 the isolated-span bound is still 0.03293 cm = 1.10 x,
+        // and that bound describes a span whose neighbouring lands carry nothing, which
+        // is not a thing a one-piece shaft turning in five bores does.
+        // The span is NOT the lever available here. An added intermediate support would
+        // stand between the existing journal pairs, and ohvCoverLayout() publishes crown
+        // land only on the fore/aft bulkhead crowns (x 20.3000..28.2500, out -7.6500..7.6500)
+        // and on the 0.3000 cm pushrod-gallery spine (out 8.1868..8.4868) - tmp/v8-74-geom.out;
+        // the ray-cast that named those owners is tmp/v8-8n-crown2.out, recorded on the slice
+        // 8N row of GATES.md. Between one pair of lands and the next there is no iron to stand
+        // a boot on, and that missing land is issue #80.
+        // What moves with the radius, all of it derived: shaftBoreR 0.4800 -> 0.5300 and the
+        // boot room 0.7800 -> 0.8300; the shaft planes along 32.1513 -> 32.2013 and
+        // 34.1513 -> 34.2013, because iron.pad is the air between the shaft's own surface and
+        // the highest the valve tip reaches; and ohvRockerLayout().machinedTopA 30.7513 ->
+        // 30.8013 with it, the face the head crowns its chimneys to and the rocker cover
+        // foots on. castingTopA 31.3713 stays: a bigger shaft grows its bore and its cast
+        // wall by exactly what it grows the line. test/ohv-head.test.mjs gates the
+        // deflection itself, through src/engine/stiffness.js.
+        shaftR: 0.5,
         pad: 0.55, // stand-off from the shaft plane down to the pad under it
         shaftClear: 0.03, // running clearance: the pedestal bore is machined over the shaft
         armHalfWidth: 0.55, // half the rocker arm section across the shaft

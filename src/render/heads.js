@@ -363,15 +363,19 @@ function headCasting(bank, materials, camCarrier) {
   //    Their top face is the DOHC port plane. The OHV build machines it down to the
   //    plane its rocker shafts need room in: tmp/8k-free.mjs measured the centre webs
   //    standing 0.3181 cm INSIDE the exhaust shaft line and the end walls 0.6162 cm of
-  //    air against it, both under the 0.78 cm a 0.48 cm bore plus a 0.30 cm wall needs.
+  //    air against it, both under the room a shaft bore plus its cast wall needs (0.78 cm for
+  //    the 0.48 cm bore published then, 0.83 cm for the 0.53 cm bore of issue #74).
   // Slice 8M-e (issue #16) supersedes the face this plane used to be machined to: the OHV
   // fore/aft walls stood at ohvRockerLayout().castingTopA, the ceiling a shaft bore plus its
   // cast wall needs, and the comment below claimed nothing was cast inside them. The two
   // outermost rocker-shaft boots of each bank (left bank x -21.955..-20.065 and
-  // 22.045..23.935, out 1.6940..7.3868) stand wholly inside those walls' x and out footprint,
-  // so they are cast ON them - and tmp/8me-chimney.mjs measured what a wall crowned at
+  // 22.045..23.935, out 1.6940..7.3868 as that section's room sized them) stand wholly inside
+  // those walls' x and out footprint - test/ohv-head.test.mjs gates that containment against the
+  // room ohvRockerLayout() derives, not against these digits - so they are cast ON them. And
+  // tmp/8me-chimney.mjs measured what a wall crowned at
   // castingTopA 31.3713 does under a boot whose sole the arm law lowers to machinedTopA
-  // 30.7513: 660 vertices of shaft-boss-L-1 sink into chimney-L-aft. The wall is therefore
+  // 30.8013 (30.7513 before issue #74's 0.5000 journal lifted the crown face with it): 660
+  // vertices of shaft-boss-L-1 sink into chimney-L-aft. The wall is therefore
   // machined to the same crown the guide hubs and boot soles stand on; castingTopA stays the
   // ceiling law that derives it, not a face any part of this casting presents.
   const portTop = camCarrier ? PORT_TOP : ohvRockerLayout().machinedTopA;

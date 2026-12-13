@@ -451,8 +451,18 @@ test(`${LAW} foot: every cover foot pad and every bolt seat stands on crown land
     const headTris = trisOf(headIron);
     const worldOf = (f) => XHAT.clone().multiplyScalar(f.x).addScaledVector(up, f.along).addScaledVector(ou, f.out);
     const crownAt = (f, reach = 6) => {
+      // The window runs 1e-3 cm BELOW the plane it probes, exactly as far as this law's own
+      // acceptance band |crown - footA| < 1e-3. A chimney crown's top face and the cover's
+      // foot plane ARE the same published number, ohvRockerLayout().machinedTopA, so two
+      // independently tessellated members meet only within float dust: tmp/74-crown.mjs ->
+      // tmp/v8-74-crown.out (output-sha256
+      // 8065f63ee8b9e909f5990c5ebd6f93fcffd9286c4133bc6de6122e70848f8925) reads all four
+      // foot centres on chimney iron standing -4.19e-7 cm under the plane at the 10 mm shaft
+      // issue #74 sizes to, which a window ending at the plane reports as "no iron". Widening
+      // the search does not widen what the law accepts: the 1e-3 check below is unchanged.
+      const sink = 1e-3;
       const o = worldOf({ ...f, along: f.along + reach });
-      const h = raycast(headTris, o, up.clone().negate(), 0, reach);
+      const h = raycast(headTris, o, up.clone().negate(), 0, reach + sink);
       return h.length ? { along: f.along + reach - h[0].t, owner: h[0].label } : null;
     };
     const feet = meshesOf(cover, /-foot-/, /^rocker-cover-[LR]$/);
