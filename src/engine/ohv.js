@@ -363,10 +363,17 @@ export function ohvCamStack() {
  *                    stepped DOWN to the tree's 0.05 grid (-13.55)
  *   panFlangeZ       panRailZ + today's rail depth (-13.10)
  *   halfWidthCm      the flange lane the stand already bolts to
- * What this datum does NOT do, disclosed: it does not move the DOHC rail plane,
- * and it does not re-hang the shared oil-pan/pump iron - the sump layout the
- * boss already stands inside (src/engine/oil.js, "its own rung") and the stand
- * re-pin the issue lists behind the casting stay those rungs' own work.
+ *   panSealZ         the plane the variant pan bolts to: today's pan seals on its rail
+ *                    face, and for this deep-skirt casting that face is the machined
+ *                    flange plane (issue #163 acceptance: "seals on
+ *                    ohvPanDatum().panFlangeZ"), so the seal row is the flange row
+ *   sumpFloorZ       panSealZ less SPEC.oil.panDepth: the tree's own sump depth hung
+ *                    from the variant seal (-16.10), the plane the pickup and pump
+ *                    re-hang on (issue #163; laws in test/ohv.test.mjs)
+ * What this datum does NOT do: it does not move the DOHC rail plane, and the DOHC
+ * pan/pump iron the block and oil renderers draw hangs from that plane untouched;
+ * the variant's own pan, plug, pickup and pump hang from these rows. The test-stand
+ * pinning follows the same datum through standInterfaces('ohv').
  */
 export function ohvPanDatum() {
   const st = ohvCamStack();
@@ -378,7 +385,9 @@ export function ohvPanDatum() {
   const panRailZ = Math.floor((bossFloorZ - skirtRailWallCm) / 0.05) * 0.05;
   const panFlangeZ = Math.round((panRailZ + railDepthCm) / 0.05) * 0.05;
   const halfWidthCm = panFlangeHalfWidth(SPEC.block.panFlangeZ);
-  return { railDepthCm, skirtRailWallCm, bossFloorZ, tunnelFloorZ, panRailZ, panFlangeZ, halfWidthCm };
+  const panSealZ = panFlangeZ; // the variant pan bolts to the flange face (issue #163)
+  const sumpFloorZ = panSealZ - SPEC.oil.panDepth; // -16.10: today's own sump depth
+  return { railDepthCm, skirtRailWallCm, bossFloorZ, tunnelFloorZ, panRailZ, panFlangeZ, halfWidthCm, panSealZ, sumpFloorZ };
 }
 
 /**

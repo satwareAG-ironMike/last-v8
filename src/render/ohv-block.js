@@ -12,6 +12,8 @@ import * as THREE from 'three';
 import { latheX, worldBox } from './parts.js';
 import { SPEC } from '../engine/spec.js';
 import { ohvCamStack, ohvCamJournals, ohvPanDatum } from '../engine/ohv.js';
+import { oilModel } from '../engine/oil.js';
+import { drawPump, drawPickup } from './oil.js';
 
 /** Closed annulus profile [radius, along] pairs for latheX. */
 const ringX = (rOut, rIn, x0, x1) => [
@@ -98,6 +100,26 @@ export function createOhvHousing(materials) {
   //    on this rail is the sump-layout rung src/engine/oil.js already names.
   const pan = ohvPanDatum();
   put('ohv-skirt', worldBox(bossX0, bossX1, -pan.halfWidthCm, pan.halfWidthCm, pan.panRailZ, pan.panFlangeZ, 0.1), materials.castIronBlock);
+
+  // 5. the sump iron the datum owes (issue #163): the variant's own pan seals on the
+  //    flange face pan.panFlangeZ (-13.10), not the DOHC rail plane -11.60 - today's
+  //    own sump depth SPEC.oil.panDepth hung from it puts the floor at -16.10. Same
+  //    x-span the DOHC pan occupies (one cm inboard of each deck end), same panInset
+  //    off the flange lane. The drain plug stands flush with the variant floor: the
+  //    DOHC plug's 0.45 below-floor protrusion would dip through the cell floor at
+  //    this depth (floor -16.10 is 0.40 above the -16.50 cell floor), so the plug
+  //    enters from the floor plane itself. The pump and pickup draw their re-hung
+  //    published rows (src/engine/oil.js) through the shared draw helpers; the DOHC
+  //    oil-pan/pan-plug/oil-pump/oil-pickup stay hung on their own rail plane for
+  //    the DOHC build and are hidden in the variant view (src/main.js).
+  const O = oilModel();
+  const xFront = SPEC.block.stations[0] + SPEC.block.pitch / 2;
+  const xRear = SPEC.block.stations[SPEC.block.stations.length - 1] - SPEC.block.pitch / 2;
+  put('ohv-pan', worldBox(xRear + 1, xFront - 1,
+    -(pan.halfWidthCm - SPEC.block.panInset), pan.halfWidthCm - SPEC.block.panInset,
+    pan.sumpFloorZ, pan.panSealZ, 0.6), materials.paintedGraphite);
+  put('ohv-pan-plug', worldBox(-18.5, -17.5, -0.5, 0.5, pan.sumpFloorZ, pan.sumpFloorZ + 0.65, 0.2), materials.brass);
+  group.add(drawPump(O, materials, O.ohvPump), drawPickup(O, materials, O.ohvPickup));
 
   return group;
 }

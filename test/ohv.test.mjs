@@ -500,3 +500,122 @@ test('issue #16: the drawn skirt houses the boss floor and the drawn cam stands 
     `drawn housing reach ${rcMin.toFixed(4)} fails the counterweight ${SPEC.crank.counterRadius} / crank pin sweep ${SPEC.crank.radius + SPEC.crank.pinRadius} rows of the issue #16 table (0.3 owed)`);
   console.log(`issue #16 drawn housing: skirt z ${skirt.z0.toFixed(2)}..${skirt.z1.toFixed(2)} |y|<=${skirt.y1.toFixed(3)} spans the boss ${boss.x0.toFixed(1)}..${boss.x1.toFixed(1)}; drawn cam r ${rMax.toFixed(4)} in the ${st.tunnelBore} bore, lowest iron z ${zMin.toFixed(2)} above floor ${(-D - st.tunnelBore).toFixed(2)}; housing min crank reach ${rcMin.toFixed(4)}`);
 });
+
+// ---- issue #163: the pan drop and the sump iron the datum owes (PR #161's disclosed follow-on) ----
+// #16 cast the variant rail but left the shared oil pan and pump iron hanging from the DOHC
+// rail plane: at the merged tree the ONLY pan the OHV build draws is src/render/block.js'
+// oil-pan, top face z -11.60 = SPEC.block.panRailZ, floor -14.60, with the variant boss and
+// its -13.35 skin floor standing inside that pan volume. The issue's acceptance names the
+// plane: the OHV pan seals on ohvPanDatum().panFlangeZ (-13.10), not the DOHC rail, and the
+// pickup re-hangs inside the variant sump depth so it stays submerged.
+
+const ohvHousingBox = async (name) => {
+  const THREE = await import('three');
+  const fakeMats = new Proxy({}, { get: (_t, n) => ({ name: String(n) }) });
+  const housing = (await import('../src/render/ohv-block.js')).createOhvHousing(fakeMats);
+  housing.updateMatrixWorld(true, true);
+  const o = housing.getObjectByName(name);
+  if (!o) return null;
+  const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+  const pos = o.geometry.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+    b.x0 = Math.min(b.x0, v.x); b.x1 = Math.max(b.x1, v.x);
+    b.y0 = Math.min(b.y0, v.y); b.y1 = Math.max(b.y1, v.y);
+    b.z0 = Math.min(b.z0, v.z); b.z1 = Math.max(b.z1, v.z);
+  }
+  return b;
+};
+
+test('issue #163: the drawn OHV pan seals on ohvPanDatum().panFlangeZ, not the DOHC rail plane', async () => {
+  const pan = OHV.ohvPanDatum();
+  const S = SPEC.oil;
+  assert.ok(Number.isFinite(pan.panSealZ) && Number.isFinite(pan.sumpFloorZ),
+    `ohvPanDatum() publishes no pan drop: the OHV build hangs the shared oil-pan at the DOHC rail plane ${SPEC.block.panRailZ.toFixed(2)} (floor ${(SPEC.block.panRailZ - S.panDepth).toFixed(2)}) while #16 rails the variant flange face at ${pan.panFlangeZ.toFixed(2)} - the datum owes a variant-aware seal plane and sump floor (issue #163)`);
+  assert.ok(Math.abs(pan.panSealZ - pan.panFlangeZ) < 1e-9,
+    `the published seal plane ${pan.panSealZ.toFixed(4)} must be the datum flange face ${pan.panFlangeZ.toFixed(4)} - the issue names that plane, nothing beside it`);
+  assert.ok(Math.abs(pan.sumpFloorZ - (pan.panSealZ - S.panDepth)) < 1e-9,
+    `the published sump floor ${pan.sumpFloorZ.toFixed(4)} must hang the tree's own sump depth ${S.panDepth} below the seal ${pan.panSealZ.toFixed(4)}`);
+  assert.ok(Math.abs(pan.sumpFloorZ - (SPEC.block.panRailZ - S.panDepth)) > 1e-9,
+    `the variant sump floor ${pan.sumpFloorZ.toFixed(2)} is the DOHC floor ${SPEC.block.panRailZ - S.panDepth}: the pan drop was not derived from the variant datum (issue #163)`);
+  const drawn = await ohvHousingBox('ohv-pan');
+  const fakeMats = new Proxy({}, { get: (_t, n) => ({ name: String(n) }) });
+  const block = (await import('../src/render/block.js')).createBlock(fakeMats);
+  const THREE = await import('three');
+  block.updateMatrixWorld(true, true);
+  const dpan = new THREE.Box3().setFromObject(block.getObjectByName('oil-pan'));
+  assert.ok(drawn,
+    `the OHV housing draws no ohv-pan solid: the only pan this build draws is the DOHC oil-pan, sealing plane z ${dpan.max.z.toFixed(2)} = the DOHC rail ${SPEC.block.panRailZ.toFixed(2)}, and the variant boss floor ${pan.bossFloorZ.toFixed(2)} stands inside that volume; the OHV pan must seal on ohvPanDatum().panFlangeZ = ${pan.panFlangeZ.toFixed(2)} (issue #163)`);
+  assert.ok(Math.abs(drawn.z1 - pan.panFlangeZ) < 1e-4,
+    `the drawn OHV pan's sealing plane stands z ${drawn.z1.toFixed(2)}, ohvPanDatum().panFlangeZ ${pan.panFlangeZ.toFixed(2)} owed${Math.abs(drawn.z1 - SPEC.block.panRailZ) < 1e-4 ? ` - measured on the DOHC rail plane ${SPEC.block.panRailZ.toFixed(2)}: the pan still hangs from the other build's datum (issue #163)` : ''}`);
+  assert.ok(Math.abs(drawn.z0 - pan.sumpFloorZ) < 1e-4,
+    `the drawn OHV pan floor z ${drawn.z0.toFixed(2)} != the published sump floor ${pan.sumpFloorZ.toFixed(2)}`);
+  const wall = pan.halfWidthCm - SPEC.block.panInset;
+  assert.ok(Math.abs(drawn.y1 - wall) < 1e-4 && Math.abs(drawn.y0 + wall) < 1e-4,
+    `the drawn pan wall stands |y| ${drawn.y0.toFixed(3)}..${drawn.y1.toFixed(3)}, the variant flange lane minus the published panInset ${SPEC.block.panInset} is ${wall.toFixed(4)}`);
+  assert.ok(Math.abs(drawn.x0 - dpan.min.x) < 1e-4 && Math.abs(drawn.x1 - dpan.max.x) < 1e-4,
+    `the variant pan spans x ${drawn.x0.toFixed(1)}..${drawn.x1.toFixed(1)}, the drawn sump span is ${dpan.min.x.toFixed(1)}..${dpan.max.x.toFixed(1)}`);
+  console.log(`issue #163 pan seal: drawn OHV pan z ${drawn.z0.toFixed(2)}..${drawn.z1.toFixed(2)} |y|<=${drawn.y1.toFixed(3)} on the datum flange face ${pan.panFlangeZ.toFixed(2)} (DOHC pan seals ${dpan.max.z.toFixed(2)}, floor ${dpan.min.z.toFixed(2)}); variant sump depth ${(pan.panSealZ - pan.sumpFloorZ).toFixed(2)} at x ${drawn.x0.toFixed(0)}..${drawn.x1.toFixed(0)}`);
+});
+
+test('issue #163: the OHV pickup and pump re-hang on the variant sump - submerged, clear of the drum and the boss, risers fed from the screen', async () => {
+  const pan = OHV.ohvPanDatum();
+  const O = (await import('../src/engine/oil.js')).oilModel();
+  const S = SPEC.oil;
+  const st = OHV.ohvCamStack();
+  const D = SPEC.variants.ohv.camBelowCrankCm;
+  assert.ok(O.ohvPickup && O.ohvPump,
+    `the oil network publishes no OHV pickup/pump row: the variant build still draws the DOHC pump stand (axis z ${O.pump.axis[2]}, ${(O.pump.axis[2] + D).toFixed(2)} off the cam line inside the ${st.skinEnv} boss skin) while the variant rail hangs its flange face at ${pan.panFlangeZ.toFixed(2)} - the pump iron owes a consistent re-hang on a sump floor of ${(pan.panFlangeZ - SPEC.oil.panDepth).toFixed(2)} (issue #163)`);
+  assert.ok(Math.abs(O.ohvPickup.screen[2] - (pan.sumpFloorZ + S.pickupClr)) < 1e-9,
+    `the variant pickup screen stands z ${O.ohvPickup.screen[2].toFixed(2)}, sump floor ${pan.sumpFloorZ.toFixed(2)} plus the published ${S.pickupClr} owed`);
+  assert.ok(Math.abs(O.ohvPump.axis[2] - (pan.sumpFloorZ + S.pumpClr)) < 1e-9,
+    `the variant pump axis stands z ${O.ohvPump.axis[2].toFixed(2)}, sump floor plus the published ${S.pumpClr} owed`);
+  // submerged in the variant sump: the screen body hangs off the floor and under the seal plane
+  const screenR = 1.5 * S.feedDrill;
+  assert.ok(O.ohvPickup.screen[2] - screenR > pan.sumpFloorZ,
+    `the variant screen body (r ${screenR}) would touch the sump floor ${pan.sumpFloorZ.toFixed(2)} at z ${O.ohvPickup.screen[2].toFixed(2)}`);
+  assert.ok(O.ohvPickup.screen[2] + screenR < pan.panFlangeZ,
+    `the variant screen top z ${(O.ohvPickup.screen[2] + screenR).toFixed(2)} stands at or above the seal plane ${pan.panFlangeZ.toFixed(2)} - submerged in the variant sump depth ${S.panDepth} is the clause`);
+  assert.ok(O.ohvPump.axis[2] < pan.panRailZ,
+    `the variant pump axis z ${O.ohvPump.axis[2].toFixed(2)} must stand inside the sump under the variant rail ${pan.panRailZ.toFixed(2)}`);
+  const axisR = Math.hypot(O.ohvPump.axis[1], O.ohvPump.axis[2]);
+  assert.ok(axisR > SPEC.block.caseOuterRadius + S.feedDrill,
+    `the variant pump axis stands ${axisR.toFixed(2)} off the crank axis, not clear of the ${SPEC.block.caseOuterRadius} cm drum iron its discharge bores into (floor ${S.feedDrill})`);
+  assert.ok(Math.abs(O.ohvPump.axis[2] + D) >= st.skinEnv + S.galleryDrill + SPEC.oil.ohv.skinWallCm,
+    `the variant pump axis stands ${Math.abs(O.ohvPump.axis[2] + D).toFixed(2)} off the cam line - the 2N-4d record disclosed the published stand inside the boss skin (${(O.pump.axis[2] + D).toFixed(2)} vs ${st.skinEnv}); the re-hung stand owes at least the wall stack the wall gallery keeps, ${st.skinEnv} + ${S.galleryDrill} + ${SPEC.oil.ohv.skinWallCm}`);
+  for (const r of O.ohvRisers) {
+    assert.deepEqual(r.path[0], O.ohvPickup.screen,
+      `${r.id} must leave the variant pickup screen (${O.ohvPickup.screen.map((c) => c.toFixed(2)).join(',')}), it starts at (${r.path[0].map((c) => c.toFixed(2)).join(',')}) - the riser is fed by the pickup it stands off`);
+    let worst = Infinity;
+    for (let g = 0; g + 1 < r.path.length; g++)
+      for (let t = 0; t <= 1.0001; t += 0.01) {
+        const p = r.path[g].map((v, i) => v + (r.path[g + 1][i] - v) * t);
+        worst = Math.min(worst, Math.hypot(p[1], p[2] + D) - r.drillR);
+      }
+    assert.ok(worst >= st.skinEnv,
+      `${r.id} cuts the boss skin on its way down to the re-hung screen: closest approach ${worst.toFixed(3)} against the ${st.skinEnv} skin`);
+  }
+  // the DOHC iron this change must not have touched: the same published stands as the merged tree
+  assert.equal(O.pump.axis[2], SPEC.block.panRailZ - S.panDepth + S.pumpClr,
+    'the DOHC pump axis moved: the pan/pump re-hang is variant-conditional or this law fails the byte-stable build');
+  assert.equal(O.pickup.screen[2], SPEC.block.panRailZ - S.panDepth + S.pickupClr,
+    'the DOHC pickup screen moved: the pan/pump re-hang is variant-conditional or this law fails the byte-stable build');
+  // drawn: the housing draws both bodies, each reaching its published stand and bounded by the sump
+  const body = await ohvHousingBox('ohv-pump');
+  const scr = await ohvHousingBox('ohv-pickup');
+  assert.ok(body && scr,
+    `the OHV housing draws pump=${!!body} pickup=${!!scr}: the re-hung iron has to be drawn iron, not only a published row (issue #163)`);
+  const inside = (b, p) => p[0] >= b.x0 - 1e-4 && p[0] <= b.x1 + 1e-4 && p[1] >= b.y0 - 1e-4 && p[1] <= b.y1 + 1e-4 && p[2] >= b.z0 - 1e-4 && p[2] <= b.z1 + 1e-4;
+  assert.ok(inside(body, O.ohvPump.axis) && inside(scr, O.ohvPickup.screen),
+    'a drawn sump body does not reach the published stand it is named for');
+  assert.ok(body.z1 <= pan.panFlangeZ + 1e-4 && body.z0 >= pan.sumpFloorZ - 1e-4,
+    `the drawn pump body spans z ${body.z0.toFixed(2)}..${body.z1.toFixed(2)} - it must stay between the sump floor ${pan.sumpFloorZ.toFixed(2)} and the seal plane ${pan.panFlangeZ.toFixed(2)}`);
+  assert.ok(body.z1 <= pan.panRailZ - S.ohv.skinWallCm + 1e-4,
+    `the drawn pump crown stands z ${body.z1.toFixed(2)}: it must keep the published skinWallCm ${S.ohv.skinWallCm} under the skirt rail bottom ${pan.panRailZ.toFixed(2)} - iron cannot stand inside the skirt slab or reach the ${pan.bossFloorZ.toFixed(2)} boss floor through it`);
+  assert.ok(scr.z0 >= pan.sumpFloorZ - 1e-4 && scr.z1 <= pan.panFlangeZ + 1e-4,
+    `the drawn pickup screen spans z ${scr.z0.toFixed(2)}..${scr.z1.toFixed(2)} - it must hang inside the sump volume ${pan.sumpFloorZ.toFixed(2)}..${pan.panFlangeZ.toFixed(2)}`);
+  assert.ok(scr.z0 < body.z0,
+    `the drawn pickup must hang below the pump body as the DOHC pickup does: screen floor z ${scr.z0.toFixed(2)} vs body floor ${body.z0.toFixed(2)}`);
+  console.log(`issue #163 sump iron: variant screen z ${O.ohvPickup.screen[2].toFixed(2)} (submerged ${Math.abs(pan.panFlangeZ - O.ohvPickup.screen[2]).toFixed(2)} under the seal, ${S.pickupClr} off floor ${pan.sumpFloorZ.toFixed(2)}), pump axis z ${O.ohvPump.axis[2].toFixed(2)} radius ${Math.abs(O.ohvPump.axis[2] + D).toFixed(2)} off the cam line against the ${st.skinEnv} skin (DOHC iron holds axis ${O.pump.axis[2]} / screen ${O.pickup.screen[2]}), risers start at the screen`);
+});
