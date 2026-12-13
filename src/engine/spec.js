@@ -895,6 +895,10 @@ SPEC.cam.bearing.clampFuse = 0.05; // the bore band runs this far into the clamp
  * rail is fed only through the fore/aft crossovers.
  */
 const OIL_WALL_MIN = 0.6; // least casting wall a bored way leaves to the face it opens onto
+// The main bearing shell stack (issue #47 v12 port): journal + film + wall is the
+// bore src/render/block.js machines and src/render/machining.js parts at.
+const MAIN_SHELL_FILM = 0.05; // the oil film between the 2.7000 journal and the shell
+const MAIN_SHELL_WALL = 0.7; // the shell wall itself: OD 3.4500, the seat bore line
 SPEC.oil = {
   // the main gallery: one bore along x, mid of the casting wall band around the crankcase
   galleryR: (ID + OD) / 2, // 10.50 = mid of the 9.40..11.60 band; 321/321 samples hold it
@@ -904,7 +908,7 @@ SPEC.oil = {
   // the radial feed ways, every one bored at its published drill radius
   feedDrill: 0.3,
   riserDrill: 0.25,
-  mainShellR: SPEC.crank.mainRadius + 0.05 + 0.7, // 3.45: the bore src/render/block.js machines for a main shell
+  mainShellR: SPEC.crank.mainRadius + MAIN_SHELL_FILM + MAIN_SHELL_WALL, // 3.45: the bore src/render/block.js machines for a main shell
   mainStandOff: 0.3, // = feedDrill: the feed cap face stands on that shell, opening onto the journal
   flankOut: (SPEC.block.boreWallHalf + SPEC.block.deckHalfWidth) / 2, // 6.175: mid of the drawn support-column band
   headGalleryA: SPEC.block.deckA + SPEC.head.gasketT + 0.75, // 25.00: 0.75 into the head deck face, 0.83 clear of every drawn head bolt
@@ -942,6 +946,57 @@ SPEC.oil = {
     reliefAirCm: 0.05, // measured air off the floor to the drawn bolt iron: 0.0763
     feedStandOffCm: SPEC.cam.bearing.oilHoleR / 2, // the 8M-d/8O-a half-in stand: the oil way opens onto the face it feeds
   },
+};
+
+// The main bearing shell's own stack (issue #47 v12 port, slice 12A): the film and
+// wall behind the 3.4500 mainShellR above, now published as its own row so
+// src/render/block.js machines the shell from numbers instead of inline literals.
+SPEC.oil.mainShell = { filmCm: MAIN_SHELL_FILM, wallCm: MAIN_SHELL_WALL };
+
+/**
+ * The main bearing seat and its carriers (issue #47 v12 port, slices 12A/12B).
+ *
+ * Ask 1: a closed 360 deg main shell cannot reach its journal along x - on the drawn
+ * crank the first iron inside the (2.75, 3.45) assembly annulus stands at column
+ * 37.00 nose-stub fore of station 35.25 and at -37.50 flywheel-flange aft of station
+ * -35.25, and webs close every interior journal from both sides (tmp/v12-47-room.out
+ * dfb55cf925668f978109f9846c940a70d54227242bbdb08f3a1051e9195d951e). Each shell is
+ * therefore machined as two halves parted at the horizontal line-bore plane - az 90
+ * in this tree's polar convention (azimuth from +Z toward +Y), the same plane v8
+ * published as psi 0. The published feed azimuth is az 180 (src/engine/oil.js
+ * mainFeeds), 90 deg clear of the gap at both ends of the plane, so no oil way is
+ * halved: v8 measured the same for both its builds at psi 270.
+ *
+ * Ask 4: the neck tower's flat top stood at |z| 3.3500 against the 3.4500 shell bore
+ * with the casting 0.1000 cm inside it (measured: tmp/v12-47-room.out, all five
+ * interior mains at az 180.0000). The seat is now machined: src/render/machining.js
+ * seatCutNeckX cuts the arc at the published bore, the measured depth below the
+ * unmachined casting plane is boreCm - castTopCm, and the arc is the 27.6575 deg
+ * crossing 2*acos(3.3500/3.4500) of that plane with that bore.
+ */
+SPEC.block.mainSeat = {
+  boreCm: SPEC.oil.mainShellR, // 3.4500: the line-bored seat for a main shell
+  castTopCm: 3.35, // src/render/block.js mainCapLug()-top neck: the unmachined casting plane
+  interferenceCm: 0, // machined: the carrier stands this far inside the seat bore - nothing
+  measuredDepthCm: SPEC.oil.mainShellR - 3.35, // 0.1000: measured drop from the casting plane to the seat face
+  splitPlaneAzDeg: 90, // the horizontal parting plane: az from +Z toward +Y
+  partGapDeg: 1.0, // angular gap per parting end; at bore 3.45 one gap is 0.0602 cm of arc
+};
+
+/**
+ * The saddle for the upper half of an interior main bore (issue #47 ask 3, v12 form):
+ * nothing cast stands over the five interior mains, so a carrier is built there -
+ * a housing of the house bearing-wall thickness on the seat line plus ribs to the
+ * crankcase drum wall. Rib windows are the azimuth runs measured through the drawn
+ * casting between the liner-tube columns and the support columns: at every interior
+ * main and every band x the path from the shell OD to the drum face at 9.40 is clear
+ * over these runs and anchored into the wall iron above it (same probe record as
+ * above; windows inset 0.5 deg from the measured open runs, which quantised at 0.5).
+ */
+SPEC.block.mainSaddle = {
+  housingWallCm: SPEC.cam.bearing.castWall, // 0.75: the house bearing-wall casting
+  ribOutR: SPEC.block.caseOuterRadius - 0.1, // 11.5: into the drum wall (9.40 face), 0.1 under the skin
+  ribWindowsDeg: [[-42, -18], [-2, 2], [18, 42]], // measured open runs, upper half only
 };
 
 /**
