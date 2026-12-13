@@ -721,12 +721,12 @@ export function ohvRockerLayout(id = 'ohv') {
       }));
       // Slice 8M-e (issue #16): the arm's round bar starts where it can stand without crossing
       // the bore its hub is machined in. An arm whose centreline starts on the shaft line
-      // carries bar iron to shaftBoreR - armHalfWidth = 0.2300 cm inside the 0.4800 cm bore
-      // the journal turns in (tmp/8me-diag.mjs), and that iron is where the shaft has to
-      // turn. So the drawn arm is trimmed to the first point at armRootR = shaftBoreR +
-      // armHalfWidth = 1.0300 cm about the shaft line, and `arm` is the published path from
-      // there on: the bar's iron then stands at armRootR - armHalfWidth = shaftBoreR at the
-      // deepest and never inside it. A radial stub from the hub face closes the gap the
+      // carries bar iron inside the bore the journal turns in - tmp/8me-diag.mjs measured
+      // 0.2300 cm of it at the section published then - and that iron is where the shaft has to
+      // turn. So the drawn arm is trimmed to the first point at
+      // armRootR = shaftBoreR + armHalfWidth, and `arm` is the published path from there on:
+      // the bar's iron then stands at armRootR - armHalfWidth = shaftBoreR at the deepest and
+      // never inside it. A radial stub from the hub face closes the gap the
       // trimmed start would leave (src/render/valvetrain.js).
       const rootR = iron.shaftR + iron.shaftClear + iron.armHalfWidth;
       const rho = (p) => Math.hypot(p.along - along, p.out - lv.pivot);
@@ -811,8 +811,10 @@ export function ohvRockerLayout(id = 'ohv') {
     // face below subtracts. tmp/8me-pad.mjs -> tmp/v8-8me-pad.out (output-sha256
     // 1285b252a3469a990ae913dc2260bec3760f11c2732d25439f44fa51f80b9f90) read the same
     // conflict the other way round - pad point to a crown at castingTopA: 0.2596 cm (left
-    // bank) / 0.2851 cm (right bank) of air. The exhaust row (along 32.1513) is the binding
-    // one; the intake pad stands at 33.6013.
+    // bank) / 0.2851 cm (right bank) of air. The exhaust row is the binding one; that run
+    // read it at along 32.1513 and the intake pad at 33.6013, and both stand 0.0500 higher
+    // at issue #74's 0.5000 journal (32.2013 / 33.6513, tmp/v8-74-geom.out), because iron.pad
+    // is measured from the shaft's own surface.
     //
     // Superseded twice here, in order: one face at castingTopA, then one face at the pad
     // plane less only the cast wall (31.3013). Neither leaves the arm bar its radius.
@@ -967,8 +969,9 @@ export function ohvRockerSweep(id = 'ohv', steps = 24) {
  *     than the lever sweep does, and they are what the inboard wall is sized against.
  * grown by SPEC.variants.ohv.cover.air on the four side faces and the roof. The cavity floor is
  * the crown face itself: iron a lever dips under that plane (the derived swept box reads
- * along 30.4945 against machinedTopA 30.7513) belongs to the pockets the head casting machines
- * for it, and a cover cannot carry a floor through them.
+ * along 30.4988 against machinedTopA 30.8013 at the issue #74 section, 30.4945 against
+ * 30.7513 at the 0.4500 journal before it - tmp/v8-74-geom.out) belongs to the pockets the
+ * head casting machines for it, and a cover cannot carry a floor through them.
  *
  * WHERE IT BOLTS is measured, not assumed. tmp/8n-crown2.mjs -> tmp/v8-8n-crown2.out ray-cast
  * the drawn head's crown on a 0.25 cm grid and named the owner of every cell that tops at

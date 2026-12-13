@@ -625,9 +625,9 @@ function ohvHeadParts() {
   const C = ohvCoverLayout();
   const P = ohvPushrods();
   const K = SPEC.variants.ohv.rocker;
-  const room = L.shaftBoreR + K.castWall; // 0.78: the iron each shaft bore is machined in
+  const room = L.shaftBoreR + K.castWall; // 0.83 at the issue #74 section (0.78 before it)
   const bossR = P.boreRadius + K.castWall; // 0.85: the hub wall each guide bore is machined in
-  const crown = L.machinedTopA; // 30.7513: the face the boots and the gallery share
+  const crown = L.machinedTopA; // 30.8013 (30.7513 before #74): the face the boots and gallery share
   const webFloor = Math.min(...P.rods.map((r) => r.bandFrom - r.bandLen / 2)); // 30.25: the webs' top
   const POK = (p, c) => p.a >= c.a0 - EPS && p.a <= c.a1 + EPS && p.o >= c.o0 - EPS && p.o <= c.o1 - EPS
     && p.x >= c.x0 - EPS && p.x <= c.x1 + EPS;
