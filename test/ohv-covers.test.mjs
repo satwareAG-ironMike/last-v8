@@ -56,15 +56,17 @@
 // 28.55, the deck end less SPEC.head.bulkheadInset 2.0, and SPEC.head.webOut1 7.95, each less
 // the 0.30 cm cast fillet src/render/parts.js boxInBank builds those bulkheads with - published
 // here as SPEC.variants.ohv.cover.landFillet.
-// That missing inboard sealing land, and the 0.30 cm width of the one outboard strip, is
-// issue #80. It is why this cover is footed on two named bulkhead pads instead of on a
-// rectangle, and why no bolt seat of this cover stands on the gallery spine.
+// That missing inboard sealing land, and the 0.30 cm width of the one outboard strip, was
+// issue #80 - the cover was footed on two named bulkhead pads because nothing else stood
+// at machinedTopA. Slice 80 machined the continuous rim (src/engine/layout.js ohvSealRim,
+// drawn as seal-rim-<bank>-* solids, gated by test/ohv-crown-land.test.mjs); this cover's
+// pads, seats and walls are unchanged, and the land now runs under its whole footprint.
 import test from 'node:test';
 import assert from 'assert/strict';
 import * as THREE from 'three';
 import { SPEC, bankUp, bankOut } from '../src/engine/spec.js';
 import { valveAxisDir } from '../src/engine/timing.js';
-import { ohvRockerLayout, ohvRockerSweep, ohvCoverLayout } from '../src/engine/layout.js';
+import { ohvRockerLayout, ohvRockerSweep, ohvCoverLayout, ohvSealRim } from '../src/engine/layout.js';
 import { createHeads } from '../src/render/heads.js';
 import { createValvetrain } from '../src/render/valvetrain.js';
 import { createPlugs } from '../src/render/plugs.js';
@@ -258,6 +260,12 @@ test(`${LAW} covers: the OHV head draws one rocker cover per bank and no cam cov
   assert.ok(C, 'SPEC.variants.ohv.cover does not exist: issue #16 owes this variant rocker covers in place of its cam bosses, and hardware built from numbers the SPEC does not publish is not inspectable');
   for (const [key, v] of Object.entries(C)) {
     if (key === 'pendingLand') continue;
+    if (key === 'rim') {
+      // issue #80: the machined rim block - same hygiene, one level down
+      for (const [rk, rv] of Object.entries(v))
+        assert.ok(typeof rv === 'number' && rv > 0, `SPEC.variants.ohv.cover.rim.${rk} is ${rv}: every rim length has to be a positive number in cm`);
+      continue;
+    }
     assert.ok(typeof v === 'number' && v > 0, `SPEC.variants.ohv.cover.${key} is ${v}: every cover length has to be a positive number in cm`);
   }
   const { heads } = build();
@@ -270,14 +278,14 @@ test(`${LAW} covers: the OHV head draws one rocker cover per bank and no cam cov
       assert.ok(named.includes(`rocker-cover-${bank}-${piece}`), `rocker-cover-${bank} carries no ${piece} (it draws ${named.join(', ')})`);
     // No fastener is drawn on this cover today, and that is the honest shape of the slice:
     // ohvCoverLayout publishes the 8 seats per bank and clause (6) gates every one of them onto
-    // crown land, but issue #80 measures that this head carries no sealing land between the
-    // bulkheads and no drilled bolt holes anywhere - a cap screw long enough to thread into this
-    // crown would end up cast inside the iron it is supposed to bolt to.
+    // crown land, and slice 80 machined the rim that closes the sealing land - but no roof or
+    // rim drilling exists yet, so a cap screw long enough to thread into this crown would end up
+    // cast inside the iron it is supposed to bolt to.
     const drawnBolts = named.filter((n) => /bolt/.test(n));
     assert.equal(drawnBolts.length, 0,
       `rocker-cover-${bank} draws ${drawnBolts.join(', ')} while neither this cover's flanges nor the crown it stands on carries the drillings issue #80 says they need`);
     const feet = named.filter((n) => /-foot-/.test(n));
-    assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads; tmp/v8-8n-land.out measured that this head machines crown land only on its fore and aft bulkheads and on the 0.30 cm gallery spine, so this cover has exactly a fore pad and an aft pad and its flank walls are cantilevered (issue #80)`);
+    assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads; tmp/v8-8n-land.out measured crown land only on the fore and aft bulkheads and the 0.30 cm gallery spine, so this cover was built with exactly a fore pad and an aft pad. Slice 80 machined the seal rim under the flank walls without moving the feet: the flank land is a sealing face, not a bolted joint (issue #80)`);
     const lay = ohvCoverLayout('ohv', STEPS).banks[bank];
     const top = frameBox(cover, bank);
     assert.ok(Math.abs(top.along1 - (lay.ceilingA + C.wall)) < 1e-3,
@@ -466,7 +474,7 @@ test(`${LAW} foot: every cover foot pad and every bolt seat stands on crown land
       return h.length ? { along: f.along + reach - h[0].t, owner: h[0].label } : null;
     };
     const feet = meshesOf(cover, /-foot-/, /^rocker-cover-[LR]$/);
-    assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads (issue #80: land exists at the fore and aft bulkhead crowns only)`);
+    assert.equal(feet.length, 2, `rocker-cover-${bank} foots on ${feet.length} pads; the joint this cover was built on stands on the fore and aft bulkhead crowns, and slice 80's rim adds sealing land under the flanks without adding a foot (issue #80)`);
     // The joint this cover publishes: 4 seats in the corners of each footed leg. They are
     // published, not drawn - issue #80 carries the drilled holes a fastener stands in, and a cap
     // screw long enough to thread into this crown would end up inside iron neither the flanges
@@ -499,7 +507,7 @@ test(`${LAW} foot: every cover foot pad and every bolt seat stands on crown land
           else if (misses.length < 3) misses.push(`x ${x.toFixed(2)} out ${v.toFixed(2)} -> ${c ? `crown at ${c.along.toFixed(2)} (${c.owner})` : 'no iron'}`);
         }
       }
-      assert.equal(on, total, `${o.name} stands on land at ${on} of ${total} sampled points; misses: ${misses.join('; ')} - a cover pad that floats over open crown cannot seal (issue #80 carries the land this head still owes)`);
+      assert.equal(on, total, `${o.name} stands on land at ${on} of ${total} sampled points; misses: ${misses.join('; ')} - a cover pad that floats over open crown cannot seal (the rim slice 80 machined is what this pad and its neighbours stand on)`);
       const onPad = seats.filter((s) => s.x >= foot.x0 - EPS && s.x <= foot.x1 + EPS && s.out >= foot.out0 - EPS && s.out <= foot.out1 + EPS);
       assert.ok(onPad.length >= 2, `${o.name} carries ${onPad.length} bolt seats on it: a footed leg has to be held down at more than one point`);
       for (const s of onPad) {
@@ -515,7 +523,7 @@ test(`${LAW} foot: every cover foot pad and every bolt seat stands on crown land
     const spine = seats.filter((s) => s.out >= spineLand.out0 - EPS && s.out <= spineLand.out1 + EPS && s.x >= spineLand.x0 - EPS && s.x <= spineLand.x1 + EPS);
     assert.equal(spine.length, 0, `bank ${bank}: ${spine.length} bolt seat(s) stand over the pushrod gallery spine crown, which tmp/v8-8n-land.out measured 0.3000 cm wide - no bolt hex fits on it (issue #80)`);
     const legs = seats.filter((s) => Math.abs(s.x) > 22);
-    assert.equal(legs.length, seats.length, `bank ${bank}: ${seats.length - legs.length} of ${seats.length} seats stand inboard of the bulkhead crowns, where tmp/v8-8n-land.out measured no crown land at all (issue #80)`);
+    assert.equal(legs.length, seats.length, `bank ${bank}: ${seats.length - legs.length} of ${seats.length} seats stand inboard of the footed legs, where tmp/v8-8n-land.out measured no crown land when this joint was designed; slice 80's rim seals that band but carries no bolt (issue #80)`);
     console.log(`${LAW} foot ${bank}: ${feet.length} pads, ${seats.length} bolt seats all on the fore/aft bulkhead crowns, foot plane ${lay2.footA.toFixed(4)}, land out to ${Math.max(...lay2.land.map((q) => q.out1)).toFixed(4)} against cavity out ${lay2.cavity.out1.toFixed(4)}`);
   }
 });
@@ -602,16 +610,25 @@ test(`${LAW} ledger: the covers leave pendingHardware and the missing sealing la
   assert.ok(!pend.some((p) => /^covers$/i.test(String(p.family ?? p))),
     `SPEC.variants.ohv.pendingHardware still names ${JSON.stringify(pend.find((p) => /^covers$/i.test(String(p.family ?? p))))}: slice 8N draws one rocker cover per bank, so that entry is no longer the measured gap (test/ohv-valve.test.mjs gates the list against the drawn count)`);
   const C = SPEC.variants.ohv.cover;
-  assert.ok(C?.pendingLand, 'SPEC.variants.ohv.cover names no pendingLand: tmp/v8-8n-land.out measured that this head has no continuous crown land at machinedTopA outboard of |x| 20.5 and none inboard between the rails, and a cover built on that crown has to say so');
+  assert.ok(C?.pendingLand, 'SPEC.variants.ohv.cover names no pendingLand: slice 80 closed the sealing land, but the drilled roof/fastener holes and the cover fastener family are still owed on #80 and the spec has to say so');
   assert.ok(/#80/.test(String(C.pendingLand?.issue ?? '')), `SPEC.variants.ohv.cover.pendingLand names issue "${C.pendingLand?.issue}", not #80, which files the inboard sealing land this cover needs`);
   assert.ok(typeof C.pendingLand.why === 'string' && C.pendingLand.why.length > 40, 'pendingLand names no reason a reader can check');
   const lay = ohvCoverLayout('ohv', STEPS);
   for (const bank of banks) {
     const cav = lay.banks[bank].cavity;
     const land = lay.banks[bank].land;
-    assert.equal(land.length, 3, `ohvCoverLayout().banks.${bank}.land publishes ${land.length} patches; tmp/v8-8n-land.out measured the fore bulkhead crown, the aft bulkhead crown and the pushrod gallery spine crown, and nothing else at machinedTopA`);
+    const rim = ohvSealRim('ohv').banks[bank];
+    const want = 3 + 1 + rim.legSegments.length + rim.tabs.length;
+    assert.equal(land.length, want,
+      `ohvCoverLayout().banks.${bank}.land publishes ${land.length} patches; since slice 80 closed the land it carries the fore bulkhead crown, the aft bulkhead crown and the pushrod gallery spine crown plus the machined rim (inband, ${rim.legSegments.length} leg segments, ${rim.tabs.length} corner tabs) = ${want}`);
     const covered = land.reduce((acc, p) => Math.max(acc, p.out1), -Infinity);
-    assert.ok(covered < cav.out1, `the land patches of bank ${bank} reach out ${covered.toFixed(4)} while the cavity face stands at out ${cav.out1.toFixed(4)}: the outboard sealing land issue #80 files is exactly that shortfall, and the layout has to carry it, not hide it`);
+    const coveredIn = land.reduce((acc, p) => Math.min(acc, p.out0), Infinity);
+    assert.ok(covered >= cav.out1 + lay.wall - EPS,
+      `the land patches of bank ${bank} reach out ${covered.toFixed(4)} while the cover's outboard wall outer face stands at ${(cav.out1 + lay.wall).toFixed(4)}: tmp/v8-8n-land.out filed that shortfall as issue #80 and slice 80 machined the rim to close it - the ledger may not un-close it`);
+    assert.ok(coveredIn <= cav.out0 - lay.wall + EPS,
+      `the land patches of bank ${bank} reach in to ${coveredIn.toFixed(4)} while the cover's inboard wall outer face stands at ${(cav.out0 - lay.wall).toFixed(4)}: the inboard flank land issue #80 filed is closed, and the layout has to carry it`);
     assert.ok(land.some((p) => /gallery/.test(p.owner)), `bank ${bank} land names no pushrod gallery crown`);
+    assert.ok(land.some((p) => /^seal-rim-/.test(p.owner)),
+      `bank ${bank} land names no seal-rim patch: the rim issue #80 machines has to be published by ohvCoverLayout(), not only drawn by src/render/heads.js`);
   }
 });
