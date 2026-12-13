@@ -17,8 +17,8 @@
 // axis a lifter of each bank stands on and the lift law the valve row is posed
 // with - the renderer and the laws read these values and may not type their own.
 // ---------------------------------------------------------------------------
-import { SPEC, wrap360, signedAngle } from './spec.js';
-import { ohvBearings, camGroupNames } from './layout.js';
+import { SPEC, wrap360, signedAngle, bankUp, bankOut } from './spec.js';
+import { ohvBearings, camGroupNames, ohvRockerLayout, ohvPushrods } from './layout.js';
 import {
   camAzimuth, camLiftCm, crankEvent, eventMid, lobeFaceDistance, lobeProfileRadius,
   valveAxisDir, valveSeatPoint,
@@ -164,7 +164,116 @@ export function ohvLift(cyl, valve, theta) {
  * face, and this variant has neither.
  */
 export function ohvValveLift(cyl, valve, theta) {
-  return ohvLift(cyl, valve, theta) * SPEC.variants.ohv.rockerRatio;
+  const lv = ohvLeverKinematics(cyl.bank, valve);
+  return lv.valveLiftCm(ohvLift(cyl, valve, theta));
+}
+
+/**
+ * Issue #79: the rigid-lever travel law this train is posed with.
+ *
+ * A lever is a rigid solid turning about its shaft line, so the travel of a press
+ * point sitting `a` cm off that line and `o` cm along x off the lever's own plane
+ * through its hub is the ARC of its press radius, not the linear arm x turn: read
+ * along an axis with bank-frame components (dAlong, dOut) it is
+ *
+ *   moved(t) = (a (cos t - 1) + o sin t) dAlong + (o (cos t - 1) - a sin t) dOut
+ *
+ * (test/valvetrain.test.mjs KIN: the drawn lever iron matches this closed form to
+ * 6e-8 cm). Before this fix the train was posed with drive angle t = ohvLift /
+ * armPushrod AND valve lift = ratio x ohvLift - two LINEAR readings of one arc -
+ * and tmp/79108-probe.mjs (at a409cfe) measured what that leaves: the pad iron
+ * travels 0.073918 cm off the pushrod top and the tip iron 0.189379 cm off the
+ * valve tip at the exhaust's full lift at 428 crank deg (intake 0.003069 /
+ * 0.003491), so the contact pair #79 reports as separated is what the linear pose
+ * law itself opens. No linear drive angle can be exact: keeping t = lift/armPushrod
+ * leaves 0.09 cm of pad residual at the exhaust peak.
+ *
+ * So the contact model is re-published through the arc:
+ *
+ * - the lever is driven at the angle whose PAD travel equals the lift the lobe
+ *   gives its follower - the t with padTravel(t) = lift, bisected - which stands
+ *   the pad iron on the pushrod at every pose (residual 2e-16 cm, tmp/probe79b.mjs);
+ * - the valve lift is the TIP travel of that same turn along its valve axis. The
+ *   tip press point sits on the valve axis at rest, but it is NOT at the foot of
+ *   the pivot's perpendicular to that axis, so its travel needs the full closed
+ *   form: armValve sin t alone drops the along-axis offset term and reads 0.9317
+ *   where the drawn tip delivers 0.8498 at the exhaust's full-lift turn
+ *   (tmp/probe79b.mjs).
+ *
+ * Measured consequence at the published grind (maxLift 1.1, ratio 1.5): peak valve
+ * lift becomes 1.0920 cm intake / 0.8498 cm exhaust against the published 1.1,
+ * because the exhaust lever's full lift is a 37.2937 deg turn (intake 8.0964 deg)
+ * and sin falls away from the linear law that far. Making the tip deliver 1.1 again
+ * is an iron decision (pivot line, arm lengths, cam nose) that #46/#77 own; the
+ * valve-events law prints that shortfall and GATES row A1-G1 is untouched here.
+ */
+function pressTravel(a, o, dAlong, dOut, t) {
+  const s = Math.sin(t), c = Math.cos(t);
+  return (a * (c - 1) + o * s) * dAlong + (o * (c - 1) - a * s) * dOut;
+}
+
+let leverKinMemo = null;
+/**
+ * The pad/tip travel closed form of one row's lever on one bank, solved from
+ * ohvRockerLayout()/ohvPushrods() alone: turn(lift) is the drive angle whose pad
+ * travel along the bore axis equals that follower lift, and valveLiftCm(lift) is
+ * the tip travel along the valve axis that angle delivers.
+ */
+export function ohvLeverKinematics(bank, valve) {
+  if (leverKinMemo === null) {
+    const R = ohvRockerLayout('ohv');
+    const P = ohvPushrods();
+    const kin = {};
+    for (const v of ['intake', 'exhaust']) {
+      const side = R.sides[v];
+      kin[v] = {};
+      for (const bnk of ['L', 'R']) {
+        const up = bankUp(bnk), ou = bankOut(bnk);
+        const cyl = SPEC.cylinders.find((c) => c.bank === bnk);
+        const dir = valveAxisDir(cyl, v);
+        const dAlong = dir[0] * up[0] + dir[1] * up[1] + dir[2] * up[2];
+        const dOut = dir[0] * ou[0] + dir[1] * ou[1] + dir[2] * ou[2];
+        const rod = P.rods.find((r) => r.valve === v && r.bank === bnk);
+        const aP = rod.to - side.along;
+        const oP = rod.out - side.pivotOut;
+        // the pad presses along the bore axis, which IS bank up: travel = aP(cos t - 1) + oP sin t
+        const tMax = Math.PI / 2 - Math.atan2(aP, oP); // where oP cos t - aP sin t = 0: the pad travel's peak
+        const maxTravel = pressTravel(aP, oP, 1, 0, tMax);
+        const seat = valveSeatPoint(cyl, v);
+        const aT = seat.along + H.stemToTip * dAlong - side.along;
+        const oT = seat.out + H.stemToTip * dOut - side.pivotOut;
+        kin[v][bnk] = {
+          aP, oP, aT, oT, dAlong, dOut, maxTravel, tMax,
+          armValve: side.armValve, armPushrod: side.armPushrod,
+          turn(lift) {
+            if (lift === 0) return 0; // the lobe is on its base circle: the lever sits at rest exactly
+            const sgn = lift >= 0 ? 1 : -1;
+            const want = Math.abs(lift);
+            if (want > maxTravel + 1e-9)
+              throw new Error(`ohvLeverKinematics(): the ${bnk} ${v} lever produces at most ${maxTravel.toFixed(4)} cm of pad travel over its turn, so a ${want.toFixed(4)} cm follower lift has no drive angle - the lobe grinds past its lever`);
+            let lo = 0, hi2 = Math.min(tMax, Math.PI);
+            for (let i = 0; i < 70; i++) {
+              const mid = (lo + hi2) / 2;
+              if (pressTravel(aP, oP, 1, 0, mid) < want) lo = mid; else hi2 = mid;
+            }
+            return sgn * (lo + hi2) / 2;
+          },
+          valveLiftCm(lift) {
+            return -pressTravel(aT, oT, dAlong, dOut, this.turn(lift));
+          },
+        };
+      }
+    }
+    leverKinMemo = kin;
+  }
+  return leverKinMemo[valve][bank];
+}
+
+/** The arc-exact drive angle of one lever at one crank pose: the turn whose pad
+ *  travel equals the lift its lobe gives its follower (issue #79). The renderer
+ *  poses every lever with this and nothing else. */
+export function ohvLeverAngle(cyl, valve, theta) {
+  return ohvLeverKinematics(cyl.bank, valve).turn(ohvLift(cyl, valve, theta));
 }
 
 /**

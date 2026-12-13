@@ -18,7 +18,7 @@ import { latheX } from './parts.js';
 import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry, cylinderBetween, mergeGeometries, pipe, circleHole } from './primitives.js';
 import { chainLayout, gapCutR, tipRadius } from '../engine/drive.js';
 import { ohvPushrods, variantEntry, camGroupNames, ohvLifters, ohvRockerLayout } from '../engine/layout.js';
-import { ohvCamAxis, ohvCamLayout, ohvCamLiftCm, ohvLift, ohvValveLift, ohvValvePoint, TURNED_SEGMENTS } from '../engine/ohv.js';
+import { ohvCamAxis, ohvCamLayout, ohvCamLiftCm, ohvLift, ohvLeverAngle, ohvValveLift, ohvValvePoint, TURNED_SEGMENTS } from '../engine/ohv.js';
 
 const H = SPEC.head;
 const V = SPEC.valves;
@@ -250,7 +250,21 @@ function buildOhvLifters(materials) {
   const out = [];
   for (const f of F.lifters) {
     const d = new THREE.Vector3().fromArray(bankUp(f.bank));
-    const mesh = new THREE.Mesh(disc(f.radius, f.radius, f.length, 32), materials.bucket);
+    // Issue #108: the contact face is a rectangular SHOE, not the bore-cut circle.
+    // Its long half (f.faceAcrossHalfCm) lies across the walk direction - in the
+    // face plane, perpendicular to both the bore axis and the cam axis; with this
+    // quaternion (a rotation about X that carries Z onto d) that is the mesh's own
+    // local Y. The short half stays the follower radius the bore machines for, and
+    // the shoe occupies the bottom f.shoeHeightCm of the body, so the face stays at
+    // the contact distance, the body top the pushrod rides stays where slice 8L-a
+    // published it, and the shoe never enters the guide (faceMax + shoeHeight +
+    // oilFilm == guideFrom, src/engine/layout.js).
+    const shoeH = f.shoeHeightCm;
+    const body = disc(f.radius, f.radius, f.length - shoeH, 32);
+    body.translate(0, 0, shoeH / 2);
+    const shoe = new THREE.BoxGeometry(2 * f.faceXHalfCm, 2 * f.faceAcrossHalfCm, shoeH, 2, 4, 1);
+    shoe.translate(0, 0, -f.length / 2 + shoeH / 2);
+    const mesh = new THREE.Mesh(mergeGeometries([body, shoe], false), materials.bucket);
     mesh.name = f.name;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -615,13 +629,15 @@ export function createValvetrain(materials, variantId = SPEC.build.variant) {
         f.spring.position.copy(f.anchor).addScaledVector(f.d, live / 2);
       }
       // Slice 8M-e (issue #16): every lever turns about its own shaft line through its own
-      // hub. The angle is this lifter's travel over this row's published pushrod arm - the
-      // arm is what converts a follower's cm into a turn - and the geometry then carries the
-      // valve tip down its own axis by that turn times the valve arm, which is the published
-      // ratio. The pose is a rotation about a line that is not the mesh's own origin, so the
+      // hub. Issue #79: the angle is the arc-exact drive angle ohvLeverKinematics solves -
+      // the turn whose pad travel equals this lifter's lift - so the pad iron stands on the
+      // pushrod at every pose, and the same turn carries the tip the published valve lift
+      // (src/engine/ohv.js ohvValveLift). The old linear angle lift/armPushrod left the pad
+      // 0.073918 cm and the tip 0.189379 cm off their contacts at the exhaust's full lift.
+      // The pose is a rotation about a line that is not the mesh's own origin, so the
       // position takes the compensating step (p - q*p) the shaft's oil legs are baked with.
       for (const lv of levers) {
-        const q = new THREE.Quaternion().setFromAxisAngle(X_AXIS, lv.sgn * ohvLift(lv.cyl, lv.valve, theta) / lv.armPushrod);
+        const q = new THREE.Quaternion().setFromAxisAngle(X_AXIS, lv.sgn * ohvLeverAngle(lv.cyl, lv.valve, theta));
         lv.mesh.quaternion.copy(q);
         lv.mesh.position.copy(lv.hub).addScaledVector(lv.hub.clone().applyQuaternion(q), -1);
       }
