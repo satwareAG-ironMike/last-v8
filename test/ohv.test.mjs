@@ -106,13 +106,16 @@ test('every lifter rides exactly one lift event per 720 and peaks at the ground 
   }
 });
 
-test('through the lever the valve lift equals the published 1.2 cm of the DOHC', () => {
+test('through the lever the valve lift equals what the row publishes from its arc delivery', () => {
+  assert.equal(typeof OHV.ohvPublishedLiftCm, 'function',
+    'src/engine/ohv.js publishes no ohvPublishedLiftCm(), so this law would re-read the grind promise SPEC.valves.maxLift at the valve instead of the lever-delivered row lift (issue #168)');
   for (const cyl of SPEC.cylinders) {
     for (const valve of ['intake', 'exhaust']) {
+      const pub = OHV.ohvPublishedLiftCm(valve);
       const mid = crankEvent(cyl, eventMid(valve));
       const v = ohvValveLift(cyl, valve, mid);
-      assert.ok(Math.abs(v - SPEC.valves.maxLift) < FACE_TOL,
-        `cyl ${cyl.num} ${valve} reads ${v.toFixed(5)} cm at the mid - the lever must hand the valve exactly the published ${SPEC.valves.maxLift}`);
+      assert.ok(Math.abs(v - pub) < FACE_TOL,
+        `cyl ${cyl.num} ${valve} reads ${v.toFixed(5)} cm at the mid while ohvPublishedLiftCm('${valve}') publishes ${pub.toFixed(6)} cm - the lever must hand the valve exactly the lift the row publishes`);
       assert.ok(Math.abs(ohvValveLift(cyl, valve, wrap720(mid + 240))) < FLOOR,
         `cyl ${cyl.num} ${valve} still held lift 240 crank past its mid`);
     }
