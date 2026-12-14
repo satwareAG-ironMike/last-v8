@@ -26,7 +26,7 @@ import { valveSeatPoint, valveAxisDir, camLiftCm } from '../src/engine/timing.js
 import { createHeads } from '../src/render/heads.js';
 import { partLabel } from '../src/engine/view.js';
 import { engineTriangles, boxTriangleWorst, triDistance, triDistanceNear } from './support/engine-triangles.mjs';
-import { ohvLift } from '../src/engine/ohv.js';
+import { ohvLift, ohvPublishedLiftCm } from '../src/engine/ohv.js';
 import { plugStack, stackSegmentAt } from './support/plug-stack.mjs';
 import { rockerLine, restTip, dot3 } from './support/ohv-lever.mjs';
 
@@ -1614,12 +1614,15 @@ test(`${LAW}: every drawn rocker turns the way its own valve opens, and its arms
           `${lv.name}: at ${frac} of its ${((mag * 180) / Math.PI).toFixed(4)} deg drive angle the drawn lever moves its tip ${m.tip.toFixed(4)} cm and its pad ${m.rod.toFixed(4)} cm, while the rigid-lever closed form of its own published arms gives ${cTip.toFixed(4)} cm and ${cRod.toFixed(4)} cm - the drawn arm is not the lever this row states (its arc term is tip ${lawTip.axial.toFixed(4)} cm / pad ${lawRod.axial.toFixed(4)} cm at (1 - cos a))`);
         assert.ok(m.tip > 0 && m.rod > 0, `${lv.name}: at ${frac} of the drive angle the tip moved ${m.tip.toFixed(4)} cm and the pad ${m.rod.toFixed(4)} cm - the turn is the closing one`);
       }
-      // Full lift is printed, not gated against SPEC.valves.maxLift, on purpose: the drive
-      // angle this model uses is the linear one (camLift / armPushrod), while the pad's real
-      // travel at that angle is armPushrod sin a + pad (1 - cos a). The exhaust row turns
-      // 40+ deg, where that arc term is a fifth of the travel, so the linear angle overshoots
-      // the follower and the tip's circular path falls short of maxLift. The numbers below are
-      // issue #78's evidence, measured here rather than remembered.
+      // Full lift is printed against the row lift the variant publishes now (issue #168
+      // re-published it from the arc delivery). The drive angle this model uses is still
+      // the linear one (camLift / armPushrod), while the pad's real travel at that angle
+      // is armPushrod sin a + pad (1 - cos a): the exhaust row turns 40+ deg, where that
+      // arc term is a fifth of the travel, so the linear angle overshoots the follower and
+      // the tip's circular path falls short of the old linear promise. The solved angle
+      // below is the arc drive the engine poses with, and its tip travel is gated against
+      // ohvPublishedLiftCm - issue #78's measured difference is closed by #168 publishing
+      // exactly what the arc delivers.
       const m1 = at(1);
       let lo = 0, hi = 1;
       for (let i = 0; i < 40; i++) {
@@ -1627,15 +1630,19 @@ test(`${LAW}: every drawn rocker turns the way its own valve opens, and its arms
         if (lawRod.at(mid) < camLift) lo = mid; else hi = mid;
       }
       const solved = (lo + hi) / 2;
-      full.push(`${lv.valve} ${lv.cyl.bank} at ${((mag * 180) / Math.PI).toFixed(2)} deg: tip ${m1.tip.toFixed(4)}/${SPEC.valves.maxLift} pad ${m1.rod.toFixed(4)}/${camLift} ratio ${(m1.tip / m1.rod).toFixed(4)} | at the angle giving ${camLift.toFixed(4)} pad travel (${((solved * mag * 180) / Math.PI).toFixed(2)} deg): tip ${lawTip.at(solved).toFixed(4)}`);
+      const pubLift = ohvPublishedLiftCm(lv.valve);
+      assert.ok(Math.abs(lawTip.at(solved) - pubLift) <= 0.01 * pubLift,
+        `${lv.name}: at the arc angle that gives this row's ${camLift.toFixed(4)} cm of pad travel (${((solved * mag * 180) / Math.PI).toFixed(2)} deg) its tip closes ${lawTip.at(solved).toFixed(4)} cm, while ohvPublishedLiftCm('${lv.valve}') publishes ${pubLift.toFixed(4)} cm - the lever this law swings does not deliver the row lift this variant publishes (issue #168)`);
+      full.push(`${lv.valve} ${lv.cyl.bank} at ${((mag * 180) / Math.PI).toFixed(2)} deg: tip ${m1.tip.toFixed(4)} pad ${m1.rod.toFixed(4)}/${camLift} ratio ${(m1.tip / m1.rod).toFixed(4)} | at the arc angle giving ${camLift.toFixed(4)} pad travel (${((solved * mag * 180) / Math.PI).toFixed(2)} deg): tip ${lawTip.at(solved).toFixed(4)}/${pubLift.toFixed(4)}`);
       checked += 1;
     }
   }
   assert.equal(checked, SPEC.cylinders.length * valves.length, `this law swung ${checked} levers of the ${SPEC.cylinders.length * valves.length} the build owes, so it gates a fraction of the train it names`);
-  // Full lift is printed, not gated, on purpose: at the exhaust row's 40.79 deg the tip's
-  // circular path is no longer parallel to the valve axis, so the chord it draws is short of
-  // SPEC.valves.maxLift even though the arms carry the published ratio. Issue #78 owns that
-  // difference between the ratio the row publishes and the lift the row delivers at full angle.
+  // Full lift is printed for the record and the arc-solved tip travel is gated above
+  // against ohvPublishedLiftCm: at the exhaust row's 40.79 deg the tip's circular path
+  // is no longer parallel to the valve axis, so the chord it draws is short of the old
+  // linear promise even though the arms carry the published ratio. Issue #168 closed
+  // #78's difference by publishing the row lift as what that chord delivers.
   console.log(`${LAW} swing: cam travel ${camLift.toFixed(4)} cm at the drive angle | full-lift tip/rod travel ${full.join(', ')}`);
 });
 

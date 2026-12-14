@@ -154,11 +154,14 @@ export function ohvLift(cyl, valve, theta) {
  * The lift the valve sees: the follower's travel through the lever.
  *
  * `ohvLift` is what the flat tappet rides at - the cam's own grind, 0.733333 cm
- * at the published ratio (issue #45, slice 8I). The valve sits on the other end
- * of SPEC.variants.ohv.rockerRatio, so this is the number the valve row is posed
- * with and the number the head's crown-clearance law is measured at: it peaks at
- * exactly SPEC.valves.maxLift, the same lift the DOHC buckets produce, because
- * the grind was derived as maxLift / ratio rather than typed beside it.
+ * at the published ratio (issue #45, slice 8I). The follower-side promise is
+ * exact because the grind was derived as maxLift / ratio rather than typed
+ * beside it: the lobe peak times SPEC.variants.ohv.rockerRatio is the 1.1 cm
+ * the head's crown-clearance law is measured at. What the valve row is posed
+ * with is the TIP arc travel of that lift, and the row peaks at
+ * ohvPublishedLiftCm(valve) - 1.091972 cm intake / 0.849761 cm exhaust at the
+ * published grind - the valve-side lift this variant has published since issue
+ * #168 re-published it from the arc delivery instead of re-reading the promise.
  *
  * It is NOT timing.js valveLift: that reads the DOHC cam and the DOHC bucket
  * face, and this variant has neither.
@@ -203,9 +206,18 @@ export function ohvValveLift(cyl, valve, theta) {
  * Measured consequence at the published grind (maxLift 1.1, ratio 1.5): peak valve
  * lift becomes 1.0920 cm intake / 0.8498 cm exhaust against the published 1.1,
  * because the exhaust lever's full lift is a 37.2937 deg turn (intake 8.0964 deg)
- * and sin falls away from the linear law that far. Making the tip deliver 1.1 again
- * is an iron decision (pivot line, arm lengths, cam nose) that #46/#77 own; the
- * valve-events law prints that shortfall and GATES row A1-G1 is untouched here.
+ * and sin falls away from the linear law that far. Issue #168 decided what to do
+ * about that by measuring all three candidate irons on this tree: widening the
+ * exhaust lobe so the tip reaches 1.1 needs a 1.0950 cm grind, whose 1.3752 cm of
+ * flat-follower contact walk refuses the 1.1213 cm shoe face (issue #108) and
+ * whose 3.0950 cm nose stands past the 3.0333 cm cam-tunnel bore this variant's
+ * bearing stack is machined at; lengthening the tip arm needs the exhaust shaft
+ * plane lowered about 0.5 cm, where the delivered lift moves ~2.5 cm per cm of
+ * plane and the row's own pad travel runs out within 1 cm of that. The decision
+ * is option 2: the row lift this variant publishes is what its arc delivers -
+ * ohvPublishedLiftCm() below is that authority - and every OHV law compares
+ * against it, so no law prints a shortfall any more. GATES row A1-G1 is
+ * untouched: the grind, the timing table and the DOHC row are unchanged.
  */
 function pressTravel(a, o, dAlong, dOut, t) {
   const s = Math.sin(t), c = Math.cos(t);
@@ -274,6 +286,27 @@ export function ohvLeverKinematics(bank, valve) {
  *  poses every lever with this and nothing else. */
 export function ohvLeverAngle(cyl, valve, theta) {
   return ohvLeverKinematics(cyl.bank, valve).turn(ohvLift(cyl, valve, theta));
+}
+
+/**
+ * Issue #168 (option 2 of the three the issue named, measured in its PR body):
+ * the valve-side lift this variant publishes for one row. It is the tip travel
+ * ohvLeverKinematics delivers at the peak lift the published grind gives its
+ * follower - derived from the same closed form the renderer poses with, never
+ * typed, and never the 1.1 re-read at the valve: at the published grind this
+ * reads 1.091972 cm for the intake rows and 0.849761 cm for the exhaust rows.
+ * SPEC.valves.maxLift stays the grind and crown-clearance identity (the cam is
+ * still ground to maxLift / rockerRatio, and the DOHC row still rides maxLift
+ * directly); this is the number the OHV laws measure their rows against, so a
+ * published lift and a delivered lift cannot drift apart without refusing here.
+ * ohvRockerLayout states one shaft line per row for both banks, so the row
+ * delivers the same lift on L and R; a bank split is refused, not averaged.
+ */
+export function ohvPublishedLiftCm(valve) {
+  const rows = ['L', 'R'].map((bank) => ohvLeverKinematics(bank, valve).valveLiftCm(ohvCamLiftCm()));
+  if (Math.abs(rows[0] - rows[1]) > 1e-9)
+    throw new Error(`ohvPublishedLiftCm('${valve}'): the ${valve} row delivers ${rows[0].toFixed(6)} cm on bank L and ${rows[1].toFixed(6)} cm on bank R at the published grind, while ohvRockerLayout publishes one ${valve} shaft line for both banks - there is no single row lift to publish`);
+  return rows[0];
 }
 
 /**
