@@ -217,9 +217,9 @@ What this rubric does not claim, stated where the target grade sits:
 - Three clauses inside the gates this rubric cites are declared-pending todos, not
   proofs: the through-crank rod-feed drilling drawn in iron (test/oil.test.mjs) and the
   drawn cam-shell clauses (test/valvetrain.test.mjs), as row A2-G2's own text states.
-- The release half of this line is still open: `G16` (open: tag ruleset, PR into main,
-  annotated v12.0.0 tag and site re-pin) is not this rubric's claim, and this file adds
-  no ledger row either way.
+- The release half of this line is landed: `G16` (closed: the 2026-12-14 landing squash
+  `638b202` of the v12 line onto main and the demo re-pin of the same day are recorded in the
+  row's own evidence) is still not this rubric's claim, and this file adds no ledger row either way.
 - Nothing here is a machined part: this is a drawn, dimensioned model whose numbers come
   from one published spec, and the review's "you could not manufacture it this way" half
   is answered as manufacturable *geometry* (split caps, line bores, press-fit rings,

@@ -265,8 +265,23 @@ threshold, count or sig in any row was edited.
   EXPECT: PROOF OK
   EVIDENCE: exit=0; EXPECT=matched; gate-sig=a52122077ab7c580; output-sha256=f2e272d50665d3ef02947e4f1d7f525b6ad9ddc7aadbf8a47584fe065197677f (tmp/v12-release-ledger.out). Same self-reference caveat as G6: a re-run after this line exists moves only row and citation counts. Of the five rows whose sigs do not recompute, three are the legacy G1..G3 (earlier runner sig, unchanged); G14 and G16 show "recorded none" because they are manual gates with no CHECK by design (G16 is machine-checkable only for its ruleset half, which is recorded in its EVIDENCE). The five declared cite problems (G1/G2/G3/G5c at the head of this file, G6's overwritten V8 shot per G11) are unchanged and accounted for.
 
-- [ ] G16: the release lands: tag ruleset active for refs/tags/v*, PR v12 -> main merged with human approval, annotated tag v12.0.0 cut on main, GitHub release "Last V12 v12.0.0" published, site re-pinned
+- [x] G16: the release lands: tag ruleset active for refs/tags/v*, PR v12 -> main merged with human approval, annotated tag v12.0.0 cut on main, GitHub release "Last V12 v12.0.0" published, site re-pinned
   EVIDENCE (ruleset half earned, merge half is human): GitHub ruleset id 27178410 "immutable-release-tags", target tag, enforcement active, include refs/tags/v*, rules deletion + non_fast_forward, current_user_can_bypass "never" (created and read back via gh api 2026-11-13). REMAINING: main is protected and needs >=1 human approval, so this row cannot close inside the preparing session. Tag immutability rule (harness release.immutability): never retag, force-push or delete a published tag; a broken release gets a NEW version. The exact landing commands are recorded in the PR body.
+  LANDED 2026-12-14, this row closed on the recorded manual acts of its own text: the owner GO of
+  2026-12-14 on issue #8 ("merge into main" / "do demo re-pin after merge has landed") merged the
+  PR halves - main squash `638b202b9559775919dd510b49c98de72342aa8e` (PR #178, both `test` events
+  green: push 49326839184, pull_request 49326856933) plus the docs close squash `2ec5991` (PR #179,
+  push 49339513436 / pull_request 49339574665 / head run 49340079577 green). The landing is a
+  squash, so this branch is not an ancestor of main and this row cannot borrow main's ledger; the
+  identity of what landed is measured here by the recorded run
+  `git diff --stat origin/v12 origin/main -- src test scripts public package.json` -> empty (the
+  file-name sets over the same paths are identical too): the landing carried this branch's code
+  byte-for-byte (tmp/v12-landing-identity.out
+  output-sha256=25ee5ddc59e1a47f8e639b40dabab8694e269158c7feb6c32e78fab98ea81fd4). SITE RE-PIN of
+  the same day under the same GO: michael/learn issue #203, PR #204 squash `43e33fd` (artefact at
+  `638b202`, `ref: v12.1.0` naming this tree's own stamp), PR #205 squash `f066e33`; deploy-site.sh
+  gated CHECK-OK 16 with live probes, the served lane reading back `READBACK-OK rev=43e33fd
+  ref=v12.1.0 files=41/41 record=4/4` with both demo lanes LIVE-OK and STRUCTDATA-OK.
 
 ## Phase 2 (the v12.1.0 adaptation), filed in the v8 ledger, carried here as this tree's rows
 
