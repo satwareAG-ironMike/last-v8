@@ -11,13 +11,16 @@
 // lines meet at H.valveAngle - straight-through iron was the infeasible first
 // draft of this law, and the test file carries the corrected contract.
 //
-// Lift poses the lever as a rigid rotation about its journal axis: the cup
-// arm's bank-along travel is bisected onto the published ohvLift() (exact lift
-// on the d=(1,0) intake line, the rod direction's along component elsewhere),
-// and the valve arm sweeps 1.5x that along its own axis - ohvValveLift in
-// geometry. Each lever mesh is ONE shared row geometry placed by a quaternion
-// about the journal axis (up x out), so a frame costs 24 quaternions, not 24
-// geometry rebuilds.
+// Lift poses the lever as a rigid rotation about its journal axis with the
+// engine's own contact closed form: ohvLeverAngle (src/engine/ohv.js, the
+// issue #168 port of v8's PR #167) is the drive angle whose PAD travel along
+// the bore axis equals the published ohvLift(), so the cup rides its pushrod's
+// top face to float precision and the valve arm carries its tip along the valve
+// axis by exactly the row's arc-delivered lift. The old bank-along bisection
+// read that arc linearly and left the drawn pad 0.007/0.015 cm off the rod top
+// at the peaks (tmp/v12-168-probe.out). Each lever mesh is ONE shared row
+// geometry placed by a quaternion about the journal axis (up x out), so a frame
+// costs 24 quaternions, not 24 geometry rebuilds.
 //
 // What this file does NOT draw, and says so: the chain (2N-4c), the gallery and
 // its feed (2N-4d), the valve stems - the tip publishes the contact point on
@@ -26,7 +29,7 @@
 import * as THREE from 'three';
 import { SPEC, bankUp, bankOut, bankPoint } from '../engine/spec.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ohvRockerRows, ohvPushrods, ohvLift, ohvFollowerLine, ohvCamAxis } from '../engine/ohv.js';
+import { ohvRockerRows, ohvPushrods, ohvLeverAngle, ohvFollowerLine } from '../engine/ohv.js';
 
 const DEG = Math.PI / 180;
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -62,23 +65,6 @@ const rot2 = (w, a) => [
   w[0] * Math.cos(a) - w[1] * Math.sin(a),
   w[0] * Math.sin(a) + w[1] * Math.cos(a),
 ];
-
-/** rigid-rotation angle putting the cup arm's along travel at target. The
- * exhaust row's armCup (1.0413) makes its lever sweep the widest (0.782 of
- * the 0.957 along-travel reachable at the +-1 rad bracket, measured over the
- * cycle) - a 2N-3c re-solve candidate. The bracket-edge return is a guard
- * that never fires at the published 0.8 lift: a lever is never frozen. */
-function solveAlpha(wc, armCup, target) {
-  const f = (a) => armCup * (rot2(wc, a)[0] - wc[0]) - target;
-  if (Math.abs(target) < 1e-15) return 0;
-  let lo = -1.0, hi = 1.0;
-  if (f(lo) * f(hi) > 0) return target > 0 ? hi : lo; // saturated slide
-  for (let i = 0; i < 60; i += 1) {
-    const mid = (lo + hi) / 2;
-    if (f(lo) * f(mid) <= 0) hi = mid; else lo = mid;
-  }
-  return (lo + hi) / 2;
-}
 
 /** a cylinder between two points, baked into place, relative to the origin. */
 function bar(a, b, r) {
@@ -135,7 +121,7 @@ export function createOhvRockers(materials) {
     const tipRel = wp(row.bank, q[0] + row.armValve * wt[0], q[1] + row.armValve * wt[1], 0);
     const geometry = mergeGeometries(
       [bar([0, 0, 0], cupRel, D.leverR), bar([0, 0, 0], tipRel, D.leverR)], false);
-    return { row, q, wc, wt, rodLine, journalAxis, geometry };
+    return { row, q, wc, wt, journalAxis, geometry };
   });
 
   const levers = [];
@@ -163,8 +149,7 @@ export function createOhvRockers(materials) {
   const setLift = (theta) => {
     for (const e of levers) {
       const { row, q, wc, wt } = e.data;
-      const lift = ohvLift(e.cyl, e.valve, theta);
-      const alpha = solveAlpha(wc, row.armCup, lift * e.data.rodLine.d[0]);
+      const alpha = ohvLeverAngle(e.cyl, e.valve, theta);
       e.mesh.quaternion.setFromAxisAngle(e.data.journalAxis, alpha);
       e.mesh.position.set(...wp(row.bank, q[0], q[1], e.line.x));
       const cupB = rot2(wc, alpha);

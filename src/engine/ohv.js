@@ -297,14 +297,137 @@ export function ohvLift(cyl, valve, theta) {
 }
 
 /**
- * The lift the valve sees: the follower's travel through the lever. Peaks at
- * exactly SPEC.valves.maxLift - the same lift the DOHC buckets produce -
- * because the grind was derived as maxLift / ratio rather than typed beside
- * it. It is NOT timing.js valveLift: that reads the DOHC buckets, and this
- * variant has neither a bucket on the cam nor a cam in its heads.
+ * The lift the valve sees: the follower's travel through the lever, read as the
+ * TIP arc travel of the drive angle that puts the pad on the pushrod - the
+ * closed form v8 posed with since PR #167, ported to this line's rows by issue
+ * #168. `ohvLift` is what the flat tappet rides at - the cam's own grind,
+ * 0.8 cm at the published ratio. The follower-side promise is exact because the
+ * grind was derived as maxLift / ratio rather than typed beside it: the lobe
+ * peak times SPEC.variants.ohv.rockerRatio is the 1.2 cm the head's
+ * crown-clearance law is measured at. What the valve row is posed with is the
+ * tip travel of that same turn along its valve axis, and the row peaks at
+ * ohvPublishedLiftCm(valve) - 1.200000 cm intake / 1.200000 cm exhaust at the
+ * published grind, because this line's iron stands BOTH press points at the
+ * foot of the journal's perpendicular, where pad and tip travel are both
+ * arm x sin t and the ratio holds on the arc (v8's off-foot iron delivers
+ * 1.091972 / 0.849761 instead, PR #171 - same decision, measured per line).
+ *
+ * It is NOT timing.js valveLift: that reads the DOHC buckets, and this variant
+ * has neither a bucket on the cam nor a cam in its heads.
  */
 export function ohvValveLift(cyl, valve, theta) {
-  return ohvLift(cyl, valve, theta) * V.rockerRatio;
+  const lv = ohvLeverKinematics(cyl.bank, valve);
+  return lv.valveLiftCm(ohvLift(cyl, valve, theta));
+}
+
+// ---- the lever contact closed form (issue #168, the v8 PR #167/#171 port) ----
+
+/**
+ * The travel of one press point of a rigid lever turned t rad about its journal,
+ * read along the bank-frame unit axis e: the point stands at rest `arm` cm off
+ * the journal in the unit direction w, so its displacement is arm x (rot(w,t)-w)
+ * and the travel along e is
+ *
+ *   moved(t) = arm [ (w.e)(cos t - 1) + (w0 e1 - w1 e0) sin t ]
+ *
+ * A press point standing at the foot of the journal's perpendicular on its line
+ * has w.e = 0 and travels arm sin t exactly. What reading an arc linearly costs
+ * was measured on this line's old bank-along pose (tmp/v12-168-probe.out): the
+ * drawn pad stood 0.006754 cm (intake) / 0.014827 cm (exhaust) off the rod top
+ * along its bore at the follower peak - the same defect family as v8's 0.073918
+ * cm separation (#79), smaller here because the turns here are 6.6/13.9 deg.
+ */
+const pressTravel = (arm, w, e, t) => {
+  const s = Math.sin(t), c = Math.cos(t);
+  return arm * ((w[0] * e[0] + w[1] * e[1]) * (c - 1) + (w[0] * e[1] - w[1] * e[0]) * s);
+};
+
+let leverKinMemo = null;
+/**
+ * The pad/tip travel closed form of one row's lever on one bank, solved from
+ * ohvRockerRows()/ohvFollowerLine()/SPEC.head alone - the same three sources
+ * the drawn lever is machined from: the cup stands at the foot of the journal's
+ * perpendicular onto the published bore line, the tip at the foot onto the
+ * valve axis. turn(lift) is the signed drive angle whose pad travel ALONG THE
+ * BORE AXIS equals that follower lift (the renderer's rot2 convention), and
+ * valveLiftCm(lift) is the tip travel along the valve axis that same turn
+ * delivers. An iron whose press point drifts off the perpendicular foot is
+ * refused, not silently trusted: this line's arc-exactness rides on the feet.
+ */
+export function ohvLeverKinematics(bank, valve) {
+  if (leverKinMemo === null) {
+    const kin = {};
+    for (const row of ohvRockerRows()) {
+      const line = ohvFollowerLine(row.bank, row.valve);
+      const s = row.valve === 'intake' ? -1 : 1;
+      const Sv = [H.seatA, s * H.seatOffset];
+      const Vd = [Math.cos(H.valveAngle * DEG), s * Math.sin(H.valveAngle * DEG)];
+      const q = [row.plane, row.out];
+      const foot = (p, d) => {
+        const t = (q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1];
+        return [p[0] + t * d[0], p[1] + t * d[1]];
+      };
+      const unit = (v) => { const n = Math.hypot(v[0], v[1]); return [v[0] / n, v[1] / n]; };
+      const wc = unit(foot(line.p, line.d).map((v, i) => v - q[i]));
+      const wt = unit(foot(Sv, Vd).map((v, i) => v - q[i]));
+      const offP = Math.abs(wc[0] * line.d[0] + wc[1] * line.d[1]);
+      const offT = Math.abs(wt[0] * Vd[0] + wt[1] * Vd[1]);
+      if (offP > 1e-9 || offT > 1e-9)
+        throw new Error(`ohvLeverKinematics(): the ${row.bank} ${row.valve} lever's cup stands ${offP.toExponential(3)} and its tip ${offT.toExponential(3)} off the perpendicular feet - the closed form reads arm sin t travel on a feet iron, re-derive it for the new iron (issue #168)`);
+      const kP = wc[0] * line.d[1] - wc[1] * line.d[0]; // pad travel = armCup kP sin t
+      const kT = wt[0] * Vd[1] - wt[1] * Vd[0]; // tip travel along Vd = armValve kT sin t
+      if (kT / kP >= 0)
+        throw new Error(`ohvLeverKinematics(): the ${row.bank} ${row.valve} lever would press its valve open-side-backwards (kT ${kT.toFixed(6)} over kP ${kP.toFixed(6)}) - solveLever's opposite-side guarantee broke`);
+      const entry = {
+        armValve: row.armValve, armCup: row.armCup, kP, kT,
+        turn(lift) {
+          if (lift === 0) return 0; // the lobe is on its base circle: the lever sits at rest exactly
+          const sinT = lift / (row.armCup * kP);
+          if (Math.abs(sinT) > 1 + 1e-12)
+            throw new Error(`ohvLeverKinematics(): the ${row.bank} ${row.valve} lever produces at most ${row.armCup.toFixed(4)} cm of pad travel over its turn, so a ${lift.toFixed(4)} cm follower lift has no drive angle - the lobe grinds past its lever`);
+          return Math.asin(Math.min(1, Math.max(-1, sinT)));
+        },
+        valveLiftCm(lift) {
+          return -pressTravel(row.armValve, wt, Vd, entry.turn(lift)); // the valve opens along -Vd
+        },
+      };
+      kin[`${row.bank}${row.valve}`] = entry;
+    }
+    leverKinMemo = kin;
+  }
+  return leverKinMemo[`${bank}${valve}`];
+}
+
+/** The arc-exact drive angle of one lever at one crank pose: the turn whose pad
+ *  travel along its bore axis equals the lift its lobe gives its follower
+ *  (issue #168, v8's PR #167 law). The renderer poses every lever with this. */
+export function ohvLeverAngle(cyl, valve, theta) {
+  return ohvLeverKinematics(cyl.bank, valve).turn(ohvLift(cyl, valve, theta));
+}
+
+/**
+ * Issue #168 (option 2 of the three the issue named, as decided on v8 by
+ * PR #171): the valve-side lift this variant publishes for one row - the tip
+ * travel ohvLeverKinematics delivers at the peak lift the published grind
+ * gives its follower, derived from the same closed form the renderer poses
+ * with, never typed and never SPEC.valves.maxLift re-read at the valve. On
+ * this line's feet-of-perpendicular iron it reads 1.200000 cm for BOTH rows:
+ * the tip arm is exactly ratio x the cup arm (the row solver's own 1e-9
+ * identity) and both press points travel arm sin t, so this iron reaches its
+ * arc promise at the valve - tmp/v12-168-probe.out measured the delivered tip
+ * at ratio x lift to 5.551e-16 cm over the whole grind. The divergence from
+ * v8 (1.091972 intake / 0.849761 exhaust at its 0.733333 grind) is the two
+ * lines' iron, not two decisions: both lines publish what their geometry
+ * delivers. SPEC.valves.maxLift stays the grind and crown-clearance identity
+ * (the cam is still ground to maxLift / rockerRatio and the DOHC row still
+ * rides maxLift directly); ohvRockerRows solves one plane for both banks, so
+ * a bank split here is refused, not averaged.
+ */
+export function ohvPublishedLiftCm(valve) {
+  const rows = ['L', 'R'].map((bank) => ohvLeverKinematics(bank, valve).valveLiftCm(ohvCamLiftCm()));
+  if (Math.abs(rows[0] - rows[1]) > 1e-9)
+    throw new Error(`ohvPublishedLiftCm('${valve}'): the ${valve} row delivers ${rows[0].toFixed(6)} cm on bank L and ${rows[1].toFixed(6)} cm on bank R at the published grind, while ohvRockerRows solves one ${valve} row plane for both banks - there is no single row lift to publish`);
+  return rows[0];
 }
 
 // ---- front-insert tunnel stack (slice 2N-2, issue #8 item 4, V12 form) ----
