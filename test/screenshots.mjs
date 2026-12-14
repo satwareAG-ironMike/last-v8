@@ -16,8 +16,12 @@
 //     bakes the 45 degree bank tilt into local coordinates, so extents are taken from
 //     actual vertices, transformed into bank space: station, along the bore axis, out
 //     of it;
-//   - contact is vertex-set to vertex-set, which is an upper bound on the real gap: a
-//     part whose nearest vertices are 0.05 cm away is attached, whatever its name says.
+//   - contact is drawn-triangle to drawn-triangle (test/support/tri-contact.mjs,
+//     issue #70): a limit reads the true surface gap, plane to plane, and is
+//     invariant to how each plane is tessellated. The old law sampled vertices with
+//     a per-mesh stride and read sampling density: a corner-only envelope poke of
+//     the cam covers (every mesh replaced by its bounding box, no iron of the
+//     contact moved) opened their declared 0.06 limit to 0.2286 (tmp/v12-70-red.out).
 //
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
@@ -45,6 +49,7 @@ const ANGLES = [0, 90, 180, 265, 340, 460, 540, 719];
 const MEASURE = `(async () => {
   const v = window.__v12, THREE = v.THREE, S = v.SPEC;
   const tm = await import('/src/engine/timing.js');
+  const TC = await import('/test/support/tri-contact.mjs');
   const r = (n, k) => +Number(n).toFixed(k === undefined ? 6 : k);
   const theta = v.state.theta;
   const members = v.view.members;
@@ -81,26 +86,22 @@ const MEASURE = `(async () => {
     o.updateWorldMatrix(true, true);
     return new THREE.Box3().setFromObject(o);
   };
-  const vertsOf = (name, cap) => {
-    const o = members.get(name);
-    if (!o) return null;
-    o.updateWorldMatrix(true, true);
-    const out = [];
-    o.traverse((m) => {
-      if (!m.isMesh || !m.geometry.attributes || !m.geometry.attributes.position) return;
-      const a = m.geometry.attributes.position;
-      const stride = Math.max(1, Math.ceil(a.count / cap));
-      const p = new THREE.Vector3();
-      for (let i = 0; i < a.count; i += stride) out.push(p.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).clone());
-    });
-    return out;
+  // Issue #70: the contact index of a member is its drawn world triangles plus a
+  // lazily built BVH, cached for the whole measurement so a casting that is the
+  // large side of five pairs (a head against flanges, gaskets and covers) pays one
+  // build per pinned angle, not five.
+  const triIdx = new Map();
+  const idxOf = (name) => {
+    if (!triIdx.has(name)) {
+      const o = members.get(name);
+      triIdx.set(name, o ? TC.triIndexOf(o) : null);
+    }
+    return triIdx.get(name);
   };
-  const contact = (a, b, cap) => {
-    const A = vertsOf(a, cap), B = vertsOf(b, cap);
+  const contact = (a, b) => {
+    const A = idxOf(a), B = idxOf(b);
     if (!A || !B) return { missing: (A ? '' : ' ' + a) + (B ? '' : ' ' + b) };
-    let best = Infinity;
-    for (const p of A) for (const q of B) { const d = p.distanceTo(q); if (d < best) best = d; }
-    return { gap: best };
+    return { gap: TC.triGapIdx(A, B) };
   };
 
   // ---- the crank chain: rod on its crankpin, rod on its piston, piston on the authority
@@ -260,7 +261,7 @@ const MEASURE = `(async () => {
     ['rod-cyl1', 'piston-cyl1'], ['rod-cyl4', 'piston-cyl4'],
     ['oil-pan', 'crankcase'], ['head-bolts', 'crankcase'], ['gasket-L', 'crankcase'], ['head-bolts', 'head-L'],
   ].map(([a, b]) => {
-    const c = contact(a, b, 900);
+    const c = contact(a, b);
     return c.missing ? { a, b, missing: c.missing } : { a, b, gap: r(c.gap, 4) };
   });
 
@@ -1302,26 +1303,35 @@ await withPage({ minFrames: 6, watchdogMs: 1800000, window: '1280,800' }, async 
   // contact numbers measured here, printed so the thresholds above are auditable
   const last = runs[0].m.pairs.map((q) => (q.missing ? `${q.a}<->${q.b} MISSING` : `${q.gap}cm ${q.a}<->${q.b}`));
   console.log('contacts at crank 0: ' + last.join('  '));
-  // The rod limit is not a remembered 0.06: it is the published web clearance of a
-  // side-by-side pair, which is the tightest engineered gap between rod and forging.
+  // Contact limits, issue #70 re-measure: every number below is the next 0.05 cm
+  // step above the DRAWN-TRIANGLE gap measured at crank 0 (tmp/v12-70-shots.out),
+  // not a sampling reading. The old vertex-set readings were higher everywhere -
+  // headers 0.0743 against a measured 0 contact, bucket 0.4624 against 0, spring
+  // 0.3816 against a true 0.1849 - and they moved with tessellation and even with
+  // triangle order, which is what the poke in this slice's record shows. The rod
+  // pair keeps its published-clearance law: the rod limit is not a remembered
+  // 0.06, it is the published web clearance of a side-by-side pair, the
+  // tightest engineered gap between rod and forging; the triangle reading of
+  // 0.0407 sits inside that 0.13 as the geometry says it must.
   const rodWeb = runs[0].m.spec.rodWebClearance + 0.01;
   for (const [lim, pair] of [
     [rodWeb, 'rod-cyl1<->crank'], [rodWeb, 'rod-cyl5<->crank'],
-    [2.0, 'rod-cyl1<->piston-cyl1'], [2.0, 'rod-cyl4<->piston-cyl4'],
-    [0.08, 'headers-L<->head-L'], [0.08, 'headers-R<->head-R'],
-    [0.08, 'intake-L<->head-L'], [0.08, 'intake-R<->head-R'],
-    // The bucket pair is a rim-corner engagement check, not a contact surface: the
-    // face centre rides the tangent plane by timing/valvetrain law, while the rim
-    // corner (outside the 1.6 base circle) samples the nearest flank material. The
-    // flat-follower re-ground moved that flank: measured 0.4624 / 0.0938 cm at
-    // crank 0 (tmp/v12-357-shots-2n.out), against the 0.383 the cosine bump
-    // presented when 0.45 was declared. 0.50 is the next 0.05 step above that
-    // worst reading; a follower that actually left its cam opens a full-gap (the
-    // base circle alone stands 1.6 cm off the axis), so the check still bites.
-    [0.5, 'bucket-cyl1-exhaust<->cam-L-exhaust'], [0.5, 'bucket-cyl4-intake<->cam-R-intake'],
-    [0.42, 'spring-cyl1-intake<->bucket-cyl1-intake'],
-    [0.06, 'cam-cover-L-intake<->head-L'], [0.06, 'cam-cover-R-exhaust<->head-R'],
-    [0.2, 'gasket-L<->head-L'], [0.2, 'gasket-R<->head-R'],
+    // the small end stands on the piston pin: measured 0 at crank 0; a rod that
+    // left its pin opens far more than one step.
+    [0.05, 'rod-cyl1<->piston-cyl1'], [0.05, 'rod-cyl4<->piston-cyl4'],
+    [0.05, 'headers-L<->head-L'], [0.05, 'headers-R<->head-R'],
+    [0.05, 'intake-L<->head-L'], [0.05, 'intake-R<->head-R'],
+    // The bucket pair is an engagement check: by timing/valvetrain law the face
+    // centre rides the cam tangent plane, and the triangle measurement confirms
+    // the face is in contact at crank 0 (tmp/v12-70-shots.out prints 0 cm).
+    // A follower that actually left its cam opens a full gap - the base circle
+    // alone stands 1.6 cm off the axis - so the 0.05 step above contact bites.
+    [0.05, 'bucket-cyl1-exhaust<->cam-L-exhaust'], [0.05, 'bucket-cyl4-intake<->cam-R-intake'],
+    // The spring wire stands off its bucket by real, engineered air: measured
+    // 0.1849 cm, the wire helix against the shim corner, not a sampling reading.
+    [0.2, 'spring-cyl1-intake<->bucket-cyl1-intake'],
+    [0.05, 'cam-cover-L-intake<->head-L'], [0.05, 'cam-cover-R-exhaust<->head-R'],
+    [0.05, 'gasket-L<->head-L'], [0.05, 'gasket-R<->head-R'],
   ]) {
     const q = runs[0].m.pairs.find((z) => `${z.a}<->${z.b}` === pair);
     if (q && !q.missing && !(q.gap <= lim)) bad.push(`${pair} are ${q.gap} cm apart, the declared contact limit is ${lim} cm`);
