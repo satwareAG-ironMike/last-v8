@@ -16,8 +16,14 @@
 //     bakes the 45 degree bank tilt into local coordinates, so extents are taken from
 //     actual vertices, transformed into bank space: station, along the bore axis, out
 //     of it;
-//   - contact is vertex-set to vertex-set, which is an upper bound on the real gap: a
-//     part whose nearest vertices are 0.05 cm away is attached, whatever its name says.
+//   - contact is TRIANGLE-SET to TRIANGLE-SET (issue #70): the minimum plane-to-plane
+//     distance between the drawn surfaces, measured by test/support/tri-contact.mjs.
+//     A part whose nearest faces stand 0.05 cm apart is detached, whatever its name
+//     says - and a reading is no longer a property of how densely a face happens to
+//     carry sampled vertices. The stride sampler this file used to carry read 0.1375 cm
+//     against an 0.08 ceiling on a corner-only re-tessellation of the deck stay ribs that
+//     moved not one coordinate: six readings moved, four went over their ceiling
+//     (tmp/v8-70-red-poke.out), and the drawn planes never changed at all.
 //
 // The pixel laws are relational on purpose: identical vs different, wider vs narrower,
 // non-blank. No invented brightness magnitude is asserted.
@@ -65,6 +71,10 @@ const DRAWN_EPS = 1e-5;
 const MEASURE = `(async () => {
   const v = window.__v8, THREE = v.THREE, S = v.SPEC;
   const tm = await import('/src/engine/timing.js');
+  // issue #70: contact is measured off the drawn triangles, through the same collector
+  // the machined-void laws use (ray-triangles.mjs trisOf), so a declared contact limit
+  // gates the planes of the iron and not the density of a vertex sampling.
+  const tc = await import('/test/support/tri-contact.mjs');
   const r = (n, k) => +Number(n).toFixed(k === undefined ? 6 : k);
   const theta = v.state.theta;
   const members = v.view.members;
@@ -101,26 +111,24 @@ const MEASURE = `(async () => {
     o.updateWorldMatrix(true, true);
     return new THREE.Box3().setFromObject(o);
   };
-  const vertsOf = (name, cap) => {
-    const o = members.get(name);
-    if (!o) return null;
-    o.updateWorldMatrix(true, true);
-    const out = [];
-    o.traverse((m) => {
-      if (!m.isMesh || !m.geometry.attributes || !m.geometry.attributes.position) return;
-      const a = m.geometry.attributes.position;
-      const stride = Math.max(1, Math.ceil(a.count / cap));
-      const p = new THREE.Vector3();
-      for (let i = 0; i < a.count; i += stride) out.push(p.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).clone());
-    });
-    return out;
+  // Triangle shells are rebuilt for every measurement (parts move between pins) but
+  // shared between the nineteen pairs of one measurement, so a member's triangles are
+  // hashed once per angle. triSetDistance is exact for gaps under the radius it
+  // stopped under, so what a limit compares is the planes of the iron.
+  const shellMemo = new Map();
+  const shellOf = (name) => {
+    if (!shellMemo.has(name)) {
+      const o = members.get(name);
+      if (!o) return null;
+      o.updateWorldMatrix(true, true);
+      shellMemo.set(name, tc.triShell(o));
+    }
+    return shellMemo.get(name);
   };
-  const contact = (a, b, cap) => {
-    const A = vertsOf(a, cap), B = vertsOf(b, cap);
+  const contact = (a, b) => {
+    const A = shellOf(a), B = shellOf(b);
     if (!A || !B) return { missing: (A ? '' : ' ' + a) + (B ? '' : ' ' + b) };
-    let best = Infinity;
-    for (const p of A) for (const q of B) { const d = p.distanceTo(q); if (d < best) best = d; }
-    return { gap: best };
+    return { gap: tc.triSetDistance(A, B).d };
   };
 
   // ---- the crank chain: rod on its crankpin, rod on its piston, piston on the authority
@@ -288,7 +296,7 @@ const MEASURE = `(async () => {
     ['rod-cyl1', 'piston-cyl1'], ['rod-cyl4', 'piston-cyl4'],
     ['oil-pan', 'crankcase'], ['head-bolts', 'crankcase'], ['gasket-L', 'crankcase'], ['head-bolts', 'head-L'],
   ].map(([a, b]) => {
-    const c = contact(a, b, 900);
+    const c = contact(a, b);
     return c.missing ? { a, b, missing: c.missing } : { a, b, gap: r(c.gap, 4) };
   });
 
@@ -1374,18 +1382,31 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   // of a rasteriser. They stay readable behind --detail.
   for (const [name, s] of Object.entries(shots)) shotGate(name, s);
 
-  // contact numbers measured here, printed so the thresholds above are auditable
+  // contact numbers measured here, printed so the ceilings below are auditable
   const last = runs[0].m.pairs.map((q) => (q.missing ? `${q.a}<->${q.b} MISSING` : `${q.gap}cm ${q.a}<->${q.b}`));
   console.log('contacts at crank 0: ' + last.join('  '));
+
+  // Contact ceilings, re-pinned by issue #70 onto what the triangle law measures: each row
+  // is the plane-to-plane reading this gate prints at crank 0 plus a stated allowance
+  // (tmp/v8-70-measure-real.out), not the stride-sample reading the vertex law used to
+  // report. That one moved six readings by up to 0.1394 cm on a corner-only re-tessellation
+  // that moved no coordinate (tmp/v8-70-red-poke.out), so four ceilings were crossed by a
+  // redraw and two more were only saved by their own looseness. A joint meant to sit ON its
+  // mating face now carries reading + 0.05 cm, which is 500 times the 4-decimal rounding the
+  // readings come in at. The two running pairs are not contact joints and keep the ceiling
+  // they were already carrying: rod<->crank is big-end side clearance (measured 0.04 inside
+  // the 0.06 the crank stack allows), and rod<->piston reads 0.0000 because the drawn beam
+  // stands inside the piston body, so its 2.0 ceiling catches a rod that left its piston
+  // rather than policing the pin height.
   for (const [lim, pair] of [
     [0.06, 'rod-cyl1<->crank'], [0.06, 'rod-cyl5<->crank'],
     [2.0, 'rod-cyl1<->piston-cyl1'], [2.0, 'rod-cyl4<->piston-cyl4'],
-    [0.08, 'headers-L<->head-L'], [0.08, 'headers-R<->head-R'],
-    [0.08, 'intake-L<->head-L'], [0.08, 'intake-R<->head-R'],
-    [0.45, 'bucket-cyl1-exhaust<->cam-L-exhaust'], [0.45, 'bucket-cyl4-intake<->cam-R-intake'],
-    [0.42, 'spring-cyl1-intake<->bucket-cyl1-intake'],
-    [0.06, 'cam-cover-L-intake<->head-L'], [0.06, 'cam-cover-R-exhaust<->head-R'],
-    [0.2, 'gasket-L<->head-L'], [0.2, 'gasket-R<->head-R'],
+    [0.05, 'headers-L<->head-L'], [0.05, 'headers-R<->head-R'],
+    [0.05, 'intake-L<->head-L'], [0.05, 'intake-R<->head-R'],
+    [0.05, 'bucket-cyl1-exhaust<->cam-L-exhaust'], [0.05, 'bucket-cyl4-intake<->cam-R-intake'],
+    [0.25, 'spring-cyl1-intake<->bucket-cyl1-intake'],
+    [0.05, 'cam-cover-L-intake<->head-L'], [0.05, 'cam-cover-R-exhaust<->head-R'],
+    [0.05, 'gasket-L<->head-L'], [0.05, 'gasket-R<->head-R'],
   ]) {
     const q = runs[0].m.pairs.find((z) => `${z.a}<->${z.b}` === pair);
     if (q && !q.missing && !(q.gap <= lim)) bad.push(`${pair} are ${q.gap} cm apart, the declared contact limit is ${lim} cm`);
