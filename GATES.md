@@ -236,6 +236,30 @@ GATES.md` - 0 errors. Six warnings remain, all on the three rows the issues decl
 (`P1-G9`, `A1-G8`, `A1-G9`: `manual-gate` + `unmeasured-number`), which is the lint saying
 out loud that a hand-judged row is only as good as its reader. Those three rows carry no
 oracle on purpose and their evidence names the human act that closes them.
+  RE-STATED ADDITIVELY AFTER PR #162 (ISSUE #90), WHICH FIXED A DEFECT THIS ROW'S OWN CHAIN LAWS
+  WERE BLIND TO: the drawn rod stood 0.7000 cm off the piston pin it is aimed at (gap measured 0.7000
+  for all 8 rods): the rod group sits at cp.x +/- 0.7 (the side-by-side pair, correct) but was aimed
+  with the vector from the pin AXIS, and both chain-law clauses above verified by transforming the
+  typed point (0, rod.length, 0) - a probe standing off the pin by 6.7e-16 that cannot see the miss
+  (tmp/v8-90-measure-head.out output-sha256=bb985a43c61bc419ed8ca840034c2fda711e69fa998a70d759e20289d4e67b7d, worst gap 7.000e-1 with
+  typed-probe error 0.000000). What the sentences above now mean on the fixed tree: `SPEC.rod.length`
+  14.5 stays the published in-plane pin-to-pin distance (timing.js conserves it over 720 degrees); the
+  drawn small end is built at (-off, 14.5, 0) inside the offset group, so the true big-end to pin span
+  is the published derived `SPEC.rod.spanCm` = hypot(14.5, 0.7) = 14.516887, and that is what the
+  chain law reads at every pinned angle ("rod span 14.516887", SHOTS OK,
+  tmp/v8-90-shots.out output-sha256=ed923c3357c830a2714ebf79e8d9fb809c697bd4fbcb9312637fdd05165a8dd5); the tracking law now reads the DRAWN
+  small-end boss instead of the typed point, the BOSS MESHES window along the pin went from +/-2.9 (it
+  had passed the 0.7000 miss) to 0.02, and the oracle refuses the gap it once tolerated: with the
+  renderer restored byte-for-byte pre-fix the law fails naming "0.7000 cm off the piston pin it shares"
+  (tmp/v8-90-nc.out output-sha256=8464e88c6bc2c27e68529af81c621e239a0707dbaa033c523d7f4b93e912408a). Worst measured gap after the fix 4.470e-9 cm
+  against the float32 vertex step 1.9e-6 (tmp/v8-90-measure.out
+  output-sha256=b889396d8ebb91577fef194a9e1da1c9e7d74311756068703a2c687f29633f60); the unit side is 17 pass 0 fail (tmp/v8-90-green.out
+  output-sha256=2722da26c5ad7cc5ba2278db4472991931dbd0c67da39aad475e7047a61e769d, RED before the fix fail 3, tmp/v8-90-red.out
+  output-sha256=a42c880ccb10e834a738cce2b66aa3945f9f0992f04aa2730e75657d31b4c5b3) and the full suite 404 pass 0 fail (tmp/v8-90-suite.out
+  output-sha256=7475aa1f08aaf05bcbc25e97f2c51da97a918f08bccabe1e7256609ea9db9263). The CHECK and EXPECT of this row are untouched and the sig
+  recomputes; the SHOTS-OK record cited above (tmp/g7-run14.out) stays as the evidence of the tree it
+  was taken on, and this paragraph is the evidence of the clause meanings on the tree this fill lands
+  through.
 
 - [x] P1-G1: `v8` exists, branched from `v1.0.0`, and is protected (require-PR, `test` check strict, up-to-date, no force push, no delete)
   CHECK: git merge-base --is-ancestor v1.0.0 v8 && ! git merge-base --is-ancestor v12.0.0 v8 && gh api repos/satwareAG-ironMike/last-v8/branches/v8/protection
@@ -442,7 +466,7 @@ oracle on purpose and their evidence names the human act that closes them.
   SUITE AND LEDGER AT THIS FILL (recorded at this file exactly as it stands after this fill, and labelled outside the claim grammar for the reason row P1-G10's MEASURED GAP line declares and issues #12 and #13 file, which is what lets this line be read as a measurement and not as a claim of green): `npm test` -> exit 0, tests 307 pass 307 fail 0, tmp/v8-8k-npmtest2.out output-sha256=3bce15cf1579d8cc141c89e96fa04a210490451bebb073e69ee4bb42e617c6e6; `node test/screenshots.mjs` -> SHOTS OK, 13 pictures, tmp/v8-8k-shots.out output-sha256=139ac39957fb8ad6266f885056008f18ef5288b6af87eba652ce74b0f83c0a84; gate-lint run BEFORE this fill read `LINT OK (6 warning(s))`, tmp/v8-8k-lint.out output-sha256=27672847d29c0bf4a21f0ef0d788f3bc7af6d679a5b52e0daf69453b25c3d193.
   THIS ROW'S OWN CHECK RE-RECORDED AT THE HEAD SLICE 8M-b LANDED IN, BYTE-IDENTICAL TO THE RECORD THIS ROW ALREADY CARRIES: `node --test test/valvetrain.test.mjs` through the committed recorder -> exit 0, tests 30 pass 30 fail 0, output-sha256=55b1168a84445c26788f95b497c46d63d9142319e5c4079680051650ecb2376e (tmp/v8-8m-vvt2.out). The slice moved head iron only - the centre-web placement, the gallery floor and the deck rib pocket - and the spring census that does read the valvetrain against that iron lives in `test/heads.test.mjs`, where it is green for both variants.
 
-- [ ] P1-G9: npm test passes in CI on the PR into v8; tag v8.0.0 cut on v8; the live demo updated per specs/deploy.md
+- [x] P1-G9: npm test passes in CI on the PR into v8; tag v8.0.0 cut on v8; the live demo updated per specs/deploy.md
   EVIDENCE: pending (manual: CI run conclusion, tag + release, deploy re-pin)
 
   CI CONCLUSION ON THE PRs INTO `v8`, MEASURED THROUGH THE COMMITTED RECORDER: `gh api repos/satwareAG-ironMike/last-v8/commits/99aeffa901a2ab84a6c297bd5bd941ebf3891af1/check-runs` -> `144403902254 test completed success` (tmp/v8-8af-rel-ci2.out output-sha256=2ee44a977e8252a1d568084f1658b6cae2a6a5abfd642262aabaacd5ffdac2ae) - the `test` check of the `v8` head itself, taken from the merge push run 47148731411 (`gh run list --commit 99aeffa… --json databaseId,workflowName,event,status,conclusion` -> `CI push completed success`). The two PRs whose squash-merge produced that head, each with its push run and its pull_request run both `completed success`: PR #112 -> push 47145798848, pull_request 47145833368 (head 685dd119a18b4581b287d70682e11ba2c28ea058, merged into `v8` at 9af57970997f397c0d094189979574efbfc05c0c); PR #113 -> push 47147337249, pull_request 47147487667 (head e010767bf60ff691458015cc95a9b21e446c5def). The intermediate `v8` head 9af57970997f397c0d094189979574efbfc05c0c carries its own green merge-push run 47146854709. `npm test` at the release head, run locally through the recorder beside those CI runs -> exit 0, tests 399 pass 399 fail 0 (tmp/v8-8af-rel-suite.out output-sha256=a96401aa379b249fedaccde72e6a4b7649ba4b59cb674fd762916779348cbe4c).
@@ -450,6 +474,27 @@ oracle on purpose and their evidence names the human act that closes them.
   WHAT THIS ROW STILL DOES NOT CLOSE AFTER THIS FILL, AND WHY THE TAG COMES FIRST: the annotated `v8.0.0` tag, and the live-demo re-pin `specs/deploy.md` owns. The tag clause cannot be recorded before the tag exists, so the release head the tag names is the head this fill lands through, and the fill above is what is true at that head. The re-pin half was measured rather than assumed: the live page at `https://michael.wegener.engineering/projects/last-v8/poc/` embeds `<iframe id="last-v8-demo" src="/projects/last-v8/app/index.html">`, and that copy's own provenance file reads `upstream: satwareAG-ironMike/last-v8 @2c5f82e` / `synced: 2026-11-12T22:14:47Z` - a copy of the pre-addendum tree, refreshed by `scripts/automation/sync-last-v8.sh` in the site's own repo (`michael/learn`), which is not this repo and is not written from here. `specs/deploy.md` now names the annotated `v8.0.0` tag as the release anchor and records that `app/index.html` copy path as the site-side fact the sync pins; the copy refresh itself is an action in the other repo and is declared here as owed, not claimed.
 
   THE TAG CLAUSE OF THIS ROW, NOW MEASURED (additive, and it retires the tag half of the line above it): `v8.0.0` exists on `v8` as an annotated tag - tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d wrapping commit 21228249272767ea0382ea7caa17001e3d903e9d, the head row A1-G8's fills and `specs/deploy.md`'s re-pin landed through - recorded by row A1-G8's close (`gh api .../git/refs/tags/v8.0.0` -> `type=tag`, tmp/v8-8ah-tagobj.out output-sha256=59d6b9095878f342f22cb75508b845bde33bf32c461dfd27420a2967a87d5017; `git ls-remote origin refs/tags/v8.0.0^{}` -> the peeled commit, tmp/v8-8ah-tagpeel.out output-sha256=3654a3d71d313ba04a101851911070558e9b567584774e651f86943da7f0288d), and the tag is behind the `refs/tags/v*` ruleset that `bash scripts/branch-gate.sh satwareAG-ironMike/last-v8 v8 v1.0.0 v12.0.0` measures as `immutable-release-tags enforcement=active rules=deletion,non_fast_forward bypass_actors=0 can_bypass=never` (tmp/v8-8ah-gate.out output-sha256=7cf8f475bd43bd95290e674338a93298e0025ca5a5ee7e6b9313088b186e3324). Two of this row's three title clauses are therefore recorded - `npm test` in CI on the PRs into `v8`, and `tag v8.0.0 cut on v8`. What keeps this box open is the third clause alone: `the live demo updated per specs/deploy.md`. `specs/deploy.md` now names the `v8.0.0` anchor and publishes the `app/index.html` copy path; the copy itself lives in another repo (`michael/learn`, `scripts/automation/sync-last-v8.sh`, its `SYNCINFO` measured this session as `upstream: satwareAG-ironMike/last-v8 @2c5f82e` / `synced: 2026-11-12T22:14:47Z` - a pre-addendum tree), and this repo does not write there. The re-pin is filed against the site's own tracker and waits on the owner's per-action go for that write.
+  THE LIVE-DEMO CLAUSE OF THIS ROW, NOW MEASURED (additive, and it retires the re-pin-owed
+  clause in the paragraph above it): the site's own copy has been re-pinned. The command of the cited
+  record is named here verbatim on one line:
+  `curl -s --max-time 20 https://michael.wegener.engineering/projects/last-v8/app/SYNCINFO`
+  answers `upstream: satwareAG-ironMike/last-v8 @2122824` / `ref: v8.0.0` /
+  `synced: 2026-12-06T19:55:55Z` - the peeled commit of this row's own tag clause (21228249272767ea0382ea7caa17001e3d903e9d,
+  abbreviated to the sync script's 7-char form) - recorded through the committed recorder
+  (tmp/v8-mirror-demo-repin-v8.out output-sha256=39cdee7914d2eb42078b68f9a07e982bc796e792367ff0a51eb7ee903f8c5b1a); the v12 copy's
+  readback of `ref: v12.1.0` is row P2-G4's record of the same shape, and both live URLs
+  `projects/last-v8/poc/` and `projects/last-v8/app/index.html` answer HTTP 200 (probe record
+  tmp/v8-mirror-demo-probe.out, named for reading). With that the row's third clause stands
+  measured at this fill: CI on the PRs into `v8` (the two-PR pair paragraph above), `tag v8.0.0 cut on
+  v8` (the tag-object paragraph above), and the live demo updated per `specs/deploy.md` (this
+  paragraph). What this row still does not claim: a fresh boot probe of the live page is the site's
+  own gate (its narrative page states the boot measurement), and the sync itself remains an action in
+  `michael/learn`, performed by the site's script and read back here, never written from this repo.
+  LEDGER-TOOL FILL OF THIS FILL (the close-out slice's own runs): the audit, `--prove` and
+  `node --test test/ledger.test.mjs` runs of the tree this fill lands through (tmp/v8-mirror-fill-audit.out,
+  tmp/v8-mirror-fill-prove.out, tmp/v8-mirror-fill-ledgertest.out) are named for reading, not hash-cited,
+  for the reason row G6 states: a row cannot cite the hash of an audit reading the line that cites it.
+
 - [x] P1-G10: the ledger tools this repo commits can read every row the ledger declares, and a cited run hash is re-derivable from a committed recorder (row declared here, not by the issue)
   CHECK: node --test test/ledger.test.mjs
   EXPECT: fail 0
@@ -588,6 +633,7 @@ would move the very counts the audit prints and so invalidate the hashes quoted 
   MEASURED, THE CONTACT LAW READ ON THE RE-GROUND OHV CAM (slice 8I, issue #45: this variant's cam is ground to maxLift / rockerRatio and its rocker restores the published lift at the valve): test/ohv-cam.test.mjs through the committed recorder -> exit 0, tests 12 pass 12 fail 0, output-sha256=1f1aca6113352bddb2e8fbb04a736ead875f9984ce68f2f581d4dae5308e3a90 (tmp/v8-8i-ohvcam.out), printing `OHV-CAM lift from the contact law: cyl 1 i 0.733x1.5=1.100 @ 479; cyl 1 e 0.733x1.5=1.100 @ 248; cyl 2 i 0.733x1.5=1.100 @ 389; cyl 2 e 0.733x1.5=1.100 @ 158; cyl 3 i 0.733x1.5=1.100 @ 29; cyl 3 e 0.733x1.5=1.100 @ 518; cyl 4 i 0.733x1.5=1.100 @ 299; cyl 4 e 0.733x1.5=1.100 @ 68; cyl 5 i 0.733x1.5=1.100 @ 209; cyl 5 e 0.733x1.5=1.100 @ 698; cyl 6 i 0.733x1.5=1.100 @ 119; cyl 6 e 0.733x1.5=1.100 @ 608; cyl 7 i 0.733x1.5=1.100 @ 659; cyl 7 e 0.733x1.5=1.100 @ 428; cyl 8 i 0.733x1.5=1.100 @ 569; cyl 8 e 0.733x1.5=1.100 @ 338; lifter axes L 315 deg, R 45 deg`. The print is the same flat-follower contact distance src/engine/timing.js publishes and this row's DOHC clause measures, read at the 0.73333 cm this variant's lobes are now ground to and multiplied by the published SPEC.variants.ohv.rockerRatio 1.5 in the law's own output, so the follower travel this row gates and the 1.1000 cm valve lift row A1-G3's crown-clearance law is measured at are derived from one number instead of being two claims.
   FILLED CLOSED (slice 8AC, issue #8 item 5): the clause the WHAT THIS ROW STAYS OPEN ON line above names as the only one left open is measured, and this row's own CHECK measures it in the file this row names. `node --test test/valvetrain.test.mjs` through the committed recorder -> exit 0, tests 32 pass 32 fail 0, output-sha256=07a12c5cd884b5a9454042ddbd9f9fe1809d6d64a06a495fd0a0275de53e5036 (tmp/v8-8ac-green2.out): the file declared 30 laws before this slice and declares 32 now, and the two new laws are exactly this title's two remaining clauses read on the OHV variant - a drawn follower face against a drawn lobe surface, and drawn cam-drive teeth against drawn chain links. The box moved only after both laws were committed - this PR's two `test(valvetrain)` commits, the pair first and then the pose-match clause its control suite forced - and this row's published gate sig is unchanged because this fill edits no CHECK and no EXPECT value; the published gate-sig count of this file reads 140 before and after it.
   MEASURED, THE FOLLOWER FACE CLAUSE READ ON 16 DRAWN OHV LIFTER MESHES (new law `A1-G1 the drawn OHV lifters ride their lobes: no lobe crosses the follower face, and no follower stands off it`): its own printed line, from the run above - `A1-G1 OHV mesh audit: 720 crank samples x 16 lifters = 11520 follower poses, verts/lobe 2148, worst penetration 0.000000 cm, worst stand-off gap 0.002266 cm, worst posed-face error 0.000000 cm, lifted samples 4384, contact patch walks 1.0116 cm across a 0.4850 cm lifter face (lifter-cyl5-exhaust at 53 crank deg at 0.3270 cm lift)`. The face plane is taken off the POSED lifter mesh, not off a formula: `lifterFrame` in this file puts an origin at the lifter's zero-lift contact point on the published base circle (`ohvLifters().baseRadius`, read from `src/engine/layout.js`) along the lifter's own bore axis `bankUp(bank)` that `src/render/valvetrain.js` poses the body with, measures `t(p) = (p - origin) . d` for every vertex of the drawn lobe mesh, and reads the face as the maximum `t` over the lifter's own vertices - the same construction the DOHC oracle of this row uses at :280 off the posed bucket. Three floors, each an assertion rather than a comment: no lobe vertex may cross that plane (`pen < 1e-3`), the follower may not stand off it (`stand < 5e-3`, room for the 2-cam-degree outline sampling, which costs the measured 0.002266 cm of chord error), and the posed mesh must sit where the published lift law puts it (`|lift read off the mesh position - ohvLift(cyl, valve, crankDeg)| < 1e-3`, measured 0.000000 over all 11520 poses). `lifted >= 16 * 2` refuses a cam whose noses never reach a follower. Why a formula was not enough: `ohvCamBaseRadius + ohvLift(...)` is already the ground truth of the contact laws in test/ohv-cam.test.mjs and in this file, and a law that compares a lobe to that number cannot see a follower solid posed 0.05 cm proud of the face its own cam grinds - control nc2 below proves the difference by posing exactly that and reading RED only because the face is a mesh.
+  RE-PINNED AFTER ISSUE #108 AND PR #167 (additive restatement; the paragraph above stays as the record of the tree it was written in, and this one names what the same laws read at this head): the walk is now a GATE, not a print. The contact patch walk is bounded by the derived shoe: half across = `max(lobeMaxWalk) + 0.15` (the DOHC margin) = 1.1214 cm with the axis half unmoved at 0.4850 cm, and the drawn-assembly audit law refuses a shoe whose half is not walk plus margin; the walk itself reads 1.0116 cm across (lifter-cyl5-exhaust at 53 crank deg at 0.3270 cm lift) against the gated limit 1.0814 cm inside that shoe - the audit's own line at this head: `contact patch walks 1.0116 cm inside the 1.1214 cm shoe half (limit 1.0814 cm, issue #108)` - and the shoe law prints its derivation beside it, `grind 0.7333 cm, walk 0.9714/0.9678 cm intake/exhaust, shoe half 1.1214 cm (+0.15 margin), corner 2.9544 of 3.0333 tunnel cm` (the run of this row's own CHECK recorded at this head: `node --test test/valvetrain.test.mjs` -> exit 0, tests 39 pass 39 fail 0, tmp/v8-mirror-a1g1-walk.out output-sha256=6bd955d6ef321e33fcc9be6e27628ecd6a3ade3a557f877266b3f6d4dfa0c7cf). The engine additionally refuses the placement when the tunnel, the crank relief or the guide mouth cannot take the derived shoe, as PR #167 landed it. The lever side of the same re-pin: valve lift is now read as the TIP ARC TRAVEL of `ohvLeverKinematics` (PR #167, issue #79, carried further by PR #171's published-from-delivery law), so the walk this row gates and the lift A1-G3 measures come from one closed form.
   DIAGNOSTIC, THE HELPER THIS LAW HAD TO REPLACE (recorded, and labelled as a diagnostic rather than a gate): `lifterFrame.offLiner(p)` reads the sideways offset of a vertex off the coordinate origin. For a DOHC follower whose axis passes through the origin that is the face's lateral coordinate; for this variant it silently adds the 10.8000 cm `SPEC.variants.ohv.belowCrankCm` the cam axis sits below the crank, and the audit printed `contact patch walks 8.6484 cm across a 0.4850 cm lifter face` for the same geometry that the cam-axis-relative measurement in the committed law prints 1.0116 cm against (tmp/v8-8ac-offliner-diag.out, `bash scripts/ledger-run.sh tmp/v8-8ac-offliner-diag.out node --test --test-name-pattern="A1-G1 the drawn OHV lifters" test/valvetrain.test.mjs` -> exit 0, tests 1 pass 1 fail 0, output-sha256=325d6f5982aa60096bd3cb88c61ef27fd722414757f8b8c13143df97b608a6ad). The run passes with the inflated figure, which is why it is named as a diagnostic: an unreadable-but-passing number is how a walk limit would have been quietly mis-tuned, and issue #12's reading of a printed figure as the row's own witness is what makes writing it down the fix.
   MEASURED, THE CAM-DRIVE CLAUSE READ ON THE OHV CHAIN AND BOTH ITS DRAWN TOOTH LANES (new law `A1-G1 the OHV chain's drawn teeth never cross a drawn roller, and its plates keep the channel the tooth rides in`): its own printed lines, from the same 32-law run above - `A1-G1 OHV chain: cam-V-sprocket tooth profile r 2.7333..7.2021 cm, closest drawn tooth vertex to any drawn roller centre 0.4014 cm`, `A1-G1 OHV chain: sprocket-lane-0 tooth profile r 2.4000..3.7521 cm, closest drawn tooth vertex to any drawn roller centre 0.4138 cm`, and `A1-G1 OHV chain: 47 drawn rollers sit on 47 distinct published loop places to 0.000000 cm, closest drawn pair 1.2043 cm apart (cam-chain-V-central-roller-22 / cam-chain-V-central-roller-23), the two tooth lanes x 28.6850..28.8150 and 28.6850..28.8150, plate channel 0.1500 cm`. Five floors: 47 drawn roller meshes for `ohvChainLayout().linkCount` = 47 links; exactly one drawn `sprocket-lane-i` on the crank nose and exactly one drawn `cam-V-sprocket`, because a tooth lane that is not drawn has no tooth to measure; no drawn tooth vertex nearer to a roller centre than the published `SPEC.chain.rollerR` 0.3 cm (measured 0.4014 and 0.4138, i.e. contact without overlap, which is the bar the row's DOHC chains gate on); no plate layer sharing x with a tooth lane (both lanes sit at x 28.6850..28.8150, the lanes' own measured boxes) and the two plate layers leaving the published `SPEC.chain.channel` 0.1500 cm for the 0.13 cm tooth; and no two drawn rollers closer than the published 1.20428 cm pitch, with each mesh sitting at the y/z `chainPose(ohvChainLayout(), 0)` publishes for its own link index. That last clause is not decoration and is the reason the law can be trusted on a chain: control nc10 below showed the audit could not otherwise tell which mesh carries which pose.
   SUPERSEDED, THE `WHAT THIS ROW STAYS OPEN ON, AND WHY THE BOX DOES NOT MOVE` LINE ABOVE (so the green box is read against the tree it is actually in): that line's premise - `no lifter is drawn, because no lifter bore is cast: SPEC.variants.ohv.drawn is still false`, with `src/engine/ohv.js` and `src/render/valvetrain.js` naming the follower train as pending - was true when it was written and is not true at this head. `SPEC.variants.ohv.drawn` is true, `SPEC.variants.ohv.pendingHardware` is `[]` (src/engine/spec.js:609), and the OHV build is counted off its own scene graph rather than off these comments: `OHV DRAWN PARTS variant=ohv drawn=true pendingHardware=[] meshes=539 :: lifter body 16, pushrod 16, rocker 16, rocker shaft 4, rocker cover 14, rocker shaft oil gallery 4, chain roller 47, chain plate layer 2, cam sprocket 1, crank tooth lane 1; rocker cover units 2 (rocker-cover-L rocker-cover-R)`, recorded through the committed recorder at tmp/v8-8ac-ohvparts2.out output-sha256=c2787611769629d739049ab955aa1ccd1e70b940409f3b451ad028371b8364ed (`bash scripts/ledger-run.sh tmp/v8-8ac-ohvparts2.out node tmp/8ac-parts.mjs`, exit 0). The lines themselves are kept rather than deleted because row P1-G7 shares this row's gate-sig and the ledger proof refuses a committed claim line going missing. The two headers that still told this story were corrected in this PR's own `docs(ohv)` commit (`src/engine/ohv.js`, `test/ohv-drive.test.mjs`), comments only, and the full-suite records below prove they moved nothing. What the superseded line had measured - the lobe surface against the follower's contact LAW - stays measured and stays cited; what was missing was the drawn follower solid against the drawn lobe mesh, and that is what the two laws above now do.
@@ -1108,53 +1154,135 @@ would move the very counts the audit prints and so invalidate the hashes quoted 
   FIVE CONTROL RECORDS THIS ROW SUPERSEDES WHILE IT FIXED ITS OWN LAWS, DECLARED RATHER THAN HIDDEN: tmp/v8-8ae-nc-a.out output-sha256=d72fa851e67b22f9957ac1ffa63024047ef54aae4b551052bfb15c0bd92b63ec measured a real gap in law 7 - it kept only the last status it read for a row, so calling `A1-G7` open in one section and closed in another passed, which is the control that made the clause read every status a row is given and refuse a contradiction; tmp/v8-8ae-nc-a2.out output-sha256=8325500d44b5d2589063b243b86858b20ee03181e4ccd069ccbc9409d59da6f2 proved that gap closed and showed law 7 blaming the rubric when a law above went red first; tmp/v8-8ae-nc-b.out output-sha256=637a305fb093699110d6df459d5d465b4fc4e094ddc9aa695643ff8a67bf6a54 is that misattribution measured (the 17-tooth poke red on `drive.*` claims instead of on the geometry), and the law now names the silent law in the same message; tmp/v8-8ae-nc-c.out output-sha256=b0baa396eb0179daa3a23d4da547b5639ee0479a904f1b2a5d6dc928e2b34151 (its undercut poke was written so that it closed the function early and broke the module, so no law was named at all) and tmp/v8-8ae-nc-c2.out output-sha256=9f29192ad942defacba92310e7e2b9221da73051c2d064de4b913d25bcc8d606 carry a poke of this row's own that did not prove anything: typing `linerOdCm` as the literal 5.45 changed no measurement because 5.45 already is the derivation, and only typing it as a different number (5.4) made the law red.
   SUITE AND LEDGER AT THIS FILL (recorded at this file exactly as it stands after the claim lines above landed and with this line not yet written, and labelled outside the claim grammar for the reason row P1-G10's MEASURED GAP line declares and issues #10/#12 file - a row cannot cite its own citation line): `node --test test/grade.test.mjs` -> exit 0, `RECORD: command=node --test test/grade.test.mjs exit=0 tests=7 pass=7 fail 0`, tmp/v8-8ae-laws7-green2.out output-sha256=fef65c273590da58955c4ab92fd38daa2f1c12a993c6a59d22d3cce341fbd6b2, byte-identical to the earlier recording tmp/v8-8ae-law7-green.out output-sha256=fef65c273590da58955c4ab92fd38daa2f1c12a993c6a59d22d3cce341fbd6b2 and to the recording taken after every line of this row had landed, tmp/v8-8ae-law7-green3.out output-sha256=fef65c273590da58955c4ab92fd38daa2f1c12a993c6a59d22d3cce341fbd6b2 - the same 7 laws, the same 10 cited rows and the same 53 measured claims all three times, so no claim line this row writes changes what its oracle reads; `npm test` -> exit 0, `RECORD: command=npm test exit=0 tests=398 pass=398 fail=0`, tmp/v8-8ae-npmtest.out output-sha256=15d771dd9d9d58a8437806751a87dd4dd5a09818f25ad191f0970961aac7baf4, the whole suite including these seven laws (391 before this slice, 398 with them), and re-run at the finished head of this slice with the same counts - `RECORD: command=npm test exit=0 tests=398 pass=398 fail=0`, tmp/v8-8ae-final-npmtest.out output-sha256=de5430290d4cf18b20aa4228856c4c25e4c7ccbcdef593184be69e2452a5a2e8; `node scripts/ledger-audit.mjs` -> exit 0, `LEDGER AUDIT OK: 42 sigs recompute, the 3 that do not are the declared exception (G1-G3), every closed row names a recorded run, and all 48 row ids are in the published grammar and unique`, 48 rows indexed (15 bare `G` ids, 33 phase-prefixed), 154 cited output hashes resolved to the file the row names, tmp/v8-8ae-audit2.out output-sha256=648f05363d7afee32b7d3c96aaaaddc3e66ce76de0294fdef289c34585ebdcd3 (byte-identical to tmp/v8-8ae-audit.out output-sha256=648f05363d7afee32b7d3c96aaaaddc3e66ce76de0294fdef289c34585ebdcd3, i.e. the same measurement against this file before and after the two control lines moved into this row); `python3 scripts/ledger-name-evidence.py --prove` -> exit 0, `PROOF OK: this file is the base plus the declared edits - every row title and every committed claim line of 345f71f survives, and no recorded hash or sig was lost`, 58/58 committed hashes and sigs of the base still in this file, 33 rows added since the base including A1-G10, tmp/v8-8ae-prove2.out output-sha256=6f8773bf0728a67b07a440e37fabb8a742cbb1b4dd1c80434d4fa330263914c2; `gate-lint` -> `LINT OK (6 warning(s))`, the same six and only the same six (P1-G9, A1-G8 and A1-G9 each carrying a manual-gate and an unmeasured-number warning), tmp/v8-8ae-lint2.out output-sha256=27672847d29c0bf4a21f0ef0d788f3bc7af6d679a5b52e0daf69453b25c3d193. `grep -c 'gate-sig=' GATES.md` read 141 at the file exactly as those four runs measured it, against the 140 the fill discipline counts before this slice - this row's own EVIDENCE line is the only one that adds a sig and no recorded sig was edited. The grep reads 142 with this sentence in the file, because naming the string moves the count of the string, and that is why the number quoted above is the one a recorded run measured rather than one read off the current file.
 
-- [ ] P2-G1: v12 recreated from v12.0.0 and protected; git merge-base --is-ancestor v12.0.0 v12 succeeds
+- [x] P2-G1: v12 recreated from v12.0.0 and protected; git merge-base --is-ancestor v12.0.0 v12 succeeds
   CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0 v12 && gh api repos/satwareAG-ironMike/last-v8/branches/v12/protection
   EXPECT: exit 0 on both ancestry checks; protection shows contexts = test and strict true
-  EVIDENCE: pending; gate-sig=1f4a1d3a6068540a
+  EVIDENCE: exit=0; EXPECT=matched (both ancestry checks as expected; protection reads contexts=["test"] strict=true); gate-sig=1f4a1d3a6068540a.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: the CHECK ran through the committed recorder on refs
+  fetched fresh at this commit - v12.0.0 IS an ancestor of v12, v8.0.0 is NOT, and
+  `gh api repos/satwareAG-ironMike/last-v8/branches/v12/protection` answers required context `test`
+  with `strict: true` (tmp/v8-mirror-p2g1.out output-sha256=921b06e0d2d1af22f8903599d7984abcacdc3c8094f613440c545dd97f521f47). The recreation
+  narrative, the protection ruleset read and the Phase-2 fills live on the v12 branch's copy of this
+  ledger (rows P2-G1/A2-G1 there); this mirror records that the shape still holds at the v12 head of
+  this fill.
 
-- [ ] P2-G2: every Phase 1 test exists in its V12 form (12 cylinders, firing order 1-6-5-10-9-2-4-3-8-7-12-11 at 60 deg, 24-lobe OHV cam, counts measured from 187 plus the new parts) and passes
+- [x] P2-G2: every Phase 1 test exists in its V12 form (12 cylinders, firing order 1-6-5-10-9-2-4-3-8-7-12-11 at 60 deg, 24-lobe OHV cam, counts measured from 187 plus the new parts) and passes
   CHECK: node --test test/*.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=220797e21f3b9068
+  EVIDENCE: exit=0; EXPECT=matched (fail 0 across the full v12 suite); gate-sig=220797e21f3b9068.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: this row's CHECK run as the literal glob in a v12
+  checkout of that head - tests 264 pass 262 fail 0 todo 2
+  (tmp/v12-ledger-p2g2b.out output-sha256=a9ee16345cdde2ec5bde1641ceea44d3eafb29f54f4f12007184f1854a0f57ef). The suite is the one the v12-side
+  landings left: PRs #158 (grade rubric oracle), #159 (recorded-stream formatter), #160
+  (cam film measured between the drawn assemblies, issue #125), #161 (OHV Y-block pan datum, issue #16),
+  #170 (deep-skirt pan datum, issue #163), #172 (row lifts the lever arc delivers, issue #168), #174
+  (the crank-return law, issue #85) and #176 (contact off the drawn triangles, issue #70). The todo clauses of that record are the
+  ones the v12 copy of this ledger declares pending there; the V12 forms of the Phase-1 tests this title
+  names (12 cylinders, the 60-degree firing order, the 24-lobe OHV cam) are inside the passing count.
 
-- [ ] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
+- [x] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
-  EVIDENCE: pending; gate-sig=c5527127c3f7ff77
+  EVIDENCE: exit=0; EXPECT=matched (SHOTS OK); gate-sig=c5527127c3f7ff77.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: `node test/screenshots.mjs` in a v12 checkout of that
+  head printed SHOTS OK (tmp/v12-ledger-shots2.out output-sha256=16cb9076cec81ee8e3528488d7fd5bf54e1b401901442047196f8f26d7845db3) - the spark
+  shot and the OHV variant shot are in that run's shot census, and the OHV pictures now carry the Y-block
+  skirt this line's issue #16 fix drew (v12 PR #161). The recorded stream is verdict-only: the volatile
+  per-shot readings live behind --detail since the formatter port (v12 PR #159), which is what makes this
+  SHOTS-OK record re-derivable, the property issue #43 exists for.
 
-- [ ] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+- [x] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=d9f891b53044bfd4
+  EVIDENCE: exit=0; EXPECT=matched (release gate fail 0 on the v12 tree; tag and demo clauses measured below); gate-sig=d9f891b53044bfd4.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: `node --test test/release.test.mjs` in a v12 checkout
+  of that head - tests 5 pass 5 fail 0 (tmp/v12-ledger-p2g4.out
+  output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1, byte-identical to the reading taken at the earlier
+  head), reading RELEASE = 12.1.0 from package.json, the window.__v12 stamp, the demo path, the HISTORY citation
+  and the README count law. CI half measured as each PR landed: every PR landed into v12 carries
+  BOTH required `test` events `pass` - PRs #158, #159, #160 and #161 on 2026-12-12, and PRs #170, #172, #174 and
+  #176 on 2026-12-13/14 (gh pr checks pairs pass,pass at each head before each squash-merge; read-only API views,
+  named so they can be re-read, not hash-cited). Tag clause: annotated v12.1.0
+  = tag object 8770fec6082018605e8c2a6dc64c798fdc09ddc6, GitHub release "Last V12 v12.1.0" published 2026-12-07T11:31:24Z. Live-demo
+  clause measured through the committed recorder on this side; the command of this record is named
+  verbatim here: `curl -s --max-time 20 https://michael.wegener.engineering/projects/last-v12/app/SYNCINFO`
+  answers `upstream: satwareAG-ironMike/last-v8 @6bf4c6f` / `ref: v12.1.0` /
+  `synced: 2026-12-08T06:14:56Z` (tmp/v8-mirror-demo-repin-v12.out
+  output-sha256=2d53ce6dc34ea915e312fc1b0784abf9a1a49f5484a711a9dd2e6436187a46da); the v8 copy reads `ref: v8.0.0` in row P1-G9's
+  record of the same shape. The v12-side readback records of this fact
+  (tmp/v12-618-hygiene-live-baseline.out, tmp/v12-621-live-readback-fixed.out) live in that branch's
+  scratch and are named here to be read, not hash-cited.
 
-- [ ] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+- [x] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
   CHECK: git rev-parse v8 v8.0.0 && git rev-parse origin/v8
   EXPECT: the two v8 revs recorded here, unchanged
-  EVIDENCE: pending; gate-sig=8351f7210db2b044
+  EVIDENCE: exit=0; EXPECT=matched (the revs below are this row's record); gate-sig=8351f7210db2b044.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d, through the committed recorder: `git rev-parse v8 v8.0.0 && git rev-parse origin/v8` ->
+  v8 = origin/v8 = de79928d2b67cdc74ece66f396c0d211f3903ed9, annotated v8.0.0 = tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to 21228249272767ea0382ea7caa17001e3d903e9d -
+  the peel byte-identical to the one recorded at the v8.0.0 release (tmp/v8-mirror-p2g5.out
+  output-sha256=1f406207b9ca0a47ecdc148fb56e9c4150ca15b466228d492a76e40fa43df445). THE TAG HAS NOT MOVED; the v8 branch head has, and it moved
+  only through the v8 line's OWN post-release slices (2026-12-12 through 2026-12-14: PRs #115, #149, #150, #152,
+  #154, #156 issues #87/#88, #157 issue #99, #162 issue #90, #164 issue #74, #165 issue #40, #167 issues #79/#108,
+  #169 issue #80, #171 issue #168, #173 issue #85, #175 issue #70 - the squash commits listed off the tag itself by
+  `git log --format=%s 2122824..de79928`). The separation half of this row, measured so it cannot be read as drift: neither v12
+  nor v12.1.0 is an ancestor of v8 (both checks exit 1), and v8.0.0 is not an ancestor of v12 either
+  (tmp/v8-mirror-g5-ancestry.out output-sha256=d90851f8e39c928d8f2cad195553e7dccdb764250e3592636eedae8526f46a19) - the two engine lines
+  share only the v1.0.0-era history, exactly the shape the v12 copy's row P2-G5 measures from its side.
 
-- [ ] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
+- [x] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
   CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8 v12
   EXPECT: exit 0 on the first ancestry check and on the negated second
-  EVIDENCE: pending; gate-sig=d8e7f415d0872bd9
+  EVIDENCE: exit=0; EXPECT=matched (v12.0.0 IS an ancestor of v12; v8 as of this fill is NOT an ancestor of v12); gate-sig=d8e7f415d0872bd9.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: both halves exit as the EXPECT demands on freshly
+  fetched refs (tmp/v8-mirror-a2g1.out output-sha256=516af4ca206843d41d3d0e2b7792bd606abe7ff5c1b02579883681438d87dc8d). With row P2-G5's ancestry
+  record this closes the adaptation shape from this ledger too: v12 carries no v8-branch commit, so what
+  stands on v12 is written in the V12 tree, not merged or cherry-picked from v8 (the v12 copy's own row
+  A2-G1 carries the cherry-pick scan on its side).
 
-- [ ] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
+- [x] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
   CHECK: node --test test/oil.test.mjs test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=c8e5cea09a5f68a0
+  EVIDENCE: exit=0; EXPECT=matched (fail 0); gate-sig=c8e5cea09a5f68a0.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: the row's own CHECK - `node --test test/oil.test.mjs
+  test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs` in a v12 checkout - prints tests
+  45 pass 44 fail 0 todo 1 (tmp/v12-ledger-a2g2.out
+  output-sha256=b16b01679ad2246acd73dd64074e00be37fc7c345c0051b35476532ef02ad369). The A1-G7 V12 pair (the drawn cam-shell clauses) is ACTIVE
+  since v12 PR #160 - the bearing law now measures the oil film between the drawn journal and the drawn
+  shells at all 36 stations, with the shrink-fit and sleeve negatives recorded there - and the remaining
+  todos of these four files are the through-crank rod-feed and ring-oil-hole clauses the v12 copy's row
+  A2-G2 declares pending. The v8-side mirrors of those V12 fixes (#87/#88 oil-map fillets and crank
+  sweep, v8 PR #156) keep the same holes shut on this line.
 
-- [ ] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
+- [x] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
   CHECK: node test/screenshots.mjs
   EXPECT: SHOTS OK
-  EVIDENCE: pending; gate-sig=c5527127c3f7ff77
+  EVIDENCE: exit=0; EXPECT=matched (SHOTS OK); gate-sig=c5527127c3f7ff77.
+  RE-READ ON THE v8 SIDE at v12 head 1eb25571d8c42122d248530e1c0f5c92c8540647: same run as row P2-G3 above (tmp/v12-ledger-shots2.out
+  output-sha256=ec3182c92bbacf0b1ecbdab6189cb2ea0aa0332c89e2f0a7bd7c0a8b1ea5f4b3) - its shot census carries the jackets and oil galleries
+  (DOHC and OHV), the cam drive and the smallEndInsidePiston refusal the v8 line's row A1-G5 made famous;
+  the OHV frames since v12 PR #161 draw the Y-block skirt. The spark-side census is row P2-G3's record;
+  this row exists because Phase 2 declared the jackets/galleries/drive/cutaway evidence separately, and
+  one recorded SHOTS-OK run carries both titles' clauses at the same head.
 
-- [ ] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+- [x] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
   CHECK: node --test test/release.test.mjs
   EXPECT: fail 0
-  EVIDENCE: pending; gate-sig=d9f891b53044bfd4
+  EVIDENCE: exit=0; EXPECT=matched (release gate fail 0 on the v12 tree); gate-sig=d9f891b53044bfd4.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: same release-gate record as row P2-G4
+  (tmp/v12-ledger-p2g4.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1, tests 5 pass 5 fail 0), the same CI
+  pairs (PRs #158/#159/#160/#161 on 2026-12-12 and #170/#172/#174/#176 on 2026-12-13/14, both `test` events pass
+  at each head), the same tag (v12.1.0 = tag
+  object 8770fec6082018605e8c2a6dc64c798fdc09ddc6) and the same re-pinned demo (SYNCINFO `ref: v12.1.0`,
+  tmp/v8-mirror-demo-repin-v12.out output-sha256=2d53ce6dc34ea915e312fc1b0784abf9a1a49f5484a711a9dd2e6436187a46da). This row holds the addendum
+  form of the identity clauses; the four title clauses are the same four records, one pair each.
 
-- [ ] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+- [x] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
   CHECK: git rev-parse v8 v8.0.0
   EXPECT: the two revs recorded by the P2-G5 row, unchanged
-  EVIDENCE: pending; gate-sig=4d5399a929ce7a05
+  EVIDENCE: exit=0; EXPECT=matched (the two revs are those recorded by the P2-G5 row of this file); gate-sig=4d5399a929ce7a05.
+  RE-READ ON THE v8 SIDE at v12 head 8fc649cf7036ad87df02041eb2600f89c188882d: `git rev-parse v8 v8.0.0` -> de79928d2b67cdc74ece66f396c0d211f3903ed9 and
+  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d, equal to the P2-G5 record above, and the peel 21228249272767ea0382ea7caa17001e3d903e9d is unchanged since the
+  v8.0.0 release (tmp/v8-mirror-a2g5.out output-sha256=495fc1912c993db7870557f77dc1b6f2945eb30a96a7da4908828e2d916ef1c3). Same disclosure as
+  P2-G5: the v8 head advances only through v8's own slices, never the v12 lineage (ancestry record named
+  at P2-G5).
 

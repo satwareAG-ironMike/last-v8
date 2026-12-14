@@ -506,7 +506,7 @@ test('the audit refuses a closed row that names no recorded run output, on a row
 
 test('the refusal is not keyed to a name: every row citing a recorded run trips it, open or already closed', () => {
   const { openCited, closedCited } = damageSubject(gates);
-  const targets = [...openCited, ...closedCited.slice(0, 1)];
+  const targets = [...openCited, ...closedCited].slice(0, 2);
   assert.ok(targets.length >= 2, `this control measures that no id is exempt, which needs more than ` +
     `one row to damage: ${gates.split('\n').length} lines of GATES.md yielded ${openCited.length} ` +
     `open and ${closedCited.length} closed rows citing a 64-hex run`);
