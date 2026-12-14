@@ -37,7 +37,7 @@ import {
   polarDir, DEG,
 } from './spec.js';
 import { camOilAz } from './bearings.js';
-import { ohvCamStack, ohvGalleryStand, ohvCamJournals, ohvPushrods, ohvFollowerLine } from './ohv.js';
+import { ohvCamStack, ohvGalleryStand, ohvCamJournals, ohvPushrods, ohvFollowerLine, ohvPanDatum } from './ohv.js';
 
 const B = SPEC.block;
 const H = SPEC.head;
@@ -278,6 +278,12 @@ const rodFeeds = SPEC.cylinders.map((cyl) => {
 const OHV_D = SPEC.variants.ohv.camBelowCrankCm; // 10.40: cam axis under the crank
 const OHV_G = ohvGalleryStand();
 const OHV_ST = ohvCamStack();
+// The variant's own sump (issue #163): the pan seals on ohvPanDatum().panFlangeZ and hangs
+// today's SPEC.oil.panDepth below it, so the pump iron re-hangs on that floor instead of the
+// DOHC one. The DOHC pump/pickup rows above are untouched - the block/oil renderers draw them
+// for the DOHC build byte-stable; src/render/ohv-block.js draws these rows for the variant.
+const OHV_PAN = ohvPanDatum();
+const OHV_FLOOR_Z = OHV_PAN.sumpFloorZ; // -16.10: the variant sump floor
 
 /** The two wall galleries, one per drum side wall, bored along the published span. */
 const ohvGalleries = ['R', 'L'].map((side) => {
@@ -294,31 +300,65 @@ const ohvGalleries = ['R', 'L'].map((side) => {
   };
 });
 
+/** The variant pickup: the published screen stand on the variant sump floor. */
+const ohvPickup = {
+  id: 'ohv-pickup',
+  kind: 'pickup',
+  drillR: 0,
+  inAir: true,
+  from: pump.id,
+  screen: [OIL.pickupX, 0, OHV_FLOOR_Z + OIL.pickupClr],
+  path: [[OIL.pickupX, 0, OHV_FLOOR_Z + OIL.pickupClr], [OIL.pickupX, 0, OHV_FLOOR_Z + OIL.pumpClr]],
+};
+
 /**
- * The two risers that feed them. They cannot chord over the cam boss: the
- * straight chord from the pump's pickup stand to the gallery dips to 1.84 cm
- * off the cam axis, inside the boss skin - so each riser runs along the pan
- * at the pickup's own stand-off (3.50 off the cam line, under the skin's
- * lowest reach) and climbs its gallery's wall, both legs clear.
+ * The variant pump: the published stand-off on the variant sump floor. Where the DOHC
+ * stand stands 2.60 cm off the cam axis - inside the 2.95 boss skin, the disclosure the
+ * 2N-4d risers named - the deeper re-hang stands the same published pumpClr on a floor
+ * 1.50 cm lower: 4.10 off the cam line, clear of the skin by the wall stack every wall
+ * way keeps (2.95 + 0.5 + 0.3 = 3.75). The drawn body caps at min(wall-derived, pumpClr,
+ * rail cap) = 0.65: the crown keeps the published skinWallCm 0.3 under the skirt rail
+ * bottom -13.55, so no body iron reaches into the skirt slab or the boss floor above it,
+ * and the pickup screen hangs proud below the body floor as it does on the DOHC iron
+ * (issue #163).
+ */
+const ohvPump = {
+  id: 'ohv-pump',
+  kind: 'pump',
+  drillR: 0,
+  inAir: true,
+  axis: [OIL.pickupX, 0, OHV_FLOOR_Z + OIL.pumpClr],
+  bodyR: Math.min(Math.abs(OHV_FLOOR_Z + OIL.pumpClr) - OD - OIL.galleryWallMin, OIL.pumpClr,
+    OHV_PAN.panRailZ - OIL.ohv.skinWallCm - (OHV_FLOOR_Z + OIL.pumpClr)),
+  stands: `inside the drawn variant oil pan, ${(OD - (OHV_FLOOR_Z + OIL.pumpClr)).toFixed(2)} cm below the ${OD} cm crankcase drum OD and ${Math.abs(OHV_PAN.panRailZ - (OHV_FLOOR_Z + OIL.pumpClr)).toFixed(2)} cm under the variant pan-rail plane`,
+  path: [[OIL.pickupX, 0, OHV_FLOOR_Z + OIL.pumpClr], [OIL.pickupX, 0, OHV_FLOOR_Z + OIL.pumpClr]],
+};
+
+/**
+ * The two risers that feed the wall galleries. They cannot chord over the cam boss: the
+ * straight chord from the screen to the gallery dips inside the boss skin - so each riser
+ * climbs from the variant screen, crosses at today's pan-level stand (3.50 off the cam
+ * line: still submerged under the variant seal and under the skin's lowest reach -13.35),
+ * and climbs its gallery's wall, every leg clear.
  *
- * Named beside the drawnHoles family, not hidden: the published pump stand
- * itself stands 2.60 cm off the cam axis, inside the boss skin's 2.95, so the
- * OHV sump layout - pump, pan volume under the tower - is its own rung. These
- * risers start at the pickup screen, the one pump-line stand already clear of
- * the boss, and the pan-level leg runs pan air until that rung machines the
- * skirt iron to bore it in.
+ * Named beside the drawnHoles family, not hidden: the risers keep `from` the shared
+ * pickup id - the network's pickup node - and their pan-level leg runs pan air until
+ * that rung machines the skirt iron to bore it in. The variant pickup body draws at
+ * path[0]: the riser leaves the screen it is fed by.
  */
 const ohvRisers = ['R', 'L'].map((side) => {
   const s = side === 'R' ? 1 : -1;
-  const z0 = SUMP_FLOOR_Z + OIL.pickupClr;
+  const z0 = SUMP_FLOOR_Z + OIL.pickupClr; // today's pan-level stand, -13.90
   return {
     id: `oil-ohv-riser-${side}`,
     kind: 'riser',
     drillR: RISER,
     from: pickup.id,
-    boredIn: `along the pan at ${Math.hypot(0, z0 + OHV_D).toFixed(2)} cm off the cam line - under the boss `
-      + `skin's lowest reach ${(-OHV_D - OHV_ST.skinEnv).toFixed(2)} - then straight up its wall at the gallery stand`,
+    boredIn: `climbing from the variant screen at ${OHV_FLOOR_Z + OIL.pickupClr} to the pan-level stand `
+      + `${Math.hypot(0, z0 + OHV_D).toFixed(2)} cm off the cam line - under the boss skin's lowest reach `
+      + `${(-OHV_D - OHV_ST.skinEnv).toFixed(2)} - then straight up its wall at the gallery stand`,
     path: [
+      ohvPickup.screen,
       [OIL.pickupX, 0, z0],
       [OIL.pickupX, s * OHV_G.y, z0],
       [OIL.pickupX, s * OHV_G.y, OHV_G.z],
@@ -396,6 +436,8 @@ export function oilModel() {
     rodFeeds,
     ohvGalleries,
     ohvRisers,
+    ohvPickup,
+    ohvPump,
     ohvCamFeeds,
     ohvLifterFeeds,
     stands: { sumpFloorZ: SUMP_FLOOR_Z, deckFace: FACE, camPlane: CAM_A, camBoreR: CAM_BORE_R },

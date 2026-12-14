@@ -106,17 +106,19 @@ export function drawWay(r, materials) {
  * drillings it connects: it takes oil in at `feedDrill` and delivers into the `galleryDrill`
  * gallery. Static: SPEC publishes no pump drive, so nothing here turns.
  */
-function drawPump(net, materials) {
-  const P = net.pump;
+export function drawPump(net, materials, row = net.pump) {
+  const P = row;
   const [px, py, pz] = P.axis;
   const room = Math.hypot(py, pz) - OD; // how far the published stand stands off the drum OD
-  const r = room - OIL.galleryWallMin;
+  const r = P.bodyR ?? room - OIL.galleryWallMin; // a variant row may cap its own body (issue #163)
   const half = OIL.galleryDrill + OIL.feedDrill;
   const body = mesh(P.id, leg([px - half, 0, pz], [px + half, 0, pz], r), materials.aluTube, {
     kind: 'oil-pump',
     route: P.kind,
     stand: P.axis,
-    derived: `the published pump stand stands ${room.toFixed(2)} cm off the ${OD} cm crankcase drum OD; ${OIL.galleryWallMin} cm of it stays casting wall, so the body is ${r.toFixed(2)} cm wide`,
+    derived: P.bodyR != null
+      ? `the re-hung pump stand stands ${room.toFixed(2)} cm off the ${OD} cm crankcase drum OD, but the body caps at its published ${r.toFixed(2)} cm so the crown stays flush with the pan seal plane of the ${OIL.panDepth} cm sump it hangs in`
+      : `the published pump stand stands ${room.toFixed(2)} cm off the ${OD} cm crankcase drum OD; ${OIL.galleryWallMin} cm of it stays casting wall, so the body is ${r.toFixed(2)} cm wide`,
     feeds: OIL.sumpDischargeXs.includes(OIL.pickupX) ? `oil-sump-x${OIL.pickupX}` : null,
   });
   return body;
@@ -128,8 +130,8 @@ function drawPump(net, materials) {
  * not a filter), on a stem bored at the feed drilling up to the published pickup stand-off
  * under the drum.
  */
-function drawPickup(net, materials) {
-  const K = net.pickup;
+export function drawPickup(net, materials, row = net.pickup) {
+  const K = row;
   const [kx, , kz] = K.screen;
   const w = 2 * OIL.feedDrill; // the screen spans four feed radii along the pan
   const r = 1.5 * OIL.feedDrill; // and stands wider than the stem it strains

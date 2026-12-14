@@ -78,9 +78,16 @@ floor.position.z = SPEC.stand.floorZ;
 floor.receiveShadow = true;
 scene.add(floor);
 
+// The page address can ask for a build - the v12 form of v8's `/?variant=ohv`
+// door (issue #8 item 2): read once at boot through engine/variant.js, with the
+// rejected word kept for the screenshot gate instead of a silent fallback. It is
+// read here, before the stand: the stand's pan-flange pinning follows the build
+// it carries (issue #163), so it must know which engine is coming.
+const variantChoice = variantFromSearch(globalThis.location?.search ?? '');
+
 // The test stand is fixed cell hardware: it goes into the scene, never into the
 // engine group, and it has no update() - the engine hangs from it.
-const stand = createStand(materials);
+const stand = createStand(materials, variantChoice.id);
 scene.add(stand.group);
 
 const engine = createBlock(materials);
@@ -150,7 +157,12 @@ let activeVariant = SPEC.variants.dohc.id;
 // shared iron the 2N rungs declared, cam tunnels and all - the census in
 // test/variant.smoke.mjs names what hides and what stays.
 const dohcHiddenInOhv = (name) => /^bucket-cyl\d+-(intake|exhaust)$/.test(name)
-  || /^cam-cover-[LR]-(intake|exhaust)$/.test(name);
+  || /^cam-cover-[LR]-(intake|exhaust)$/.test(name)
+  // issue #163: the OHV build draws its own sump iron off the ohv-housing unit
+  // (ohv-pan/ohv-pan-plug/ohv-pump/ohv-pickup), so the DOHC pan, plug, pump and
+  // pickup - hung on the DOHC rail plane and standing inside the variant boss -
+  // go out with the other build's hardware.
+  || /^(oil-pan|pan-plug|oil-pump|oil-pickup)$/.test(name);
 function setVariant(id) {
   const row = variantEntry(id);
   activeVariant = id;
@@ -170,19 +182,16 @@ function setVariant(id) {
   for (const cam of valvetrain.cams) cam.visible = !ohv; // the 4 DOHC cam groups: journal, lobes, sprocket
   valvetrain.group.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
   heads.group.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
+  engine.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
   return activeVariant;
 }
-// The page address can ask for a build - the v12 form of v8's `/?variant=ohv`
-// door (issue #8 item 2): read once at boot through engine/variant.js, with the
-// rejected word kept for the screenshot gate instead of a silent fallback.
-// (The address read applies a few lines below, once every unit setVariant
-// toggles actually exists.)
+// The page address asked for a build (read above, before the stand) - apply it
+// now that every unit setVariant toggles actually exists.
 // The cam drive lives in the same graph as the sprockets it engages, so one clock
 // poses both: src/engine/drive.js is the only source of either path.
 const drive = createDrive(materials);
 engine.add(drive.group);
 // The page address asked for a build - apply it now that every gated unit exists.
-const variantChoice = variantFromSearch(globalThis.location?.search ?? '');
 setVariant(variantChoice.id);
 // The twelve plugs are their own assembly, not head internals: they are service parts
 // threaded into the bored bosses src/render/heads.js casts on every cylinder axis

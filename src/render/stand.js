@@ -23,6 +23,7 @@ import {
   panRailPlane,
   endDiscFaceX,
 } from '../engine/spec.js';
+import { ohvPanDatum } from '../engine/ohv.js';
 import { worldBox } from './parts.js';
 import { boltGeometry, cylinderBetween, instancedBolts } from './primitives.js';
 
@@ -39,17 +40,32 @@ const ENDS = ['fore', 'aft'];
  * The mounting interfaces the stand is allowed to bolt onto, every one of them
  * a function of the block topology: a stand member can never claim a face the
  * casting does not have.
+ *
+ * `variantId === 'ohv'` re-pins the pan-flange interface (A) on the variant
+ * casting's own datum (issue #163): bearing plane ohvPanDatum().panRailZ, clamp
+ * wall the datum lane less the pan inset, and the plate / bolt / brace-head rows
+ * carried down by the same drop so the plate keeps today's depth and the bolt
+ * keeps today's depth below the rail. The end-disc interface (B) is the same
+ * drum on both builds and stays put. No argument: today's DOHC rows, byte-stable.
  */
-export function standInterfaces() {
-  const panWall = panWallHalfWidth();
-  const railZ = panRailPlane();
+export function standInterfaces(variantId) {
+  const ohv = variantId === 'ohv';
+  const pan = ohv ? ohvPanDatum() : null;
+  const panWall = ohv ? pan.halfWidthCm - SPEC.block.panInset : panWallHalfWidth();
+  const railZ = ohv ? pan.panRailZ : panRailPlane();
   const faceX = endDiscFaceX();
+  const padThk = panRailPlane() + S.bite - S.padZ0; // 1.1: today's own plate depth
+  const padZ1 = railZ + S.bite;
+  const padZ0 = ohv ? padZ1 - padThk : S.padZ0;
   return {
     panWall, // |y| of the oil-pan side wall the mount plates clamp
     railZ, // z of the pan-rail bottom face: the mount bearing plane
     faceX, // |x| of the fore/aft end-disc faces the locator jaws press on
     padInY: panWall - S.bite, // mount plate inboard edge (it bites by `bite`)
-    padZ1: railZ + S.bite, // mount plate top face (it bites the flange by `bite`)
+    padZ1, // mount plate top face (it bites the flange by `bite`)
+    padZ0, // mount plate bottom face: today's plate depth under the pad top
+    boltZ: ohv ? S.boltZ + (railZ - panRailPlane()) : S.boltZ, // same clamp depth under the rail
+    braceHeadZ: ohv ? (S.frameZ1 + padZ0) / 2 : S.braceHeadZ, // mid of the shortened variant post
     jawInX: faceX - S.jawBite, // jaw face pressing the end disc (bites by `jawBite`)
     shaftL: S.padOutY - S.boltTipY, // clamp bolt length: pad outboard face to tip
   };
@@ -61,8 +77,8 @@ export function standInterfaces() {
  * a diagonal strut with its foot buried in a bed rail and its head buried in a
  * mount post (nothing floats apart).
  */
-export function standSpecs() {
-  const I = standInterfaces();
+export function standSpecs(variantId) {
+  const I = standInterfaces(variantId);
   const out = [];
   // mirror-safe: every pair is ordered min/max, so an -y or -x member ends up
   // with the same AABB its +y / +x twin has, never an inverted one
@@ -105,16 +121,16 @@ export function standSpecs() {
     for (const mx of S.mountX) {
       const tag = `${side}${mx}`;
       put(`post-${tag}`, 'post',
-        mx - S.postHalf, mx + S.postHalf, s * S.postY[0], s * S.postY[1], S.frameZ1, S.padZ0);
+        mx - S.postHalf, mx + S.postHalf, s * S.postY[0], s * S.postY[1], S.frameZ1, I.padZ0);
       put(`pad-${tag}`, 'pad',
-        mx - S.padHalf, mx + S.padHalf, s * I.padInY, s * S.padOutY, S.padZ0, I.padZ1);
+        mx - S.padHalf, mx + S.padHalf, s * I.padInY, s * S.padOutY, I.padZ0, I.padZ1);
       // gusset from the bed rail into the mount post: both ends buried in the
       // member it ties, so the brace cannot pull out of the frame
       out.push({
         name: `brace-${tag}`,
         kind: 'brace',
         a: [mx, s * S.braceFootY, S.braceFootZ],
-        b: [mx, s * S.braceHeadY, S.braceHeadZ],
+        b: [mx, s * S.braceHeadY, I.braceHeadZ],
         r: S.braceR,
       });
     }
@@ -143,8 +159,8 @@ export function standSpecs() {
 }
 
 /** Two clamp bolts per mount plate, axis along Y, head outboard in free air. */
-export function standBolts() {
-  const I = standInterfaces();
+export function standBolts(variantId) {
+  const I = standInterfaces(variantId);
   const specs = [];
   for (const side of SIDES) {
     const s = sideSign(side);
@@ -154,7 +170,7 @@ export function standBolts() {
         specs.push({
           name: `bolt-${side}${cx}-${i + 1}`,
           kind: 'bolt',
-          p: [cx + off, s * S.padOutY, S.boltZ],
+          p: [cx + off, s * S.padOutY, I.boltZ],
           dir: [0, s, 0], // instancedBolts turns local +Y (the hex head) onto dir
           s: 1,
           headH: S.boltHeadH,
@@ -182,10 +198,10 @@ const MAT = {
  * hardware, and test/stand.test.mjs asserts it (a moving mount would make the
  * measured clearances meaningless).
  */
-export function createStand(materials) {
+export function createStand(materials, variantId) {
   const group = new THREE.Group();
   group.name = 'test-stand';
-  for (const m of standSpecs()) {
+  for (const m of standSpecs(variantId)) {
     const geo = m.kind === 'brace'
       ? cylinderBetween(m.a, m.b, m.r, 24)
       : worldBox(m.bb[0], m.bb[1], m.bb[2], m.bb[3], m.bb[4], m.bb[5], FILLET[m.kind] ?? 0.1);
@@ -196,9 +212,9 @@ export function createStand(materials) {
     mesh.userData.kind = m.kind;
     group.add(mesh);
   }
-  const I = standInterfaces();
+  const I = standInterfaces(variantId);
   const bolts = instancedBolts(
-    standBolts(),
+    standBolts(variantId),
     boltGeometry(S.boltAcross, S.boltHeadH, S.boltShaftR, I.shaftL),
     materials.fastenerSteel,
     null

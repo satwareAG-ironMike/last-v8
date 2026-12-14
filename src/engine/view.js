@@ -25,7 +25,7 @@
 //    view legible rather than a pile.
 import { SPEC, bankOut, bankUp, bankPoint } from './spec.js';
 import { plugStack } from './plug.js';
-import { ohvGalleryStand } from './ohv.js';
+import { ohvGalleryStand, ohvPanDatum } from './ohv.js';
 
 const V = SPEC.view;
 const OIL = SPEC.oil;
@@ -466,6 +466,15 @@ export function partLabel(name) {
   if (/^end-disc-/.test(name)) return `Block end disc (${name.slice(9)}) - the face the stand locates on`;
   if (name === 'oil-pan') return 'Oil pan (cast steel, on the pan rails)';
   if (name === 'pan-plug') return 'Oil drain plug';
+  // The variant's own sump iron (issue #163): labels generated from the published
+  // datum rows, so a moved flange cannot leave a stale plane in the menu.
+  if (name === 'ohv-pan')
+    return `OHV oil pan (cast steel, sealing on the variant flange face z ${ohvPanDatum().panSealZ.toFixed(2)}, the ${OIL.panDepth} cm sump down to z ${ohvPanDatum().sumpFloorZ.toFixed(2)})`;
+  if (name === 'ohv-pan-plug') return 'OHV oil drain plug (flush with the variant sump floor)';
+  if (name === 'ohv-pump')
+    return `OHV oil pump (at ${OIL.pumpClr} cm off the variant sump floor, discharging into the ${OIL.galleryDrill} cm gallery)`;
+  if (name === 'ohv-pickup')
+    return `OHV pan oil pickup (screen ${OIL.pickupClr} cm above the variant sump floor, feeding the pump)`;
   // The oil network (issue #125 slice 2H). Every label is generated from the published row
   // and the route id, so a drilling that moves or a radius that changes cannot leave a menu
   // entry naming a number the model no longer publishes.
