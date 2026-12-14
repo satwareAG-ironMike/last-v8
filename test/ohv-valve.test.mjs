@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { SPEC } from '../src/engine/spec.js';
 import { followers, ohvLifterGallery, ohvRockerLayout } from '../src/engine/layout.js';
 import { valveAxisDir, valveSeatPoint } from '../src/engine/timing.js';
-import { ohvLift, ohvValveLift, ohvValvePoint, ohvCamLiftCm } from '../src/engine/ohv.js';
+import { ohvLift, ohvValveLift, ohvValvePoint, ohvCamLiftCm, ohvPublishedLiftCm } from '../src/engine/ohv.js';
 import { plugStack, stackSegmentAt } from './support/plug-stack.mjs';
 import { rockerLine, armsAt } from './support/ohv-lever.mjs';
 import { createValvetrain } from '../src/render/valvetrain.js';
@@ -224,8 +224,10 @@ test(`${LAW}: every valve tip stands at the published stemToTip off its seat on 
   // own press radius, armValve sin(tPeak) - not the linear stemToTip less ratio x lift.
   // tmp/79108-probe.mjs measured what the linear travel left: the tip iron 0.189379 cm
   // off the valve tip at the exhaust's full lift. The delivered travel is the lever's;
-  // the shortfall against the published grind is measured and printed here, and the
-  // iron that would close it belongs to #46/#77 - not to this row.
+  // issue #168 re-published the row lifts from that arc delivery (src/engine/ohv.js
+  // ohvPublishedLiftCm: 1.091972 cm intake / 0.849761 cm exhaust at the published
+  // grind), so this law gates the drawn travel against the published row lift and
+  // there is no shortfall left to print.
   // lowest is the smallest tip height over ALL valves, so it belongs to the row that
   // travels furthest; the law compares against the biggest delivered lift over all
   // rows (intake 1.0920 at the published grind; the exhaust row travels less, 0.8498).
@@ -240,7 +242,9 @@ test(`${LAW}: every valve tip stands at the published stemToTip off its seat on 
   }
   assert.ok(Math.abs(travel - maxDelivered) < EPS,
     `the tip's measured travel ${travel.toFixed(6)} cm is not the lever law's delivered valve lift: the engine law and the drawn tip differ by ${(travel - maxDelivered).toFixed(6)} cm`);
-  console.log(`${LAW} tip: measured at each valve's own closed pose, every retainer top is within ${worstTip.toFixed(6)} cm of the ${H.stemToTip} cm tip plane and every disc within ${worstSeat.toFixed(6)} cm of its seat; the tip travels to ${lowest.toFixed(4)} cm, nothing further than ${worstAxis.toFixed(4)} cm off its axis; the lever delivers ${travel.toFixed(4)} cm of tip travel against the published maxLift ${V.maxLift} (the ${maxRow} row keeps ${maxDelivered.toFixed(4)} cm, shortfall ${(V.maxLift - maxDelivered).toFixed(4)}; the ${minRow} row keeps only ${minDelivered.toFixed(4)} cm, shortfall ${(V.maxLift - minDelivered).toFixed(4)} - the measured consequence of the #79 arc pose, the iron to close it is #46/#77's)`);
+  assert.ok(Math.abs(maxDelivered - ohvPublishedLiftCm('intake')) < EPS && Math.abs(minDelivered - ohvPublishedLiftCm('exhaust')) < EPS,
+    `the row this train peaks on delivers ${maxDelivered.toFixed(6)} cm and its shortest row ${minDelivered.toFixed(6)} cm while ohvPublishedLiftCm publishes ${ohvPublishedLiftCm('intake').toFixed(6)} cm intake / ${ohvPublishedLiftCm('exhaust').toFixed(6)} cm exhaust: the published row lift and the delivered row lift disagree (issue #168)`);
+  console.log(`${LAW} tip: measured at each valve's own closed pose, every retainer top is within ${worstTip.toFixed(6)} cm of the ${H.stemToTip} cm tip plane and every disc within ${worstSeat.toFixed(6)} cm of its seat; the tip travels to ${lowest.toFixed(4)} cm, nothing further than ${worstAxis.toFixed(4)} cm off its axis; the lever delivers ${travel.toFixed(4)} cm of tip travel and the published row lifts ${ohvPublishedLiftCm('intake').toFixed(4)} cm (${maxRow}) and ${ohvPublishedLiftCm('exhaust').toFixed(4)} cm (${minRow}) are what it delivers (issue #168 option 2 - the follower-side grind promise ${ohvCamLiftCm().toFixed(6)} x ${R} = ${V.maxLift} stands as the crown-clearance ceiling)`);
 });
 
 test(`${LAW}: the OHV valve lift is the lifter's contact law times the published rocker lever, at every crank degree`, async () => {
@@ -277,7 +281,9 @@ test(`${LAW}: the OHV valve lift is the lifter's contact law times the published
   assert.ok(peak < V.maxLift + 1e-9, `the lever delivers ${peak.toFixed(6)} cm, more than the published maxLift ${V.maxLift}: the tip would enter the crown clearance the grind was cut to avoid`);
   assert.ok(Math.abs(ohvCamLiftCm() * R - V.maxLift) < 1e-9,
     `the cam grind ${ohvCamLiftCm().toFixed(6)} x ratio ${R} is not the published lift ${V.maxLift}: the linear ratio the grind was derived from no longer holds`);
-  console.log(`${LAW} lift: ${groups.size} valves posed within ${worst.toFixed(6)} cm of the arc lever law over 720 crank degrees, peak ${peak.toFixed(6)} cm at crank ${peakAt} - ${V.maxLift} was the linear promise at ratio ${R}, the arc keeps ${peak.toFixed(4)} cm of it (${(100 * peak / V.maxLift).toFixed(1)} %); the shortfall is the measured consequence of the #79 arc pose, its iron is #46/#77's`);
+  assert.ok(Math.abs(delivered - ohvPublishedLiftCm('intake')) < 1e-6,
+    `the lift delivered across the rows is ${delivered.toFixed(6)} cm while ohvPublishedLiftCm('intake') publishes ${ohvPublishedLiftCm('intake').toFixed(6)} cm - the engine's valve-side authority and this train's delivery disagree (issue #168)`);
+  console.log(`${LAW} lift: ${groups.size} valves posed within ${worst.toFixed(6)} cm of the arc lever law over 720 crank degrees, peak ${peak.toFixed(6)} cm at crank ${peakAt} - the row lifts this variant publishes are ohvPublishedLiftCm ${ohvPublishedLiftCm('intake').toFixed(6)} cm intake / ${ohvPublishedLiftCm('exhaust').toFixed(6)} cm exhaust, and the drawn rows peak at them (issue #168 option 2); the follower-side grind promise ${ohvCamLiftCm().toFixed(6)} x ${R} = ${V.maxLift} stands as the ceiling the tip stays under`);
 });
 
 test(`${LAW}: 16 springs stand on the machined spring seat and are compressed by the lever law, short of coil bind`, async () => {

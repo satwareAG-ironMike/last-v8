@@ -2630,12 +2630,14 @@ test(`${KIN}: every valve of this train opens once and closes once per 720 at th
   // tip at the drive angle its pad travel gives, derived here from layout numbers only
   // (same closed form src/engine/ohv.js poses with, recomputed independently so a typed
   // peak fails). The linear promise fol.peak x rockerRatio - the grind identity the row
-  // was cut from - stays asserted as the ceiling the arc delivers under, with the
-  // measured shortfall printed: 0.0080 cm intake, 0.2502 cm exhaust at the published
-  // grind. tmp/79108-probe.mjs; the iron to restore 1.1 is #46/#77's decision.
+  // was cut from - stays asserted as the ceiling the arc delivers under. Issue #168 then
+  // re-published the row lift from that arc delivery (ohvPublishedLiftCm: 1.091972 cm
+  // intake / 0.849761 cm exhaust at the published grind), so each row's peak is gated
+  // against its own variant's published lift and there is no shortfall left to print.
   const P = L.ohvPushrods();
   let worstPeak = 0, peakAt = '', worstMid = 0, midAt = '', worstCeil = 0, ceilAt = '';
   let worstGrind = 0, grindAt = '', maxDelivered = 0, minDelivered = Infinity, minRow = null;
+  let worstPub = 0, pubAt = '';
   const exhaustPeaks = [], intakePeaks = [];
   for (const r of rows) {
     const wantMid = crankEvent(r.cyl, eventMid(r.valve));
@@ -2667,12 +2669,18 @@ test(`${KIN}: every valve of this train opens once and closes once per 720 at th
     }
     if (r.pub.peak - V.maxLift > worstCeil) { worstCeil = r.pub.peak - V.maxLift; ceilAt = `cyl${r.num}-${r.valve} ${r.pub.peak.toFixed(6)} cm`; }
     if (Math.abs(r.fol.peak * SPEC.variants.ohv.rockerRatio - V.maxLift) > worstGrind) { worstGrind = Math.abs(r.fol.peak * SPEC.variants.ohv.rockerRatio - V.maxLift); grindAt = `cyl${r.num}-${r.valve}`; }
+    const pubLift = E.ohvPublishedLiftCm(r.valve);
+    if (Math.abs(r.pub.peak - pubLift) > worstPub) {
+      worstPub = Math.abs(r.pub.peak - pubLift);
+      pubAt = `cyl${r.num}-${r.valve} peaks at ${r.pub.peak.toFixed(6)} cm against the published row lift ${pubLift.toFixed(6)} cm`;
+    }
     (r.valve === 'exhaust' ? exhaustPeaks : intakePeaks).push({ num: r.num, at: r.pub.peakAt });
   }
   assert.ok(worstPeak < 1e-6, `an OHV valve event does not deliver the arc travel of its own lever: ${peakAt} disagree by ${worstPeak.toExponential(3)} cm - the peak of this train is the tip's arc at the drive angle its pad travel gives, derived from src/engine/layout.js, never typed (issue #79)`);
   assert.ok(worstCeil <= 1e-9, `an OHV valve event exceeds the published lift: ${ceilAt} against SPEC.valves.maxLift ${V.maxLift} - the tip would enter the crown clearance the grind was cut to avoid`);
   assert.ok(worstMid < 1e-3, `an OHV lobe's nose does not pass its follower at the published mid-event angle: ${midAt} differs by ${worstMid.toFixed(6)} crank deg (issue #8 item 3)`);
   assert.ok(worstGrind < 1e-4, `the follower peak of ${grindAt} times the published rocker lever is not the published lift - the grind derived as maxLift/rockerRatio no longer describes this lobe`);
+  assert.ok(worstPub < 1e-6, `an OHV valve event does not peak at the row lift its own variant publishes: ${pubAt} - off by ${worstPub.toExponential(3)} cm; ohvPublishedLiftCm is the valve-side authority issue #168 re-published from the arc delivery, so a row peaking beside it is a lift this tree cannot publish`);
   // (c) the 16 events sit on their own cylinders' cycles: 8 exhaust peaks and 8 intake
   // peaks, each row 90 crank degrees apart, the two rows 231 crank degrees apart.
   const rowSpread = (list, name) => {
@@ -2767,5 +2775,5 @@ test(`${KIN}: every valve of this train opens once and closes once per 720 at th
   }
   assert.ok(!drawnNone, `a drawn OHV valve cannot be measured against its own event:${drawnNone} - the train would then press iron this gate cannot see`);
   assert.ok(drawnWorst < 1e-3, `the drawn valve iron leaves and returns to its rest pose off the published event: ${drawnAt} differs by ${drawnWorst.toFixed(6)} crank deg - the lever presses the iron at a timing its own lobe profile does not publish`);
-  console.log(`${KIN} valve events: 16 valves, one window each per 720, worst edge off the published ground angles ${worstEdge.toFixed(6)} crank deg, worst duration off eventDuration ${worstDur.toFixed(6)} crank deg; peaks derived from the lever arc within ${worstPeak.toExponential(3)} cm of the drawn lift (max ${maxDelivered.toFixed(4)} cm intake row, min ${minDelivered.toFixed(4)} cm at ${minRow} against the linear promise ${V.maxLift} - the measured shortfall of the #79 arc, its iron is #46/#77's), nose worst ${worstMid.toFixed(6)} crank deg off eventMid, grind identity ${worstGrind.toExponential(3)} cm; 16 events in two 90 deg rows, per-cylinder intake/exhaust peak separation worst ${worstSep.toFixed(6)} crank deg off ${wantSep.toFixed(4)}; drawn iron worst ${drawnWorst.toFixed(6)} crank deg off its published open/close`);
+  console.log(`${KIN} valve events: 16 valves, one window each per 720, worst edge off the published ground angles ${worstEdge.toFixed(6)} crank deg, worst duration off eventDuration ${worstDur.toFixed(6)} crank deg; peaks derived from the lever arc within ${worstPeak.toExponential(3)} cm of the drawn lift (max ${maxDelivered.toFixed(4)} cm intake row, min ${minDelivered.toFixed(4)} cm at ${minRow}, every row within ${worstPub.toExponential(3)} cm of the published row lifts ohvPublishedLiftCm ${E.ohvPublishedLiftCm('intake').toFixed(4)} / ${E.ohvPublishedLiftCm('exhaust').toFixed(4)} cm - issue #168 published the row lifts from the arc delivery; the grind identity ${V.maxLift} cm at follower x ratio stands as the ceiling), nose worst ${worstMid.toFixed(6)} crank deg off eventMid, grind identity ${worstGrind.toExponential(3)} cm; 16 events in two 90 deg rows, per-cylinder intake/exhaust peak separation worst ${worstSep.toFixed(6)} crank deg off ${wantSep.toFixed(4)}; drawn iron worst ${drawnWorst.toFixed(6)} crank deg off its published open/close`);
 });

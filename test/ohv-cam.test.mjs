@@ -547,7 +547,7 @@ test(`${LAW}: the re-ground cam still times the published valve lift - follower 
         if (d > dohcPeak) dohcPeak = d;
       }
       assert.ok(Math.abs(peak * R - V.maxLift) <= 1e-6,
-        `cyl ${cyl.num} ${valve}: the train this variant draws delivers ${peak.toFixed(4)} x ${R} = ${(peak * R).toFixed(4)} cm of valve lift, not the ${V.maxLift} cm the head's crown-clearance law is measured at`);
+        `cyl ${cyl.num} ${valve}: the follower this train draws rides ${peak.toFixed(4)} x ${R} = ${(peak * R).toFixed(4)} cm of grind promise, not the ${V.maxLift} cm the head's crown-clearance law is measured at`);
       assert.ok(Math.abs(open - eventDuration(valve)) <= 3,
         `cyl ${cyl.num} ${valve}: the re-ground lobe holds its lifter off the base circle for ${open} crank deg, not the published ${eventDuration(valve)}`);
       assert.ok(Math.abs(open - dohcOpen) <= 1,
@@ -557,7 +557,7 @@ test(`${LAW}: the re-ground cam still times the published valve lift - follower 
       rows.push(`cyl ${cyl.num} ${valve[0]} ${peak.toFixed(3)}x${R}=${(peak * R).toFixed(3)} @${open} deg`);
     }
   }
-  console.log(`${LAW} restored lift: ${rows.slice(0, 4).join('; ')} ... ${rows.length} lobes, every one restoring ${V.maxLift} cm at the valve`);
+  console.log(`${LAW} restored lift: ${rows.slice(0, 4).join('; ')} ... ${rows.length} lobes, every one holding the ${V.maxLift} cm grind promise as follower lift x ${R} lever; at the valve the row lifts this variant publishes are ohvPublishedLiftCm ${E.ohvPublishedLiftCm('intake').toFixed(4)} cm intake / ${E.ohvPublishedLiftCm('exhaust').toFixed(4)} cm exhaust and the rows peak there (issue #168)`);
 });
 
 // Issue #23 (slice 8Y): the axial half of this cam's bearing contract. The two laws in
