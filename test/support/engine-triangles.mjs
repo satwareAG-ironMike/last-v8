@@ -10,9 +10,20 @@ import { createCranktrain } from '../../src/render/cranktrain.js';
 import { createValvetrain } from '../../src/render/valvetrain.js';
 import { createHeads } from '../../src/render/heads.js';
 import { createManifolds } from '../../src/render/manifolds.js';
+import { createOil } from '../../src/render/oil.js';
+import { createCoolant } from '../../src/render/coolant.js';
+import { createDrive } from '../../src/render/drive.js';
 
 export const TRI_CELL = 4.0;
 const SEARCH = 2; // +/- 2 cells: any triangle within 8 cm of the probe is examined
+
+// The OHV variant's drawn oil network (slice 2N-4e). Guarded the way
+// test/view.test.mjs guards the plug renderer: on a tree without the renderer
+// yet the unit is simply absent, and the laws that measure it name the
+// missing renderer instead of taking every other law down with them.
+const ohvOilRenderer = await import('../../src/render/ohv-oil.js')
+  .then((m) => m.createOhvOil ?? null)
+  .catch(() => null);
 
 /** MeshStandardMaterial proxy: materials.js needs a document, tests do not. */
 export const proxyMaterials = () =>
@@ -25,6 +36,13 @@ export function engineUnits(materials) {
     valvetrain: createValvetrain(materials).group,
     heads: createHeads(materials).group,
     manifolds: createManifolds(materials).group,
+    oil: createOil(materials).group,
+    coolant: createCoolant(materials).group,
+    drive: createDrive(materials).group,
+    // present only once src/render/ohv-oil.js exists (2N-4e): the variant's
+    // own ways join the inspected assembly as their own named group, the way
+    // the ohv housing/follower/rocker units do in src/main.js.
+    ...(ohvOilRenderer ? { ohvOil: ohvOilRenderer(materials).group } : {}),
   };
 }
 

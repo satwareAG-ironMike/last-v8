@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { SPEC, DEG, MAIN_JOURNALS, endDiscFaceX } from '../engine/spec.js';
 import { crankPinPoint, pistonPinPoint, pistonAlong } from '../engine/timing.js';
 import { latheX, latheBank, worldBox } from './parts.js';
-import { extrude, alignX, sprocketGeometry } from './primitives.js';
+import { alignX, chainSprocketGeometry, extrude } from './primitives.js';
+import { driveContract, gapCutR, hubRadius, tipRadius } from '../engine/drive.js';
 
 const C = SPEC.crank;
 const P = SPEC.piston;
@@ -95,12 +96,14 @@ function buildCrank(materials) {
   MAIN_JOURNALS.forEach(([x0, x1], i) =>
     put(`main-${i}`, latheX(solidX(C.mainRadius, x0, x1), 40), materials)
   );
-  // nose stub: out of the fore end disc to the sprocket drum, r = noseRadius
+  // nose stub: out of the fore end disc to the sprocket stack, r = noseRadius,
+  // then turned down to the C.sprocket.bore spigot the bored lanes slide on
   put(
     'nose-stub',
-    latheX(solidX(C.noseRadius, endDiscFaceX() - 0.05, C.sprocket.x0 + 0.05), 32),
+    latheX(solidX(C.noseRadius, endDiscFaceX() - 0.05, C.sprocket.x0), 32),
     materials
   );
+  put('nose-spigot', latheX(solidX(C.sprocket.bore, C.sprocket.x0, C.sprocket.x1), 32), materials);
 
   // pins, webs, bosses per station: one pin per station, wide enough to carry
   // both big ends of its pair side by side (spec.crank.rodOff pins the clearance)
@@ -149,27 +152,48 @@ function buildCrank(materials) {
   }
   crank.add(flywheel);
 
-  // nose sprocket for the cam drive: 18 machined teeth; cam sprockets are 36
+  // Nose sprocket stack for the cam drive: one bored 18-tooth lane per chain this
+  // build drives, machined on the turned-down C.sprocket.bore spigot and located by
+  // a shoulder fore and a retaining collar aft (issue #124, row A1-G5 derived for
+  // V12). Each lane carries its own gap lattice clocked to its own chain, because
+  // ONE common 18-gap tooth set would leave three of the four chains between 21.56
+  // and 38.44 degrees - more than this sprocket's own 20 degree tooth - off the
+  // tangent line their wrap wants (tmp/drive-probe-v12b.mjs). No drum: the hub the
+  // teeth hang on is hubRadius(pitchR) = rootRadius - hubClr = 2.90, and a 3.15 cm
+  // drum would poke through tooth gaps machined 0.40 below the pitch circle.
+  const CH = SPEC.chain;
+  const KS = SPEC.cam.sprocket;
   const sprocket = new THREE.Group();
   sprocket.name = 'sprocket';
-  const spDrum = new THREE.Mesh(latheX(solidX(C.sprocket.radius, C.sprocket.x0, C.sprocket.x1), 40), materials.crankShaft);
-  spDrum.name = 'sprocket-drum';
-  const spTeeth = new THREE.Mesh(
-    sprocketGeometry(C.sprocket.teeth, C.sprocket.pitchR, C.sprocket.toothH, C.sprocket.x1 - C.sprocket.x0, 0),
-    materials.chainSteel
-  );
-  // bevels are asymmetric along the extrusion axis: land the measured bbox on the band
-  spTeeth.geometry.computeBoundingBox();
-  spTeeth.geometry.translate(
-    (C.sprocket.x0 + C.sprocket.x1) / 2 - (spTeeth.geometry.boundingBox.min.x + spTeeth.geometry.boundingBox.max.x) / 2,
-    0, 0
-  );
-  spTeeth.name = 'sprocket-teeth';
-  for (const m of [spDrum, spTeeth]) {
+  const put2 = (name, geo, mat, part) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name;
     m.castShadow = true;
     m.receiveShadow = true;
-    m.userData.part = 'cam drive sprocket';
+    m.userData.part = part;
     sprocket.add(m);
+    return m;
+  };
+  const hubR = hubRadius(C.sprocket.pitchR);
+  const laneHalf = CH.toothW / 2;
+  const laneMid = (i) => KS.bands[i] + KS.width / 2;
+  const dc = driveContract();
+  const lastBand = Math.max(...dc.runs.map((r) => r.bandIndex));
+  put2('sprocket-shoulder',
+    latheX(solidX(hubR, C.sprocket.x0, KS.bands[0] + laneHalf - CH.bandClr), 40),
+    materials.crankShaft, 'sprocket locating shoulder');
+  put2('sprocket-collar',
+    latheX(solidX(hubR, KS.bands[lastBand] + KS.width / 2 + laneHalf + CH.bandClr, C.sprocket.x1), 40),
+    materials.crankShaft, 'sprocket retaining collar');
+  const tipR = tipRadius(C.sprocket.pitchR);
+  for (const run of dc.runs) {
+    const i = run.bandIndex;
+    const lane = put2(`sprocket-lane-${i}`,
+      chainSprocketGeometry(C.sprocket.teeth, C.sprocket.pitchR, tipR, gapCutR(), CH.toothW, C.sprocket.bore, run.phase.crank),
+      materials.chainSteel, 'cam drive sprocket');
+    lane.position.x = laneMid(i);
+    lane.userData.band = KS.bands[i];
+    lane.userData.chain = `cam-chain-${run.bank}-${run.valve}`;
   }
   crank.add(sprocket);
 

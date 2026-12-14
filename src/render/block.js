@@ -19,14 +19,17 @@ import {
   idHalfDepth,
 } from '../engine/spec.js';
 import { boxInBank, worldBox, latheX, latheBank } from './parts.js';
+import { splitRingX, seatCutNeckX, bearingSaddleX, partWindows } from './machining.js';
 
 const B = SPEC.block;
 const CR = SPEC.crank;
-const LINER_OD = B.boreShellRadius + 0.15; // slips into the bore wall columns
+const SEAT = B.mainSeat; // the line-bored seat and parting row (issue #47)
+const SADDLE = B.mainSaddle;
+const LINER_OD = B.boreShellRadius + B.linerWallCm; // slips into the bore wall columns
 const X_FRONT = B.stations[0] + B.pitch / 2; //  33: the deck slab ends here
 const X_REAR = B.stations[B.stations.length - 1] - B.pitch / 2; // -33
-const SHELL_IN = CR.mainRadius + 0.05; // bearing shell inner
-const SHELL_OUT = SHELL_IN + 0.7;
+const SHELL_IN = CR.mainRadius + SPEC.oil.mainShell.filmCm; // bearing shell inner
+const SHELL_OUT = SHELL_IN + SPEC.oil.mainShell.wallCm; //  = SPEC.oil.mainShellR
 const FLANGE_Z = B.panFlangeZ; // published: the test stand bolts onto these planes
 const RAIL_Z = B.panRailZ;
 // fore/aft bearing bushes: centred on the end caps, 1.1 cm of bearing each side
@@ -111,19 +114,30 @@ export function createBlock(materials) {
     put(`liner-cyl${cyl.num}`, latheBank(cyl.bank, liner, 48, B.stations[cyl.station]), materials.boreWall);
   }
 
-  // 5. main bearing hardware.
-  //    Interior mains (x 11, 0, -11): two cap lugs hugging the void wall plus a
-  //    neck tower rising to the bearing shell, all outside the counterweight
-  //    sweep (neck top stays at r >= SHELL_OUT, lugs stay at r > counterRadius).
+  // 5. main bearing hardware (issue #47 v12 port).
+  //    Every shell is line-bored as two halves parted at the published plane: a
+  //    closed 360 deg ring cannot pass the crank's webs on its way to a journal
+  //    (test/main-bearing.test.mjs measures the blockage; SPEC.block.mainSeat
+  //    publishes the plane and the gap). Interior mains (x 22..-22) get a seat-cut
+  //    neck - a machined arc at the bore replaces the flat that stood 0.1000 cm
+  //    inside it (ask 4) - and a cast saddle carrying the upper half, its ribs
+  //    running out through the drum wall in the measured open windows (ask 3).
+  //    The fore/aft mains ride the end-disc bushes, as drawn; the cap lugs of the
+  //    interior mains stay outside the counterweight sweep, unchanged iron.
   const lug = mainCapLug();
+  const seatWindows = partWindows(SEAT.splitPlaneAzDeg, SEAT.partGapDeg);
   for (const c of MAIN_CAPS_X) {
     const x0 = c - 0.9;
     const x1 = c + 0.9;
-    put(`main-shell-x${c}`, latheX(ringX(SHELL_OUT, SHELL_IN, x0 + 0.05, x1 - 0.05), 40), materials.bearingShell);
+    const halves = splitRingX(SHELL_IN, SHELL_OUT, x0 + 0.05, x1 - 0.05, 40, SEAT.splitPlaneAzDeg, SEAT.partGapDeg);
+    put(`main-shell-x${c}+`, halves.upper, materials.bearingShell);
+    put(`main-shell-x${c}-`, halves.lower, materials.bearingShell);
     if (c !== MAIN_CAPS_X[0] && c !== MAIN_CAPS_X[MAIN_CAPS_X.length - 1]) {
-      // neck stays inside the web gap (|x-c| <= 0.8 < 0.95) and never enters
-      // the shell bore (top at r 3.35 > main radius 2.7) but overlaps the shell ring
-      put(`main-neck-x${c}`, worldBox(c - 0.8, c + 0.8, -3.1, 3.1, lug.zBottom, -SHELL_OUT + 0.1, 0.2), materials.castIronBlock);
+      // neck stays inside the web gap (|x-c| <= 0.8 < 0.95); the seat is machined
+      // at the bore line, so no carrier iron stands inside the parted shell
+      put(`main-neck-x${c}`, seatCutNeckX(SEAT.boreCm, 3.1, c - 0.8, c + 0.8, lug.zBottom, -SEAT.castTopCm), materials.castIronBlock);
+      put(`main-saddle-x${c}`, bearingSaddleX(SEAT.boreCm, SADDLE.housingWallCm, x0 + 0.05, x1 - 0.05,
+        seatWindows.upper, SADDLE.ribWindowsDeg, SADDLE.ribOutR), materials.castIronBlock);
       put(`main-cap-${c}+`, worldBox(c - 2.3, c + 2.3, lug.y0, lug.y1, lug.zBottom, lug.zTop, 0.25), materials.castIronBlock);
       put(`main-cap-${c}-`, worldBox(c - 2.3, c + 2.3, -lug.y1, -lug.y0, lug.zBottom, lug.zTop, 0.25), materials.castIronBlock);
       put(`main-bolt-${c}+`, worldBox(c - 0.55, c + 0.55, lug.y1 - 0.1, lug.y1 + 0.75, lug.zBottom - 0.55, lug.zBottom + 0.1, 0.15), materials.fastenerDark);

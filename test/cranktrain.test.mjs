@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SPEC, ID, endDiscFaceX } from '../src/engine/spec.js';
+import { SPEC, ID, endDiscFaceX, wrap720 } from '../src/engine/spec.js';
 import { crankPinPoint, pistonPinPoint, pistonAlong, firingOrder } from '../src/engine/timing.js';
 
 const C = SPEC.crank;
@@ -268,3 +268,103 @@ test('flywheel and sprocket sit outside the casting envelope', async () => {
     `sprocket x ${sbb.min.x}..${sbb.max.x}`
   );
 });
+
+// ---- the throttle surface and the live advance breakdown (Phase 2 row P2-G3 /
+// A2-G3 half, the V12 form of what the v8 ledger recorded at P1-G12) -------------
+// Written before the model existed in this tree, so the RED is on record: at
+// v12.0.0 `createEngineState` has no `throttle`, no `setThrottle`, no `advance()`,
+// and `src/engine/animation.js` publishes no load surface at all.
+import { centrifugalAdvance, manifoldVacuum, vacuumAdvance, totalAdvance, sparkAngle } from '../src/engine/ignition.js';
+
+test('engine state: the throttle control is a published surface with a live advance breakdown', async () => {
+  const { createEngineState, THROTTLE_MIN, THROTTLE_MAX, RPM_MIN, RPM_MAX } = await import('../src/engine/animation.js');
+  assert.equal(THROTTLE_MIN, 0, 'the closed-throttle corner of the load surface');
+  assert.equal(THROTTLE_MAX, 100, 'the wide-open corner the vacuum model zeroes at');
+  assert.ok(RPM_MIN === 0 && RPM_MAX === 4000, 'the rpm surface this law is measured on');
+  const st = createEngineState({ rpm: 1600 });
+  assert.equal(st.throttle, 50, 'the product default load');
+  assert.equal(st.setThrottle(140), THROTTLE_MAX);
+  assert.equal(st.setThrottle(-5), THROTTLE_MIN);
+  assert.equal(st.setThrottle(25), 25);
+  assert.equal(st.setThrottle(Number.NaN), THROTTLE_MIN, 'a non-number must land on the clamped corner, not on NaN');
+  assert.ok(Number.isFinite(st.throttle), 'the state holds a number after a garbage write');
+  st.setThrottle(50);
+  const IG = SPEC.ignition;
+  const at = (rpm, throttle) => {
+    st.setRpm(rpm);
+    st.setThrottle(throttle);
+    return st.advance();
+  };
+  const a = at(1600, 55);
+  assert.ok(Math.abs(a.total - totalAdvance(1600, 55)) < 1e-12, `HUD total ${a.total} != model ${totalAdvance(1600, 55)}`);
+  assert.ok(a.vacuumKpa > 0 && a.vacuumKpa <= IG.vacuumModel.atmKpa, `manifold vacuum ${a.vacuumKpa}`);
+  assert.ok(Math.abs(a.total - Math.min(a.base + a.centrifugal + a.vacuum, IG.maxTotalDeg)) < 1e-12,
+    `breakdown ${a.base} + ${a.centrifugal} + ${a.vacuum} != total ${a.total}`);
+  assert.ok(Math.abs(a.base - IG.baseDeg) < 1e-12, 'the breakdown does not name the base advance');
+  assert.ok(Math.abs(a.centrifugal - centrifugalAdvance(1600)) < 1e-12, 'the centrifugal term is not the curve');
+  assert.ok(Math.abs(a.vacuum - vacuumAdvance(manifoldVacuum(1600, 55))) < 1e-12, 'the vacuum term is not the curve over the manifold');
+  assert.equal(a.rpm, 1600);
+  assert.equal(a.throttle, 55);
+  // part throttle at low rpm is the vacuum corner; wide open at the ceiling is not
+  const part = at(900, 15);
+  const wot = at(4000, 100);
+  assert.ok(part.vacuum > wot.vacuum, `vacuum advance part throttle ${part.vacuum} vs WOT ${wot.vacuum}`);
+  assert.equal(wot.vacuum, 0, 'wide-open throttle still carries vacuum advance');
+  assert.ok(wot.centrifugal > 0, 'the rpm ceiling carries no centrifugal advance');
+  assert.ok(part.vacuumKpa > IG.vacuum.fullKpa, `part-throttle vacuum ${part.vacuumKpa} is not the high-vacuum corner`);
+  // the clamp corner is reachable on this engine too: base 14 + 18 + 12 = 44 over a
+  // 40 degree ceiling, and it has to stay inside the 60 degree pulse spacing
+  const clamped = at(IG.centri.fullRpm, 0);
+  assert.equal(clamped.total, IG.maxTotalDeg, `clamp corner ${clamped.total}`);
+  assert.ok(clamped.base + clamped.centrifugal + clamped.vacuum > clamped.total, 'the clamp marker would have nothing to say');
+});
+
+test('engine state: a load change moves the spark, never the 60 degree power pulse grid', async () => {
+  // The V12 decision this row rests on, measured before writing it: v12.0.0's own
+  // law (test/cranktrain.test.mjs above) pins the twelve `onFire` instants at
+  // [0, 60, 120, ... 660] - the power pulses of a 6-pin 60 deg crank. Row A2-G2
+  // asks for exactly that grid, so the power-pulse events stay where the crank
+  // puts them and the ignition advance moves the *spark*: the plug flash opens at
+  // powerTDC - totalAdvance and closes burnDeg after TDC. Here both halves are
+  // read from one running state, so a load change cannot quietly move one.
+  const { createEngineState } = await import('../src/engine/animation.js');
+  const st = createEngineState({ rpm: 1500, throttle: 60 });
+  const pulses = [];
+  st.onFire((cyl, at) => pulses.push({ num: cyl.num, at }));
+  st.start();
+  let travelled = 0;
+  for (let i = 0; i < 1440; i++) {
+    if (i === 200) st.setThrottle(0);
+    if (i === 260) st.setRpm(2800);
+    if (i === 340) st.setThrottle(100);
+    travelled += st.step(1 / 600);
+  }
+  const byNum = new Map();
+  for (const p of pulses) byNum.set(p.num, (byNum.get(p.num) ?? 0) + 1);
+  assert.equal(byNum.size, 12, `${byNum.size} cylinders pulsed`);
+  // The exact count each cylinder owes: the number of its own grid crossings inside
+  // the angle the crank actually travelled. A load or rpm change that doubled or
+  // skipped a pulse lands one off this number.
+  for (const c of SPEC.cylinders) {
+    const owed = travelled >= c.powerTDC ? Math.floor((travelled - c.powerTDC) / 720) + 1 : 0;
+    const boundary = Math.abs(travelled - (c.powerTDC + 720 * owed)) < 1e-6;
+    const got = byNum.get(c.num) ?? 0;
+    if (boundary) assert.ok(Math.abs(got - owed) <= 1, `cyl ${c.num}: ${got} vs ${owed} at a grid boundary`);
+    else assert.equal(got, owed, `cyl ${c.num} pulsed ${got} times over ${travelled.toFixed(1)} crank deg, owes ${owed}`);
+  }
+  const grid = SPEC.cylinders.map((c) => c.powerTDC).sort((x, y) => x - y);
+  for (const p of pulses) assert.ok(grid.includes(wrap720(p.at)), `cyl ${p.num} pulsed at ${p.at}, off the power grid`);
+  // and the spark of that same state sits `advance` degrees before the pulse
+  for (const c of SPEC.cylinders) {
+    const adv = st.advance().total;
+    const s = sparkAngle(c, st.rpm, st.throttle);
+    assert.ok(Math.abs(wrap720(pulseGap(s, c.powerTDC)) - adv) < 1e-9, `cyl ${c.num}: spark ${s} is not ${adv} deg before ${c.powerTDC}`);
+    assert.ok(adv > 0 && adv <= SPEC.ignition.maxTotalDeg && SPEC.ignition.maxTotalDeg < 60,
+      `advance ${adv} must stay inside the 60 deg pulse spacing`);
+  }
+});
+
+/** Crank degrees from `a` to `b` forward on the 720 cycle. */
+function pulseGap(a, b) {
+  return wrap720(b - a);
+}

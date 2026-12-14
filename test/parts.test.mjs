@@ -97,7 +97,7 @@ test('latheX keeps the profile on its requested side of world X (no axis flip)',
 });
 
 test('latheBank liner ring is coaxial with the bore axis', () => {
-  const linerOD = B.boreShellRadius + 0.15;
+  const linerOD = B.boreShellRadius + B.linerWallCm; // 5.45, one authority: SPEC.block.linerWallCm
   // outer-first closed profile (same pattern latheX documents)
   const prof = [
     [linerOD, B.boreStartA],

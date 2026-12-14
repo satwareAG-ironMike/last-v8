@@ -12,11 +12,13 @@ import {
   valveSeatPoint, camAxisPoint,
 } from '../engine/timing.js';
 import { latheX } from './parts.js';
-import { extrude, alignX, alignYTo, sprocketGeometry, springGeometry } from './primitives.js';
+import { extrude, alignX, alignYTo, chainSprocketGeometry, springGeometry } from './primitives.js';
+import { bandIndexOf, bandCentreX, chainLayout, gapCutR, tipRadius } from '../engine/drive.js';
 
 const H = SPEC.head;
 const V = SPEC.valves;
 const CAM = SPEC.cam;
+const CH = SPEC.chain;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const valves = ['intake', 'exhaust'];
@@ -42,8 +44,14 @@ function lobeShape(valve, idx) {
   const shape = new THREE.Shape();
   // Sampling runs forward FROM the nose, so vertex 0 is the machined nose tip:
   // the outline's max-radius vertex lands exactly on the index azimuth.
-  for (let i = 0; i < 180; i++) {
-    const alpha = i * 2;
+  // 360 steps, not the 180 (2 cam deg) the cosine bump was cut at: the ground
+  // flank's contact normal swings against the polar angle (timing.js
+  // lobeContactAzimuth), so a 2 deg chord sags 0.0406 cm under the follower
+  // plane near half flank - measured by test/valvetrain.test.mjs A1-G6 before
+  // this line changed. At 1 deg the drawn mesh holds the published plane
+  // inside a smaller gap (its audit prints the worst one each run).
+  for (let i = 0; i < 360; i++) {
+    const alpha = i;
     const az = idx + alpha;
     const r = lobeProfileRadius(valve, signedAngle(alpha));
     const u = -r * Math.cos(az * DEG);
@@ -57,7 +65,7 @@ function lobeShape(valve, idx) {
 
 /** Lobe solid baked in cam-group local coords, centred on its crank station. */
 function lobeSolid(cyl, valve) {
-  const g = extrude(lobeShape(valve, lobeIndexAngle(cyl, valve)), H.camLobeWidth, { bevel: 0.12, bevelSegments: 2 });
+  const g = extrude(lobeShape(valve, lobeIndexAngle(cyl, valve)), H.camLobeWidth, { bevel: 0 });
   alignX(g);
   // same bbox-recentre discipline as the crank webs: land the measured centre on the station
   g.computeBoundingBox();
@@ -66,7 +74,7 @@ function lobeSolid(cyl, valve) {
   return g;
 }
 
-function buildCam(bank, valve, bandX, materials) {
+function buildCam(bank, valve, bandIndex, materials) {
   const name = `cam-${bank}-${valve}`;
   const cam = new THREE.Group();
   cam.name = name;
@@ -84,9 +92,17 @@ function buildCam(bank, valve, bandX, materials) {
     return m;
   };
 
-  put(`camshaft-${bank}-${valve}`, latheX(solidX(H.camJournalRadius, CAM.journalAft, CAM.journalFore), 40), materials.camShaft, 'camshaft');
-  for (const bx of CAM.bearings)
-    put(`bearing-${bank}-${valve}-${bx}`, latheX(solidX(CAM.bearingR, bx - CAM.bearingHalf, bx + CAM.bearingHalf), 32), materials.camShaft, 'cam bearing journal');
+  // A1-G7 derived for V12 (issue #125): this shaft carries NO bearing collar. The
+  // continuous 1.75 journal is the bearing surface at all 9 published stations - the
+  // head's split tunnel carries a replaceable shell bored around it (src/render/heads.js,
+  // radii from src/engine/bearings.js). A collar turned up to the 2.05 line bore fills
+  // the tunnel exactly and presses onto the 1.79 shell bore: measured on the v8 build it
+  // stood 0.000 cm from the drawn shell, i.e. shaft on shell with no 0.04 cm film
+  // (647db5d test/valvetrain.test.mjs:122-131).
+  const journal = put(`camshaft-${bank}-${valve}`, latheX(solidX(H.camJournalRadius, CAM.journalAft, CAM.journalFore), 40), materials.camShaft, 'camshaft');
+  journal.userData.bearings = CAM.bearings;
+  journal.userData.bearingHalf = CAM.bearingHalf;
+  journal.userData.shellIdR = H.camJournalRadius + SPEC.cam.bearing.oilFilm;
 
   for (const cyl of SPEC.cylinders.filter((c) => c.bank === bank)) {
     const idx = lobeIndexAngle(cyl, valve);
@@ -95,11 +111,20 @@ function buildCam(bank, valve, bandX, materials) {
     lobe.userData.noseDir = new THREE.Vector3(0, Math.sin(idx * DEG), Math.cos(idx * DEG));
   }
 
-  const sp = sprocketGeometry(CAM.sprocket.teeth, CAM.sprocket.pitchR, CAM.sprocket.toothH, CAM.sprocket.width, 0);
-  // bevels are asymmetric along the extrusion axis: land the measured bbox on the band
-  sp.computeBoundingBox();
-  sp.translate(bandX + CAM.sprocket.width / 2 - (sp.boundingBox.min.x + sp.boundingBox.max.x) / 2, 0, 0);
-  put(`cam-sprocket-${bank}-${valve}`, sp, materials.chainSteel, 'cam drive sprocket');
+  // 36-tooth cam sprocket: bored 1.75 so the continuous camshaft journal runs
+  // straight through it, CH.toothW (0.13) thick standing in the middle of its own
+  // 0.3 cm chain band, and its gap lattice clocked to the chain it actually rides
+  // (src/engine/drive.js) - not a decorative gear on the cam end. (issue #124)
+  const spK = CAM.sprocket;
+  const lay = chainLayout(bank, valve);
+  const sp = put(`cam-sprocket-${bank}-${valve}`,
+    chainSprocketGeometry(spK.teeth, spK.pitchR, tipRadius(spK.pitchR), gapCutR(), CH.toothW, spK.bore, lay.phase.cam),
+    materials.chainSteel, 'cam drive sprocket');
+  // the band this cam's chain rides, in the published band order (drive.js
+  // bandIndexOf gives the same index from the same row)
+  sp.position.x = bandCentreX(bandIndex);
+  sp.userData.chain = `cam-chain-${bank}-${valve}`;
+  sp.userData.band = spK.bands[bandIndex];
   return cam;
 }
 
@@ -159,14 +184,13 @@ export function createValvetrain(materials) {
   group.name = 'valvetrain';
 
   const cams = [];
-  const order = [
-    ['L', 'intake', CAM.sprocket.bands[0]],
-    ['L', 'exhaust', CAM.sprocket.bands[1]],
-    ['R', 'intake', CAM.sprocket.bands[2]],
-    ['R', 'exhaust', CAM.sprocket.bands[3]],
-  ];
-  for (const [bank, valve, bandX] of order) {
-    const cam = buildCam(bank, valve, bandX, materials);
+  // one cam per published chain band, in the order SPEC.cam.sprocket.bands publishes
+  const order = CAM.sprocket.bands.map((band, i) => {
+    const [bank, valve] = [['L', 'intake'], ['L', 'exhaust'], ['R', 'intake'], ['R', 'exhaust']][i];
+    return [bank, valve, i];
+  });
+  for (const [bank, valve, bandIndex] of order) {
+    const cam = buildCam(bank, valve, bandIndex, materials);
     group.add(cam);
     cams.push(cam);
   }

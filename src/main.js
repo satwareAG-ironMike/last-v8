@@ -10,12 +10,23 @@ import { createCranktrain } from './render/cranktrain.js';
 import { createValvetrain } from './render/valvetrain.js';
 import { createHeads } from './render/heads.js';
 import { createManifolds } from './render/manifolds.js';
+import { createOil } from './render/oil.js';
+import { createCoolant } from './render/coolant.js';
+import { createOhvHousing } from './render/ohv-block.js';
+import { createOhvFollowers } from './render/ohv-followers.js';
+import { createOhvCam } from './render/ohv-cam.js';
+import { createOhvDrive } from './render/ohv-drive.js';
+import { createOhvOil } from './render/ohv-oil.js';
+import { createOhvRockers } from './render/ohv-rockers.js';
+import { createDrive } from './render/drive.js';
+import { createPlugs } from './render/plugs.js';
 import { createStand } from './render/stand.js';
 import { createEngineState } from './engine/animation.js';
 import { createCameraRig } from './ui/cameraRig.js';
 import { createPanel } from './ui/panel.js';
 import { createViewControls } from './ui/viewControls.js';
 import { SPEC, bankOut, bankUp } from './engine/spec.js';
+import { variantFromSearch, variantEntry } from './engine/variant.js';
 
 const container = document.getElementById('viewport');
 const statusEl = document.getElementById('status');
@@ -67,9 +78,16 @@ floor.position.z = SPEC.stand.floorZ;
 floor.receiveShadow = true;
 scene.add(floor);
 
+// The page address can ask for a build - the v12 form of v8's `/?variant=ohv`
+// door (issue #8 item 2): read once at boot through engine/variant.js, with the
+// rejected word kept for the screenshot gate instead of a silent fallback. It is
+// read here, before the stand: the stand's pan-flange pinning follows the build
+// it carries (issue #163), so it must know which engine is coming.
+const variantChoice = variantFromSearch(globalThis.location?.search ?? '');
+
 // The test stand is fixed cell hardware: it goes into the scene, never into the
 // engine group, and it has no update() - the engine hangs from it.
-const stand = createStand(materials);
+const stand = createStand(materials, variantChoice.id);
 scene.add(stand.group);
 
 const engine = createBlock(materials);
@@ -87,6 +105,100 @@ const heads = createHeads(materials);
 engine.add(heads.group);
 const manifolds = createManifolds(materials);
 engine.add(manifolds.group);
+// The oil network is drawn from the routes src/engine/oil.js publishes: one solid per
+// drilling, so the ways the laws measure are the ways the inspector shows.
+const oil = createOil(materials);
+engine.add(oil.group);
+// The coolant network is drawn from the legs src/engine/coolant.js publishes: one translucent
+// cavity solid per leg, so the windows the coolant laws measure are the windows the inspector
+// shows (issue #125 slice 2M).
+const coolant = createCoolant(materials);
+engine.add(coolant.group);
+
+// The OHV variant's housing solids (slice 2N-2b): cast FOR the variant, not
+// re-cut from the DOHC drum. Dormant while the DOHC is active; setVariant
+// lights the boss, rings and retainer (issue #8 item 2, switchable variant).
+const ohvHousing = createOhvHousing(materials);
+ohvHousing.visible = false;
+engine.add(ohvHousing);
+// The drawn follower solids (slice 2N-4a): 24 buckets and 24 pushrods on the
+// lines 2N-3 publishes, posed by the same lift law the laws measure (issue #8
+// item 2). Dormant while the DOHC variant rides its own overhead buckets.
+const ohvFollowers = createOhvFollowers(materials);
+ohvFollowers.visible = false;
+engine.add(ohvFollowers);
+// The drawn 24-lobe central cam (slice 2N-4c1): the follower train's source
+// of lift, turning in the tunnel 2N-2b bored (issue #8 item 2/5).
+const ohvCam = createOhvCam(materials);
+ohvCam.group.visible = false;
+engine.add(ohvCam.group);
+// The drawn rocker levers, shafts and covers (slice 2N-4b): the bent iron on
+// the 2N-3 rows that turns rod travel into valve lift (issue #8 item 2/5).
+const ohvRockers = createOhvRockers(materials);
+ohvRockers.visible = false;
+engine.add(ohvRockers);
+// The drawn crank-to-cam chain (slice 2N-4c2): the single chain that drives
+// the central cam, in the foremost published band (issue #8 item 2/5).
+const ohvDrive = createOhvDrive(materials);
+ohvDrive.group.visible = false;
+engine.add(ohvDrive.group);
+// The drawn OHV oil ways (slice 2N-4e): the variant's wall galleries, risers
+// and feeds from src/engine/oil.js, one solid per published route under one
+// gate group (issue #8 item 2/5).
+const ohvOil = createOhvOil(materials);
+ohvOil.group.visible = false;
+engine.add(ohvOil.group);
+let activeVariant = SPEC.variants.dohc.id;
+// Out with the other build's iron (the swap-out half of the door, issue #8
+// item 2): in the OHV variant the DOHC cam carrier's family steps out - the
+// four camshafts and their buckets, the heads' cam covers, the DOHC chain
+// drive - so one build is ever on screen. The poppets, springs and retainers
+// stay: the OHV lever drives the same valves. The head casting itself is the
+// shared iron the 2N rungs declared, cam tunnels and all - the census in
+// test/variant.smoke.mjs names what hides and what stays.
+const dohcHiddenInOhv = (name) => /^bucket-cyl\d+-(intake|exhaust)$/.test(name)
+  || /^cam-cover-[LR]-(intake|exhaust)$/.test(name)
+  // issue #163: the OHV build draws its own sump iron off the ohv-housing unit
+  // (ohv-pan/ohv-pan-plug/ohv-pump/ohv-pickup), so the DOHC pan, plug, pump and
+  // pickup - hung on the DOHC rail plane and standing inside the variant boss -
+  // go out with the other build's hardware.
+  || /^(oil-pan|pan-plug|oil-pump|oil-pickup)$/.test(name);
+function setVariant(id) {
+  const row = variantEntry(id);
+  activeVariant = id;
+  // the id plate speaks from the published row, never from a remembered word:
+  // an OHV build shown as "DOHC" is the artifact-honesty failure release.test
+  // exists to catch, one level below the version stamp.
+  const badgeEl = document.getElementById('badge');
+  if (badgeEl) badgeEl.textContent = `60 DEG V12 ${row.badgeWord} - MULE 01`;
+  const ohv = id === SPEC.variants.ohv.id;
+  ohvHousing.visible = ohv;
+  ohvFollowers.visible = ohv;
+  ohvCam.group.visible = ohv;
+  ohvRockers.visible = ohv;
+  ohvDrive.group.visible = ohv;
+  ohvOil.group.visible = ohv;
+  drive.group.visible = !ohv;
+  for (const cam of valvetrain.cams) cam.visible = !ohv; // the 4 DOHC cam groups: journal, lobes, sprocket
+  valvetrain.group.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
+  heads.group.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
+  engine.traverse((m) => { if (dohcHiddenInOhv(m.name)) m.visible = !ohv; });
+  return activeVariant;
+}
+// The page address asked for a build (read above, before the stand) - apply it
+// now that every unit setVariant toggles actually exists.
+// The cam drive lives in the same graph as the sprockets it engages, so one clock
+// poses both: src/engine/drive.js is the only source of either path.
+const drive = createDrive(materials);
+engine.add(drive.group);
+// The page address asked for a build - apply it now that every gated unit exists.
+setVariant(variantChoice.id);
+// The twelve plugs are their own assembly, not head internals: they are service parts
+// threaded into the bored bosses src/render/heads.js casts on every cylinder axis
+// (issue #119), so they leave with that head in the teardown and each carries its own
+// additive tip.
+const plugs = createPlugs(materials);
+engine.add(plugs.group);
 
 // The camera and its rig. The pose is NOT written here: SPEC.view carries the
 // swept boot framing (engine, manifolds and the whole test stand uncropped in a
@@ -223,6 +335,20 @@ function loop() {
   state.step(dt);
   cranktrain.update(state.theta);
   valvetrain.update(state.theta);
+  drive.update(state.theta); // every link re-seats in the gap its sprocket turns to
+  // The tips read the live advance law rather than a copy of it: `advance().total` is
+  // the same clamped centrifugal + vacuum number the HUD prints, so a spark that
+  // lights here and a number on the dial cannot drift apart.
+  plugs.update(state.theta, state.advance().total);
+  // the OHV followers ride the same clock: the group re-reads the published
+  // lift law for every bucket and pushrod, so the drawn travel and the laws
+  // cannot drift apart
+  if (activeVariant === SPEC.variants.ohv.id) {
+    ohvCam.update(state.theta);
+    ohvFollowers.userData.setLift(state.theta);
+    ohvRockers.userData.setLift(state.theta);
+    ohvDrive.update(state.theta); // the single chain re-seats off the same solved frame
+  }
   const w = readKeys();
   if (w.fwd || w.strafe || w.rise) rig.walk(w, dt); // held keys walk every frame
   view.update(dt); // eases the exploded view and keeps the section on the hoisted engine
@@ -296,7 +422,7 @@ function grabFrame() {
 }
 
 window.__v12 = {
-  version: 'v12.0.0',
+  version: 'v12.1.0',
   SPEC,
   bankOut,
   bankUp,
@@ -309,13 +435,18 @@ window.__v12 = {
   engine,
   cranktrain,
   valvetrain,
+  drive,
   heads,
   manifolds,
+  plugs,
   stand,
   state,
   view,
   start: () => state.start(),
   stop: () => state.stop(),
+  setVariant,
+  variant: () => activeVariant,
+  variantRejected: () => variantChoice.rejected,
   setRpm: (v) => state.setRpm(v),
   setSlowmo: (f) => state.setSlowmo(f),
   orbitBy: (dx, dy) => rig.orbit(dx, dy),

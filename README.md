@@ -63,17 +63,20 @@ lives):
 | Tool errors | 8 of 410 - path-guard rejections and one ssh timeout, none changed an outcome |
 | Result | the V12 engine and controls, ledger rows G8..G13, release v12.0.0 prepared |
 
-And the artifact itself, measured on this tree (the `v12` branch), each row
-pointing at the gate that earned it:
+And the artifact itself, measured at the `v12.0.0` cut (GATES.md row G12's recorded
+run - `tests 111 pass 111 fail 0`), each row pointing at the gate that earned it:
+71736ed (docs(v12-2k): README publishes the counts the recorded runs measured)
 
 | Metric | Value |
 |---|---|
-| Unit tests | 111 pass / 0 fail (`npm test`, `test/v12.test.mjs` + `test/release.test.mjs` are new) |
-| Boot frame | 2235 draw calls, 1280x713, 0 console errors (G9) |
-| PART INSPECTION menu | 187 parts, equal to the count the scene publishes (G10) |
-| Teardown | 149 members separated by the published table, nothing under the floor law (G10) |
-| Materials | 1118 meshes, 31 families, 1173 texture maps, all canvas (G11) |
-| Evidence | `GATES.md` rows G1..G16 (27 rows), recomputable gate-sigs |
+| Unit tests | 150 tests / 144 pass / 0 fail / 6 todo (`npm test`; every todo clause prints what blocks it) |
+| Boot frame | 3567 draw calls, 1280x713, 0 console errors (`npm run smoke`, G9) |
+| PART INSPECTION menu | 281 parts, equal to the 281 menu entries the scene publishes, 12 of them spark plugs (`node --test test/view.test.mjs`, G10) |
+| Teardown | 219 members hoisted 34.251 cm by the published table, nothing under the floor law (`node test/screenshots.mjs`, G10) |
+| Materials | 1790 meshes, 45 families, 1310 texture maps, all canvas (`node test/screenshots.mjs`, G11) |
+| Spark | 12 of 12 in assembled, 12 of 12 in exploded and 6 of 12 in cutaway (the section keeps one bank whole) - plug tips changing the frame at their own crank instant (`node test/screenshots.mjs`, row P2-G3) |
+| OHV census | 24/24 lifters and pushrods, 24 rockers, 2 covers, 35 oil ways, 12 plug tips lit at their spark instants, the replaced DOHC family (24 buckets / 4 cam groups / 4 cam covers) hidden, the shared poppet iron kept (`node test/screenshots.mjs`, row P2-G3, measured at slice 2N-5) |
+| Evidence | `GATES.md` rows G1..G16 plus the ten Phase-2 rows, 32 of the 35 rows that declare a gate-sig recompute, of 37 indexed rows (`node scripts/ledger-audit.mjs`) |
 
 ## Run it
 
@@ -84,6 +87,13 @@ npm run serve            # http://127.0.0.1:8089/  (port as first argument: npm 
 
 `scripts/serve.mjs` is a dependency-free static server with the repo root as web
 root and `/` mapped to `public/index.html`. Open the URL in any WebGL2 browser.
+
+The address can ask for a build: `?variant=ohv` opens the OHV small-block -
+one central 24-lobe cam on the V bisector, its chain off the crank, lifters on
+their offset-and-lean bores, pushrods and rockers under covers - and the door
+answers an unpublished id with the default build plus the rejected word
+(`src/engine/variant.js`; `test/variant.test.mjs` and `test/variant.smoke.mjs`
+gate both halves).
 
 ## Controls
 
@@ -97,7 +107,7 @@ HUD top left:
 | `Slow motion` | 1x, 1/4, 1/10, 1/50 - a time factor on the animation, never on the kinematics |
 | `CUTAWAY` | one plane through the crank axis; the camera always stands on the side that gets removed |
 | `EXPLODED` / `ASSEMBLE` | a chain teardown along each family's own build axis, and its exact inverse |
-| `Part inspection` | menu built from the 187 inspectable members the scene itself publishes, plus `INSPECT`, `CLEAR` |
+| `Part inspection` | menu built from every inspectable member the scene publishes (354 with the OHV hardware on this head, measured by the controls gate), plus `INSPECT`, `CLEAR` |
 | `RESET CAMERA` | back to the published home pose (`SPEC.view`) |
 
 Viewport:
@@ -123,9 +133,10 @@ walking under the plate is structurally impossible rather than unlucky.
 | Authority | `src/engine/spec.js` | every published dimension: the six-station row the whole engine derives from, banks at az -30 / +30 (60 deg V), six pins 60 deg apart with twin side-by-side rods, seven main bearings, stroke 8.0 cm, rod 14.5 cm, stand geometry, home view |
 | Authority | `src/engine/timing.js` | firing order re-derived from the throws as 1-6-5-10-9-2-4-3-8-7-12-11, 60 degrees apart, the four-stroke sequence per cylinder, cam lobe profiles and valve lift |
 | Authority | `src/engine/animation.js` | `state.theta` (crank angle), `state.rpm` (`RPM_MIN` 0 / `RPM_MAX` 4000), slow-motion factor |
+| Authority | `src/engine/drive.js` | the cam chain path as pure math: the one pitch both published sprockets share, the tooth polygon the rollers seat on, the whole-tooth wraps and whole-link spans, the engagement that re-seats every link as the sprockets turn |
 | Authority | `src/engine/view.js` | the view law as pure math: cutaway plane from the published home pose, explode directions from real assembly axes, part-bank reading - no DOM, no per-part magic number |
-| Plumbing | `src/ui/viewControls.js` | applies that law to the live scene graph: the member table (149 members the teardown table separates, 187 inspectable), the mount hardware, and the published `state()` - including `frameRange`, what an inspection asked the rig to stand at |
-| Renderer | `src/render/*.js` | block, heads, cranktrain, valvetrain, manifolds (6-into-1 headers, plenum, rail), stand, materials - all procedural |
+| Plumbing | `src/ui/viewControls.js` | applies that law to the live scene graph: the member table (every named member the assembly publishes - the menu size is `inspectables().length`, the separated count the teardown table claims, both measured live), the mount hardware, and the published `state()` - including `frameRange`, what an inspection asked the rig to stand at |
+| Renderer | `src/render/*.js` | block, heads, cranktrain, valvetrain, drive (4 roller chains in their bands), manifolds (6-into-1 headers, plenum, rail), stand, materials - all procedural |
 | UI | `src/ui/cameraRig.js`, `src/ui/panel.js`, `src/main.js` | camera goal-damping and the control surface |
 
 The renderer is driven from one number: the crank angle. `cranktrain.update(deg)` and
@@ -160,8 +171,9 @@ label that disagrees with the geometry cannot exist.
 
 | Command | Gate |
 |---|---|
-| `npm test` | the unit gates: V12 architecture, kinematics, timing, heads, manifolds, stand, camera rig, view controls, release identity - 111 tests |
+| `npm test` | the unit gates: V12 architecture, kinematics, timing, ignition, heads, plugs, manifolds, stand, camera rig, view controls, oil, release identity, ledger self-check. The suite prints its own `tests` / `pass` / `fail` / `todo` counts, and `scripts/ledger-run.sh` puts them in the `RECORD` line of every recorded run - this table names the gate, not a copy of that output. The laws still declared `todo` are the open half of GATES.md rows P2-G2 / A2-G2 |
 | `npm run smoke` | the page loads in headless Chromium with zero console errors and a rendered WebGL frame (G9) |
+71736ed (docs(v12-2k): README publishes the counts the recorded runs measured)
 | `node test/controls.smoke.mjs` | G10: every control driven through real CDP mouse/key events (V8 row: G6) |
 | `node test/screenshots.mjs` | G11: the rendered assembly measured against the authorities at 8 pinned crank angles; writes `shots/` (V8 row: G7) |
 | `node scripts/ledger-audit.mjs` | recomputes every `gate-sig` from the recipe and resolves every cited `output-sha256` to the file it names |

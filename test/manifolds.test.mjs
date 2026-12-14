@@ -324,7 +324,7 @@ test('pipework never enters the cam sweep, the crankcase rotating bay or a bore 
   const { group } = build();
   const OD = SPEC.block.caseOuterRadius; // 11.6: the crankcase barrel the counterweights swing inside
   const xBay = 26.5; // block casting x extent (measured): the rotating bay lives inside it
-  const linerOD = SPEC.block.boreShellRadius + 0.15; // 5.45: the liner OD pressed into the wall columns
+  const linerOD = SPEC.block.boreShellRadius + SPEC.block.linerWallCm; // 5.45: pressed into the wall columns
   const camNeed = SPEC.head.camJournalRadius + SPEC.valves.maxLift + 1.5; // journal + nose + air
   let minCam = Infinity, atCam = null, minCase = Infinity, atCase = Infinity, minBore = Infinity, atBore = null;
   let caseX = 0, boreOut = 0;

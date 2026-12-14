@@ -20,7 +20,7 @@ import { SPEC, panWallHalfWidth, panRailPlane, endDiscFaceX } from '../src/engin
 import { createBlock } from '../src/render/block.js';
 import { createCranktrain } from '../src/render/cranktrain.js';
 import { createManifolds } from '../src/render/manifolds.js';
-import { createStand, standSpecs, standBolts } from '../src/render/stand.js';
+import { createStand, standSpecs, standBolts, standInterfaces } from '../src/render/stand.js';
 import {
   boxTriangleWorst, engineTriangles, strutTriangleWorst, triDistance,
 } from './support/engine-triangles.mjs';
@@ -582,4 +582,94 @@ test('the frame stays in the measured free lanes: it never reaches up beside the
     assert.ok(depthToBox(bed.bb, br.a) >= 0.1, `${br.name} foot is not buried in the bed rail`);
     assert.ok(depthToBox(post.bb, br.b) >= 0.1, `${br.name} head is not buried in the mount post`);
   }
+});
+
+// ---- issue #163: the stand contact law on the variant flange lane ----
+// The stand grips the pan flange; #16 moved that flange for the OHV build to
+// ohvPanDatum() (rail -13.55 / flange -13.10 in the same 3.1996 lane) and the
+// merged tree still pinned every stand interface on the DOHC rail plane -11.60.
+// The variant build therefore owes stand rails/feet gripping the variant plane.
+// The DOHC rows above are the byte-stable half; this law builds the stand with
+// the variant id and measures it against the drawn variant casting.
+test('issue #163: the OHV build re-pins its stand contacts on the variant pan datum', async () => {
+  const { ohvPanDatum } = await import('../src/engine/ohv.js');
+  const pan = ohvPanDatum();
+  const I = standInterfaces('ohv');
+  const I0 = standInterfaces();
+  assert.ok(I.railZ < I0.railZ,
+    `the variant stand still grips the DOHC rail plane z ${I0.railZ.toFixed(2)}; the OHV flange lane stands at the datum rail ${pan.panRailZ.toFixed(2)} / flange ${pan.panFlangeZ.toFixed(2)} - the pinning must follow the casting (issue #163)`);
+  assert.ok(Math.abs(I.railZ - pan.panRailZ) < 1e-9,
+    `the variant bearing plane ${I.railZ.toFixed(4)} must be ohvPanDatum().panRailZ ${pan.panRailZ.toFixed(4)}`);
+  assert.ok(Math.abs(I.panWall - (pan.halfWidthCm - B.panInset)) < 1e-9,
+    `the variant clamp wall ${I.panWall.toFixed(4)} must be the datum lane ${pan.halfWidthCm.toFixed(4)} minus the pan inset ${B.panInset}`);
+  const padThk = (panRailPlane() + S.bite) - S.padZ0; // today's own plate depth, 1.1
+  assert.ok(Math.abs(I.padZ1 - (pan.panRailZ + S.bite)) < 1e-9,
+    `the variant pad top ${I.padZ1.toFixed(4)} must bite the variant rail by the published ${S.bite}`);
+  assert.ok(Math.abs((I.padZ1 - I.padZ0) - padThk) < 1e-9,
+    `the variant plate spans ${I.padZ1 - I.padZ0} cm; today's own plate depth is ${padThk}`);
+  for (const b of standBolts('ohv'))
+    assert.ok(Math.abs(b.p[2] - (pan.panRailZ + (S.boltZ - panRailPlane()))) < 1e-9,
+      `${b.name} crosses z ${b.p[2]}, the variant rail at today's own clamp depth below the rail (${(S.boltZ - panRailPlane()).toFixed(2)}) is ${pan.panRailZ + S.boltZ - panRailPlane()}`);
+  // the casting the variant stand actually grips, drawn:
+  const fakeMats = new Proxy({}, { get: (_t, n) => ({ name: String(n) }) });
+  const housing = (await import('../src/render/ohv-block.js')).createOhvHousing(fakeMats);
+  housing.updateMatrixWorld(true, true);
+  const need = (name) => {
+    const o = housing.getObjectByName(name);
+    assert.ok(o, `the OHV housing draws no ${name} for the stand to grip (issue #163)`);
+    return worldAABB(o);
+  };
+  const skirt = need('ohv-skirt');
+  const vpan = need('ohv-pan');
+  const vplug = need('ohv-pan-plug');
+  const irons = housing.children.filter((o) => o.isMesh).map((o) => worldAABB(o));
+  const specs = standSpecs('ohv');
+  for (const p of specs.filter((m) => m.kind === 'pad')) {
+    const bb = p.bb;
+    const sgn = bb[2] > 0 ? 1 : -1;
+    const biteZ = bb[5] - skirt[4];
+    assert.ok(Math.abs(biteZ - S.bite) < 1e-3,
+      `${p.name} bites the drawn variant skirt at z ${skirt[4].toFixed(2)} by ${biteZ.toFixed(4)} cm, design ${S.bite}`);
+    const inboard = sgn > 0 ? bb[2] : bb[3];
+    const biteY = Math.abs(vpan[sgn > 0 ? 3 : 2]) - Math.abs(inboard);
+    assert.ok(Math.abs(biteY - S.bite) < 1e-3,
+      `${p.name} bites the variant pan wall |y| ${Math.abs(vpan[sgn > 0 ? 2 : 3]).toFixed(4)} by ${biteY.toFixed(4)} cm, design ${S.bite}`);
+    assert.ok(bb[0] >= skirt[0] - EPS && bb[1] <= skirt[1] + EPS,
+      `${p.name} x ${fmt([bb[0], bb[1]])} is not inside the variant skirt ${fmt([skirt[0], skirt[1]])}`);
+    const areaWall = Math.max(0, overlapSpan(bb, vpan, 0)) * Math.max(0, overlapSpan(bb, vpan, 2));
+    assert.ok(areaWall >= 1.5, `${p.name} bears on the variant pan wall over only ${areaWall.toFixed(2)} cm^2`);
+    const areaSkirt = Math.max(0, overlapSpan(bb, skirt, 0)) * Math.max(0, overlapSpan(bb, skirt, 1));
+    assert.ok(areaSkirt >= 0.5, `${p.name} butts under the variant skirt over only ${areaSkirt.toFixed(2)} cm^2`);
+    assert.ok(aabbDistance(bb, vplug) >= S.minAir, `${p.name} sits on the variant drain plug ${fmt(vplug)}`);
+  }
+  for (const b of standBolts('ohv')) {
+    const tip = b.p.map((v, k) => v - b.dir[k] * b.shaftL);
+    const dTip = depthToBox(vpan, tip);
+    assert.ok(dTip >= 0.3 && dTip <= 1.5,
+      `${b.name} tip ${fmt(tip)} reaches ${dTip.toFixed(2)} cm into the variant pan wall, 0.3..1.5 owed`);
+  }
+  // feet and load path survive the drop: nothing below the floor, floor carried by the frame
+  for (const m of specs) {
+    const bb = memberBox(m);
+    assert.ok(bb[4] >= S.floorZ - EPS, `${m.name} reaches z ${bb[4].toFixed(2)} below the floor`);
+    if (MOUNT_KINDS.has(m.kind)) continue;
+    for (const ib of irons) {
+      const d = m.kind === 'brace' ? segBoxDistance(m.a, m.b, ib, m.r) : aabbDistance(bb, ib);
+      assert.ok(d >= S.minAir - 1e-9,
+        `${m.name} (${m.kind}) comes within ${d.toFixed(2)} cm of variant iron ${fmt(ib)}, ${S.minAir} owed`);
+    }
+  }
+  const lowest = Math.min(...specs.map((m) => memberBox(m)[4]));
+  assert.ok(Math.abs(lowest - S.floorZ) < EPS, 'the variant stand still stands on the cell floor');
+  for (const br of specs.filter((m) => m.kind === 'brace')) {
+    const post = specs.find((m) => m.kind === 'post' && Math.sign(m.bb[2]) === Math.sign(br.b[1]) &&
+      br.b[0] >= m.bb[0] && br.b[0] <= m.bb[1]);
+    assert.ok(post && depthToBox(post.bb, br.b) >= 0.1,
+      `${br.name} head ${fmt(br.b)} is not buried in the variant mount post ${post ? fmt(post.bb) : '(none)'}`);
+  }
+  // the byte-stable half: the default build still pins on the DOHC planes exactly as the rows above measured
+  assert.ok(Math.abs(I0.railZ - panRailPlane()) < 1e-12 && Math.abs(I0.padZ1 - (panRailPlane() + S.bite)) < 1e-12,
+    'the DOHC stand interfaces moved while wiring the variant pin - the DOHC build is byte-stable or this law fails');
+  assert.equal(standBolts()[0].p[2], S.boltZ, 'the DOHC clamp bolt line moved');
+  console.log(`issue #163 stand pin: variant rail ${pan.panRailZ.toFixed(2)} / wall ${I.panWall.toFixed(4)}, pad top ${I.padZ1.toFixed(2)} biting the drawn skirt z ${skirt[4].toFixed(2)}, bolts z ${(pan.panRailZ + S.boltZ - panRailPlane()).toFixed(2)} buried in the variant pan wall (DOHC row unchanged at rail ${I0.railZ} pad top ${I0.padZ1})`);
 });

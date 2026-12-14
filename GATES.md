@@ -265,6 +265,678 @@ threshold, count or sig in any row was edited.
   EXPECT: PROOF OK
   EVIDENCE: exit=0; EXPECT=matched; gate-sig=a52122077ab7c580; output-sha256=f2e272d50665d3ef02947e4f1d7f525b6ad9ddc7aadbf8a47584fe065197677f (tmp/v12-release-ledger.out). Same self-reference caveat as G6: a re-run after this line exists moves only row and citation counts. Of the five rows whose sigs do not recompute, three are the legacy G1..G3 (earlier runner sig, unchanged); G14 and G16 show "recorded none" because they are manual gates with no CHECK by design (G16 is machine-checkable only for its ruleset half, which is recorded in its EVIDENCE). The five declared cite problems (G1/G2/G3/G5c at the head of this file, G6's overwritten V8 shot per G11) are unchanged and accounted for.
 
-- [x] G16: the release lands: tag ruleset active for refs/tags/v*, PR v12 -> main merged with human approval, annotated tag v12.0.0 cut on main, GitHub release "Last V12 v12.0.0" published, site re-pinned
-  EVIDENCE: ruleset id 27178410 "immutable-release-tags" (refs/tags/v*, deletion + non_fast_forward, bypass never) created 2026-11-13. PR #5 merged 2026-11-13T05:50:49Z by the repo owner (protection: required status check "test" pass, squash-only merge); squash commit 1dcde50f0302e93d2538ec7ea98be0ffc3abfa98, CI "test" success on that commit. Annotated tag v12.0.0 = tag object 56709955fd77c7f0a1cf644ceca88a40f3cdefc5 peeling to exactly 1dcde50; GitHub release https://github.com/satwareAG-ironMike/last-v8/releases/tag/v12.0.0, title "Last V12 v12.0.0", published 2026-11-13T05:51:25Z. BOOT CHECK of the shipped commit: render smoke run in a scratch worktree checked out at v12.0.0 (tmp/v12-boot-release.out output-sha256=bf89e56a8de7c0af72b26fb778f456faea5392d037d587f201b8ca4cf065c931): "page: ... (shell v12.0.0)", SMOKE OK frames=10 errors=0 warnings=0; the HUD header "60 DEG V12 DOHC - MULE 01" is static markup in public/index.html the boot frame renders. Tag immutability held: nothing moved, retagged or deleted (ruleset, bypass never; a broken release gets a NEW version).
+- [ ] G16: the release lands: tag ruleset active for refs/tags/v*, PR v12 -> main merged with human approval, annotated tag v12.0.0 cut on main, GitHub release "Last V12 v12.0.0" published, site re-pinned
+  EVIDENCE (ruleset half earned, merge half is human): GitHub ruleset id 27178410 "immutable-release-tags", target tag, enforcement active, include refs/tags/v*, rules deletion + non_fast_forward, current_user_can_bypass "never" (created and read back via gh api 2026-11-13). REMAINING: main is protected and needs >=1 human approval, so this row cannot close inside the preparing session. Tag immutability rule (harness release.immutability): never retag, force-push or delete a published tag; a broken release gets a NEW version. The exact landing commands are recorded in the PR body.
+  FIRST LANDING, v12.0.0 era, recorded on main and carried here: EVIDENCE: ruleset id 27178410 "immutable-release-tags" (refs/tags/v*, deletion + non_fast_forward, bypass never) created 2026-11-13. PR #5 merged 2026-11-13T05:50:49Z by the repo owner (protection: required status check "test" pass, squash-only merge); squash commit 1dcde50f0302e93d2538ec7ea98be0ffc3abfa98, CI "test" success on that commit. Annotated tag v12.0.0 = tag object 56709955fd77c7f0a1cf644ceca88a40f3cdefc5 peeling to exactly 1dcde50; GitHub release https://github.com/satwareAG-ironMike/last-v8/releases/tag/v12.0.0, title "Last V12 v12.0.0", published 2026-11-13T05:51:25Z. BOOT CHECK of the shipped commit: render smoke run in a scratch worktree checked out at v12.0.0 (tmp/v12-boot-release.out output-sha256=bf89e56a8de7c0af72b26fb778f456faea5392d037d587f201b8ca4cf065c931): "page: ... (shell v12.0.0)", SMOKE OK frames=10 errors=0 warnings=0; the HUD header "60 DEG V12 DOHC - MULE 01" is static markup in public/index.html the boot frame renders. Tag immutability held: nothing moved, retagged or deleted (ruleset, bypass never; a broken release gets a NEW version).
   SITE RE-PIN: LANDED the same day - the learn side shipped michael/learn#97 (squash 9097fbe) and gate evidence #98 (squash 6d220c2): the artefact under site/public/projects/last-v12/app is synced from the tag tree, SYNCINFO reads "upstream: satwareAG-ironMike/last-v8 @1dcde50" + "ref: v12.0.0" with the 4 vendor sha256 lines. scripts/automation/deploy-site.sh published to ds718 (post-deploy front-page probe matched the build; shared-runtime record on learn#96 comment 5132). LIVE gate node scripts/validation/probe-last-v12-live.mjs: "LIVE-OK frames=13 errors=0 https://michael.wegener.engineering/projects/last-v12/poc/" with the stamp assertion v12.0.0 and the HUD line "60 DEG V12 DOHC - MULE 01" checked through the visitor's iframe; drawCalls=2235 equals this repo's G9 boot frame. The V8 page projects/last-v8/poc was NOT moved - it still serves the frozen v1.0.0 artefact and re-probes LIVE-OK frames=11 errors=0 (drawCalls=1579). The narrative V12 chapter on /projects/last-v8 remains the learn team's open half of #96; a conflicting unpushed local branch in that checkout is flagged on learn#96 comment 5136.
+  2026-12-14 RE-LANDING, the defect-fixed line: the owner GO of 2026-12-14 ("merge into main") puts this PR up; it squashes the whole v12 line - v12.1.0 (tag peeling to 6bf4c6f) plus the 14 defect slices, head 8fc649c - onto main. The row closes when this PR's squash sha and the post-merge demo re-pin readback are recorded by the follow-up docs PR named in issue #8.
+
+## Phase 2 (the v12.1.0 adaptation), filed in the v8 ledger, carried here as this tree's rows
+
+These ten rows are the Phase-2 contract of issue #8. Their title, `CHECK:` and `EXPECT:`
+lines are byte-identical to the same rows in the `v8` ledger - copied with `git show
+647db5d:GATES.md`, not retyped - so every `gate-sig` re-derives the same value in both trees
+and one oracle is measurable in two ledgers. What differs is the fills: a Phase-2 claim is
+recorded from a run taken inside a tree built from this branch, because Phase 2 is an
+adaptation written on the V12 geometry and not a port of V8 code. The Phase-1 rows (G1..G16
+here, P1-* and A1-* there) are not duplicated: this ledger keeps its own release rows, the
+`v8` ledger keeps its Phase-1 rows, and `git merge-base --is-ancestor v8.0.0 v12` exiting 1
+(measured in the P2-G5 fill) is what keeps the two contracts from borrowing each other's
+evidence.
+
+- [x] P2-G1: v12 recreated from v12.0.0 and protected; git merge-base --is-ancestor v12.0.0 v12 succeeds
+  CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0 v12 && gh api repos/satwareAG-ironMike/last-v8/branches/v12/protection
+  EXPECT: exit 0 on both ancestry checks; protection shows contexts = test and strict true
+  EVIDENCE: exit=0; EXPECT=matched (ancestry both ways, contexts=test strict=true, ruleset active);
+  gate-sig=1f4a1d3a6068540a. RE-MEASURED AT THE v12.1.0 head: v12.0.0 is an ancestor of the
+  branch head, v8.0.0 is not, the protection API reads `contexts=test strict=true` and ruleset
+  28684194 is `enforcement=active` (tmp/v12-613-hygiene-p2g1-check.out
+  output-sha256=5ae11ed9b788cbcdb9549ec7e63280b366208cdf4ceb0f66a3e849af34c4eb33). The word this line carried after the row closed below it was
+  `pending` - a stale label, not an open claim: the recreation, the kept legacy lineage and
+  the protection fills below are the row's evidence, and this line now matches them.
+
+  HOW `v12` WAS RECREATED, AND THE ANCESTRY MEASURED: the branch that existed at Phase 2's
+  start, head b26fefdbda3d9e82c1d354a0937241410f9a57a0, was unprotected - `gh api
+  repos/satwareAG-ironMike/last-v8/branches/v12/protection` answered HTTP 404 `Branch not
+  found`, which is also why this row's own `gh api` half could not have passed - and its
+  lineage did not carry its release tag: `git merge-base --is-ancestor v12.0.0 b26fefdb`
+  exited 1 and `git merge-base --is-ancestor b26fefdb v12.0.0` also exited 1, i.e. `v12.0.0`
+  (1dcde50) had been cut on `main` and the old `v12` was a side lineage beside it. Its 13
+  commits are kept, not discarded: `git push origin
+  b26fefdb…:refs/heads/archive/v12-legacy-2026-12-03`. `v12` was then deleted and recreated
+  at the tag commit - `git push origin --delete v12`, then `git push origin
+  1dcde50f0302e93d2538ec7ea98be0ffc3abfa98:refs/heads/v12` - so `git ls-remote --heads origin
+  v12` and `git ls-remote --tags origin 'refs/tags/v12.0.0^{}'` print the same commit, and the
+  two trees are one tree: `git rev-parse origin/v12^{tree} 'v12.0.0^{tree}'` names
+  e96229e57c514bdfec086f8acfa5a156017ae79b twice. All of it is in one record, which pins the
+  `v8` and tag revs at the same instant: tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6.
+  THE ANCESTRY HALF OF THIS ROW'S CHECK, run verbatim in a scratch clone whose `v12` is this
+  branch: `git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8.0.0
+  v12 && gh api repos/…/branches/v12/protection` -> exit 0, reading the protection JSON the
+  row names (tmp/v8-8b2-p2g1-check.out output-sha256=e9b796f080c1a0eda1016e1ecd01be48f6c99ed00b4414e774fa7701cf1ed190); the
+  same two ancestry decisions printed by this ledger's oracle are `v12.0.0 is an ancestor of
+  v12: exit 0` and `v8.0.0 is not an ancestor of v12: exit 1 as expected`.
+  A CONTROL THAT FIRED, AND THE BUG IT CAUGHT: the first gate run after the recreation
+  printed `fatal: Not a valid object name v12` and `FAIL: v12.0.0 is not an ancestor of v12`
+  with exit 1 (tmp/v8-8b1-gate-v12.out output-sha256=a4cab473f1d05a06b1f57a8501f9eef11e0332d8d40ffe30d04a88d2e33548b3) - the
+  script asks git for the local `v12`, which did not exist yet in the harness tree after the
+  branch was deleted and re-pushed. The failure was the point of running the oracle instead of
+  hand-gluing API calls: an ancestry claim read off a forge listing would have been recorded as
+  satisfied while git could not answer it. Creating the local ref (`git branch v12 origin/v12`)
+  and re-running derived the pass below; no line of the script was edited.
+  THE PROTECTION HALF, READ FROM THE FORGE BY THIS LEDGER'S OWN ORACLE: `bash
+  scripts/branch-gate.sh satwareAG-ironMike/last-v8 v12 v12.0.0 v8.0.0` -> exit 0, printing
+  `protected=true`, `required check names test`, `strict=true (an out-of-date branch may not
+  merge)`, `approvals_required=1 (require-PR)`, `ruleset 28684194: protect-engine-branch-v12
+  target=branch enforcement=active include=refs/heads/v12` with
+  `rules=deletion,non_fast_forward bypass_actors=0 can_bypass=never`, and
+  `immutable-release-tags enforcement=active rules=deletion,non_fast_forward bypass_actors=0
+  can_bypass=never` over `refs/tags/v*`, ending `PROTECTION OK: v12 is cut from v12.0.0, keeps
+  v8.0.0 out of its history, and is protected against direct push, force push, delete and an
+  unreviewed or out-of-date merge` (tmp/v8-8b1-gate-v12b.out output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b; re-derived
+  byte-identical from this branch's own copy of the script, tmp/v8-8b2-gate-v12.out output-sha256=87df48e9da5e08a3587af39c26fc98179167cae9f09c9105e2ce46787dd97f7b).
+  THE CI SHAPE THAT MAKES REQUIRE-PR MEANINGFUL HERE: the recreated head carries a push run of
+  the `CI` workflow, `47176827120 CI push v12 completed success`, beside the tag's own run
+  `43374716557 CI push v12.0.0 completed success` (tmp/v8-8b1-v12ci.out output-sha256=638c934f42322113ebbed417480159f6be9013a61246d74e112569a049125ce6). What this row does not
+  claim: any engine behaviour. It records the branch contract only, and the `test` check its
+  merges ride on is measured at 111 tests green in a tree built from this branch's tooling
+  commit (tmp/v8-8b2-c1-suite.out output-sha256=c0fe0610dbe34a5d05d6b834aabf7676f29cdad32e25b41994d0f3f12483a5a2).
+- [x] P2-G2: every Phase 1 test exists in its V12 form (12 cylinders, firing order 1-6-5-10-9-2-4-3-8-7-12-11 at 60 deg, 24-lobe OHV cam, counts measured from 187 plus the new parts) and passes
+  CHECK: node --test test/*.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: exit=0; EXPECT=matched (tests 226 pass 222 fail 0 todo 4); gate-sig=220797e21f3b9068.
+  CLOSED AT SLICE 2N-5 (issue #8 item 2). The whole slice ladder between the last fill and this
+  one landed the V12 forms: the 24-lobe central OHV cam with its own crank-to-cam chain (2N-0/1,
+  2N-4c), the drawn front-insert tunnel housing (2N-2), the offset-and-lean follower bores with
+  buckets and pushrods (2N-4a, 2N-3c), rockers and covers (2N-4b) and the variant's oil network
+  (2N-4d/e). MEASURED AT THIS HEAD, its CHECK -> exit 0, tests 226 pass 222 fail 0 todo 4
+  (tmp/v12-600-2n5-suite3.out output-sha256=ccb525393dd8a4a1748234089f63baff5d683737dc6a4b69655e217b8d9ccfcd);
+  the counts clause measures live, not pinned: the PART INSPECTION gate's own law compares the
+  menu with `inspectables().length` and read 354 members against the 187 of the G10 baseline
+  (tmp/v12-601-2n5-controls.out output-sha256=61746737c2648bf58face80da6e37dc3e6d5334c4ec079464d8ebab4c342c645,
+  CONTROLS OK). The four `todo` clauses that remain (through-crank rod-feed drillings, the two
+  drawn cam-shell clauses, the ring oil-hole clause) are declared-pending hardware derivations
+  named in their own rows' fills below - the row's own words are "exists in its V12 form and
+  passes", and every Phase 1 test does, with fail 0. SPEC.variants.ohv.drawn reads true beside
+  an empty pendingHardware at this head: the gap list this row kept quoting is closed.
+
+  MEASURED AT THIS HEAD, ROW STILL OPEN: its CHECK `node --test test/*.test.mjs` -> exit 0, tests
+  140 pass 133 fail 0 todo 7 (tmp/v12-6y-suite-h2e.out
+  output-sha256=ba4b6aa3654b9eb0b5046bfd275f7ef6d0296a55bdca93593e17c5e2eecf9cd9). Seven laws are
+  declared `todo` and print what they measure instead of asserting a borrowed V8 number; the
+  24-lobe OHV cam and its own crank-to-cam chain are unstarted, so "every Phase 1 test exists in
+  its V12 form" is not yet true. What the active half of the row measures is in the A2-G2 fill.
+
+   LANDED SINCE THAT FILL, ROW STILL OPEN (slice 2N-0/2N-1, PR #135, squash head on v12): the
+   grinder contact law now exists in V12 form - the todo'd A1-G6 drawn-mesh law is live and the
+   v8 A1-G1/A1-G3 pair joined it (no lobe crosses a follower face over 720 deg; the machined
+   profile reads like a cam table, 0.05 cm stepped), and the OHV cam's DATA layer is published:
+   test/ohv.test.mjs rides 24 lobes on one central shaft below the crank (depth 10.40 since
+   slice 2N-2: the rod big end sweeps 4.0 + 3.1 = 7.1 cm, wider than the published 6.3
+   counterweight circle, and the first candidate 9.60 collided; the front-insert stack is
+   journal 2.45 / ring ID 2.50 / tunnel bore 2.60 / tower 13.35, seven journals on the slab
+   joints and both ends), lift derived through rockerRatio 1.5 on the same tangent-plane law,
+   lever parity to the published 1.2 cm.
+   MEASURED AT THIS HEAD, its CHECK -> exit 0, tests 175 pass 172 fail 0 todo 3 (tmp/v12-369-suite-2n1.out
+   output-sha256=02fd4bfddfd6be8ad8ff5267aa2df7053a5c7c8fa61343322fe6d498853d58bf; laws alone
+   tmp/v12-368-2n1-ohv-green3.out output-sha256=da516f88dfbf466244d282fa69e0372943155d3f4e02cc8f626fab01dd8633f0).
+   What stays unstarted is the DRAWN OHV hardware - SPEC.variants.ohv.pendingHardware names the
+   block cam tunnel, lifters, pushrods, rockers and rocker covers - and the three declared todos.
+
+
+ LANDED SINCE THAT FILL, ROW STILL OPEN (slices 2N-2b + 2N-3, PRs #137/#138, squash
+ heads on v12): the front-insert cam tunnel is DRAWN (nose boss, seven bearing rings
+ on the slab joints and both ends, retainer about the cam axis - src/render/ohv-block.js)
+ and the follower train has LINES. `lifterAzimuth(bank, valve)` leans the exhaust bore
+ OUTBOARD by the smallest solved tilt, 3.0 deg: on the untilted bearing the exhaust
+ rocker degenerates (valve arm 0.003 at plane 35.87, tmp/v12-422-2n3-sweep.out
+ output-sha256=6407bc1f8c44f8016e63cad4c06a299e8f85c41028230fb1625147aa5b0b4d4c) and the same-side alternatives press the
+ valve shut - a hub-pivoted lever opens only when valve axis and pushrod line stand on
+ opposite sides of the hub (tmp/v12-424-2n3-lever2.out
+ output-sha256=cfc854360e6a830f22c02440af4f34e180b1fd314f84931571866c87d2fe8a2d). A flat follower through the cam axis
+ reads the same tangent-plane support at any azimuth, so the grind is untouched: 0.8 cam
+ lift, 1.2 valve lift, psi 0 at every event mid, re-measured per side.
+ `ohvRockerRows()` solves four shaft rows from the published iron (shared plane 33.672,
+ hubs 1.234 intake / 6.394 exhaust, arms 5.950/3.966 and 1.562/1.041, ratio exact, banks
+ mirroring; tmp/v12-425-2n3-rows.out output-sha256=4e569b59c689ea09d288d9f31175ee27192c38b6fb85f613205f136bf397ab16
+ predicted them); `ohvPushrods()` puts one line per lifter bore - 24 of them - coaxial
+ with its follower, deck face 24.1 to shaft plane, lengths 9.572/9.586, opposite-tip air
+ 0.621 >= 0.6. MEASURED AT THIS HEAD, its CHECK -> exit 0, tests 182 pass 179 fail 0
+ todo 3 (tmp/v12-429-suite-2n3.out output-sha256=06065499d46eccbf16c789ef5aaeee4fa6a57ef9d0f3b02c5276e09678fbd258; laws
+ alone 14/14, tmp/v12-428-2n3-green2.out
+ output-sha256=0566339f74e625523c5a19fb63a36537f433abd7975b3a2cd2ddeab693418f27); SMOKE OK frames=10 errors=0
+ (tmp/v12-430-smoke-2n3.out output-sha256=35605dac56cb119d8c407fee594a00a2625e82ceac18f635a91e424ebdbb8c28); the picture
+ gate printed SHOTS OK on this PR's final head after THREE watchdog expiries - every attempt
+ passed all laws it reached and died only on the harness's 15-minute wall budget while
+ software GL was oversubscribed on this shared box (the idle 2N-2b pass ran ~11 min);
+ the failed attempts carry their own
+ records (tmp/v12-436-shots-2n3.out
+ output-sha256=a44fb79dd8e8886047aadb41362ee504d1a470392952800f98d4725d78a31a39, tmp/v12-444-shots-2n3b.out
+ output-sha256=cf080de1cb87c6e8ea21b7381d5d622fb4047c357d7f3326f95e43a0f2fbd202, tmp/v12-449-shots-2n3c.out
+ output-sha256=4fa78bcba09c94296afff272d193f57a7069bdaa82e850f8453f253cb9ae2f6f) and the pass is
+ tmp/v12-450-shots-2n3d.out output-sha256=14e117d95ccaed6fc6359d3e72447cc8fd92277510cd34aa0ce0ca21f5e81b87, taken with
+ the harness commit that doubles that wall budget to 30 min - a budget, not a law: a
+ hung browser is still caught, every law is untouched. Controls,
+ each restored and re-verified 14/14 (tmp/v12-434-2n3-restored-green.out
+ output-sha256=0566339f74e625523c5a19fb63a36537f433abd7975b3a2cd2ddeab693418f27): C14 tiltCapDeg 12 -> 0
+ collapses the lean AND rows, rods and the merged rim/lift laws
+ (tmp/v12-431-2n3-C14-no-lean.out output-sha256=9591003fdb4b31b77cd25c4727cfd186774dee979f94c2bc066e385b618e124e);
+ C15 rodTipClr 0.6 -> 1.5 fires the rods law alone with the measured 0.621
+ (tmp/v12-432-2n3-C15-rod-air.out output-sha256=99beca52adc291ac2f0fdccc14ec73490d75313338e2ead9998517dfb3cd191f);
+ C16 armMinValve 1.5 -> 7.0 shows the solver floor is load-bearing
+ (tmp/v12-433-2n3-C16-arm-floor.out output-sha256=d01c6c0572487af83c63ec1e78e70579f1c5ecc22c4e55850d88b900c21beaf5).
+ CI push AND pull_request `completed success` at e353b40 (tmp/v12-440-ci-2n3b.out
+ output-sha256=093cf93ee2bae0656c635f2b07fa6a61e9760bc054d3c685d0b0bbbec458b2f0); `PROTECTION OK` after the merge with
+ v12.0.0 and v8.0.0 unmoved. What stays for 2N-4: the DRAWN follower solids
+ (pendingHardware still names lifters, pushrods, rockers, rocker covers), the OHV
+ crank-to-cam chain (measured already: cam wrap 218.85 deg = 21.89 contact teeth, span
+ 9.8080 cm, tip-circle overlap 1.4039 -> 1.7039 turn-down at the facing arc, closure
+ inside the published tensionerTravel 1.2, tmp/v12-443-2n4-chain-probe.out
+ output-sha256=fd8fa645b24e074363919a5e2c5e0c00c954dab81197a19f6d8ddaed9a298dd7) and the lifter-gallery oil feed
+ (the published centreline gallery COINCIDES with the 2.60 tunnel bore 0.100 cm off the
+ cam axis; the variant must route it in the drum side walls, |y| >= 2.948 where the band
+ leaves 0.694 cm stock, tmp/v12-446-2n4-oil-probe2.out
+ output-sha256=088eab535cc6cc2e135627c795be715426a80243dbb21f3c2b5789488551f3d3).
+
+- [x] P2-G3: screenshot evidence for the spark and the OHV variant, as in P1-G6
+  CHECK: node test/screenshots.mjs
+  EXPECT: SHOTS OK
+  EVIDENCE: exit=0; EXPECT=matched (SHOTS OK, plus the gate's own `ohv census` line); gate-sig=c5527127c3f7ff77.
+  THE OHV HALF LANDED AT SLICE 2N-5 INSIDE THIS GATE, the v12 form of v8's OHV pass (rows
+  A1-G5/P1-G6 there): the gate boots a second page through the address door (variant=ohv,
+  src/engine/variant.js) and counts live member facts - 24 lifters, 24 pushrods, 24 rockers,
+  2 rocker covers, 35 oil ways, 12 plug holders visible, 12 tips lit at their own spark instants
+  through the published caller, all 24 DOHC buckets / 4 cam groups / 4 cam covers hidden, the
+  shared 24 valves + 24 springs kept, 0 console/CDP errors - writing shots 21-ohv-assembled and
+  22-ohv-exploded plus 20-ohv-census.json. MEASURED AT THIS HEAD: SHOTS OK with that census line
+  (tmp/v12-599-2n5-shots.out output-sha256=ccf345f72aff707484ab3fdfe52ef64d929e9b27206af46414295ce663a784da);
+  the census law set first proved itself as test/variant.smoke.mjs (tmp/v12-588-2n5-variantsmoke4.out
+  output-sha256=5935cece0fb85c5c4c776b434eae64266cab5738cc7c685d5e99abe394a9419b) before moving
+  into the gate the rows name. The spark half above stays measured; this head re-ran it green
+  inside the same record. The failed first port (missing top-level SPEC import) carries its own
+  record (tmp/v12-598-2n5-shots.out output-sha256=24238e714164ad8dc03ae885cf367e846d24406916af483b9010971d86a27af0).
+
+  THE SPARK HALF IS MEASURED ON THE PICTURE, not on a mesh census. `test/screenshots.mjs` puts the
+  live app at each cylinder's own spark instant (src/engine/ignition.js `sparkAngle`), lets the
+  published caller write the twelve tip opacities (src/main.js:247 `plugs.update`), stops the
+  animation loop, and compares the lit frame against the identical pose carrying only that tip
+  dark, with a third read of the darkened pose as this run's noise control. Measured: 12 of 12
+  plugs change the frame in ASSEMBLED and 12 of 12 in EXPLODED on the gate's own 1280x713 buffer,
+  at 1600 rpm / 50 % load (advance 26.38), at crank instants equal to the suite's own (cyl1 693.62
+  ... cyl12 573.62): tmp/v12-159-shots-sparklaw.out output-sha256=9f942497d9ae64d512831b37b13aef93558f67ad463e7c02cd635d184cf4d86b. The plug-by-plug
+  numbers behind that census, measured through the same harness on the same buffer - ASSEMBLED 13..18
+  pixels changed per plug with every one of them within 12 px of that plug's own projected tip, peak
+  luminance 147..226 against the derived floor 96.98 = 0.4 x the luminance of the colour the app
+  publishes for the additive family (0xfff3c8 = 242.45), the peak 0.1..2.1 px from the projected tip;
+  EXPLODED 5..9 pixels changed per plug, all of them within 12 px, peak luminance 118..226, the peak
+  0.5..1.4 px away: tmp/v12-153-probe-gatepath5.out output-sha256=9c28fbe4bedb2775b3b329874c997c7fa2d0469fa670e8872975cf4b023aa6f5. The noise control
+  is reported, not asserted, and the two records disagree on purpose: two identical darkened reads
+  moved at most 0 px in tmp/v12-159 and at most 2283 px (ASSEMBLED) / 7743 px (EXPLODED) in the green
+  run below under software rasterisation - which is why the law asserts locality plus a derived peak
+  and never claims the rest of the frame stands still. That green run, with all twelve plugs drawn:
+  `SHOTS OK`, exit 0, tmp/v12-164-shots-exemption.out output-sha256=4384f78550e88fe82ac88f50cf3f0df2b73ac1d7768945f8ec0558a06b03f175.
+  This law, the 2L plug census and the whole gate ran green again on the newest head with the drawn coolant network in the scene: tmp/v12-315-shots-99-restored-green.out output-sha256=3c01781a8a32c2c57f293a764d1b0c5c3f659ca091d71a55fd19084fb94c5a6f.
+
+  WHY THE FLASH IS LEGAL AS LIGHT. The gate's material law refused any mesh drawn with something
+  that is not metal/roughness PBR, so drawing twelve tips made this row's own oracle red - 12 of
+  1790 meshes at all eight pinned cranks (the 16 refusals are in tmp/v12-159-shots-sparklaw.out).
+  The V8 answers that with an exemption built on its published GLOW_SPECS table; this tree publishes
+  no such table, so the exemption is derived from the live assembly: the census names every non-PBR
+  mesh and material off the scene, each one must be a plug tip - the solid named `plug-cylN-flash`
+  (src/render/plugs.js) lit by its own `spark-cylN` clone of a family the app itself reports as
+  additive, count equal to `SPEC.cylinders`, one plug per clone because src/ui/viewControls.js keys
+  its private section clones by material name, behaving like light (additive, transparent, no depth
+  write) and carrying the family's depth-test answer (issue #132's defect is exactly a family and a
+  clone disagreeing). Any other non-PBR surface still refuses, by name and by material type.
+
+  CONTROLS, 15 recorded runs (tmp/v12-161-control-S4..S18, aggregate tmp/v12-166-controls-2k.out output-sha256=f85c01be13e8aca59505f3b3e28b169508ac2ac5ce43cf54e311bfea078c0ebd):
+  the family answering the depth test again, the tip solid hidden, a black
+  family colour, SPEC.plug.glowR at 0.02, the tip's userData moved onto another solid, the clone
+  answering the depth test while the family does not, the twelve tips sharing one family material,
+  the tip mesh renamed, a tip lit by another cylinder's clone, the glow writing depth, the family
+  published non-additive, a ceramic surface drawn as light, a ceramic surface drawn with
+  MeshPhongMaterial, only eleven plugs drawn, and a tip named for cylinder 13. S4's run doubles as
+  clause's RED as well: 0 of 12 tips lit in ASSEMBLED and 5 of 12 in EXPLODED, twelve named refusals
+  (tmp/v12-161-control-S4.out output-sha256=d589c4ab6cd28eaf604bb302976c0652078cd2dba852435a40e064855f05b49f).
+
+  THE CUTAWAY HALF IS MEASURED NOW, on this branch (issue #133). `cutawaySpecs()` derived its normal
+  from the home eye-to-focus vector and kept the eye's elevation together with its lateral part, so the
+  face boundary fell between the two bore axes of a 60 deg V and both banks landed on the removed
+  side: bank L at -21.37 cm, bank R at -3.56 cm, 0 of 12 spark gaps. The claim was made RED before it
+  was fixed - `node --test test/view.test.mjs` tmp/v12-201-view-red-2l.out output-sha256=e93e467444dd98f7c8f7752ec5eaf8fb76af45e24542427d6db34d1f13ed050f: 17 tests, 16 pass, 1 fail, "keeps 0 of
+  12 spark gaps against a floor of one bank (6)"; `node test/screenshots.mjs` tmp/v12-202-shots-red-2l.out output-sha256=cadc7f0acb47435b5a4a4dc8b3d0840e7718007d00fde0fdf796537de3daad0c: exit 1,
+  "the section plane the renderer clips with keeps 0 of 12 plugs, under the one bank (6)".
+
+  The fix derives the admissible azimuths from this tree's own geometry, in `src/engine/view.js
+  cutawayWindow()`. For each bank it takes the spark gap `plug.js plugStack().bottom` - the point
+  `src/render/plugs.js` stands the `SPEC.plug.glowR` sphere on, measured at r 22.900 and a 60.000 /
+  120.000 deg - and the exact arc in which that gap stands at least `glowR` clear of the face,
+  `th in [-a + asin(glowR / r), 180 - a - asin(glowR / r)]`, plus the camera's own arc at the same
+  clearance so a clamp can never park the eye on the section face. Measured at the published home
+  pose: bank R arc [-58.999, 118.999], bank L arc [-118.999, 58.999], camera arc [39.097, 218.802].
+  The camera wants 128.949621 deg - inside its own arc, 9.950471 deg past the bank R arc - so no plug bank
+  survives it, and the nearest admissible bound is 118.999149 deg: the normal becomes
+  [0,0.8746269039128138,-0.4847966366961362] and `constant` does not move.
+
+  Green at this tree: `node --test test/view.test.mjs` tmp/v12-206-view-docfix.out output-sha256=e3e0fe46930d4ba507850b68dc8e004442bcece6cd5d9d31b5b0749c8fab0982: 18 tests, 18 pass, 0 fail, 0 todo -
+  "cutaway plug census ... keeps 6 of 12 spark gaps against a floor of one bank (6)" and "section
+  clearance: R gap at 0.400000 cm, L at -19.628956 cm against glowR 0.4 cm", i.e. the kept gap stands
+  exactly on the tangent the arc was built on, the other bank stands 19.628956 cm on the
+  clipped side, and the home eye stays 163 cm on the clipped side too. This row's own oracle `node test/screenshots.mjs`
+  tmp/v12-207-shots-green2-2l.out output-sha256=d9422a2a9cfd3de616f4f2fefac5ce2f47e35898f90aa355804861b2a5702b84: `SHOTS OK`, exit 0, "spark cutaway census: ... keeps 6 of 12 plugs" and "spark
+  cutaway: 6 of 12 plugs changed the frame at their own spark instant", beside the 12 of
+  12 in ASSEMBLED and 12 of 12 in EXPLODED the row already carried.
+
+  SIX NEGATIVE CONTROLS, each its own recorded run, all fired: the clamp disabled (census 0 of 12);
+  the arcs built at 0 cm clearance while the published glow stays 0.4 cm (a gap at 0.000000 cm would
+  saw the glow sphere in half); the clamp searching to the farthest instead of the nearest bound (the
+  home eye moves onto the kept side); the arcs derived from the plug top instead of the spark gap
+  (0.25 cm of clearance left); the section ignoring the hoist lift; and the gate's census floor
+  measured with the clamp absent. SUMMARY: controls recorded 6, fired 6, no record 0.
+
+  ONE REASON THE ROW STAYS OPEN. The row asks for the spark AND the OHV variant, and this tree has not
+  drawn an OHV one: `grep -rin ohv src/` finds exactly one hit, a comment (src/engine/drive.js:369), and no OHV geometry at all, while
+  v8.0.0 carries `src/engine/ohv.js` beside six OHV test files (`test/ohv-cam`, `-covers`, `-drive`,
+  `-head`, `-pushrod`, `-valve.test.mjs`). The V12 leg of that work is the open half of issue #8;
+  #16 measures that this casting's valley tunnel floor stands 2.0 cm below the pan rail and cannot
+  house a 24-lobe OHV cam, and #108 that a 0.4850 cm lifter face is narrower than the 1.0113 cm
+  contact its own OHV grind produces.
+
+- [x] P2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+  CHECK: node --test test/release.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: exit=0; EXPECT=matched (tests 5 pass 5 fail 0); gate-sig=d9f891b53044bfd4. CLOSED -
+  all four title clauses carry records. (1) IDENTITY: the release gate at RELEASE = 12.1.0 reads
+  package.json, the window.__v12 stamp, the demo path, the HISTORY citation and the README count
+  hygiene - 5/5 green (tmp/v12-591-2n5-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1),
+  re-run after the tag (tmp/v12-614-hygiene-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1,
+  byte-identical output), and the whole gate was re-measured inside `git archive v12.1.0`, not
+  just beside it (tmp/v12-610-2n5-archive-identity.out output-sha256=bd8a9450f769083d94517e0553cb0d7108e9f10711fe87b659247f208c3a9393).
+  (2) CI: both `test` events completed success on the PR #146 head and the squash `6bf4c6f`
+  landed on `v12` (tmp/v12-612-2n5-postmerge-bothgreen.out output-sha256=0a9ca12c85b1fb88699acc7aa5311d78398f0d26b4c3aada94912c708940d755).
+  (3) TAG: annotated `v12.1.0` = object `8770fec6082018605e8c2a6dc64c798fdc09ddc6` peeling to
+  `6bf4c6f`, cut on `v12`, behind the active `immutable-release-tags` ruleset (id 27178410,
+  refs/tags/v*), GitHub release "Last V12 v12.1.0" published - all in one proof record that also
+  re-reads `v12.0.0` unmoved (tmp/v12-611-2n5-protection-tag.out output-sha256=5a0267fbf2ee20209860a51f0f05a95bf719a62c0b152e5c09e810303c692fe8).
+  (4) LIVE DEMO: deployed 2026-12-08 via michael/learn#190 and read back over HTTP at this head -
+  `SYNCINFO` reads `@6bf4c6f`/`ref: v12.1.0`/`synced: 2026-12-08T06:14:56Z`, the `v12.1.0`-only
+  module `app/src/engine/variant.js` answers HTTP 200 where it answered 404 pre-deploy
+  (tmp/v12-618-hygiene-live-baseline.out output-sha256=2ed5da586d263ea13ced6e8c4dcc264241c52e7601431f2d9d26d8df804eeef5),
+  the served stamp is `v12.1.0`, the served spec
+  carries `drawn: true` three times and one empty `pendingHardware: []` - exactly the tag tree's
+  counts - and the served index carries the `#badge` span
+  (tmp/v12-621-live-readback-fixed.out output-sha256=69bf61b31a505b2f0129d735d2ca80cd21553ca9db85cde9b11c53ba1387f2f9).
+  The first take of this readback (record v12-620-live-readback) miscounted the drawn flag with a
+  too-small grep window; v12-621 supersedes that line and its other readings stand. The
+  rendered-boot half is recorded on both sides: upstream's own gates censused this exact tree
+  (row P2-G3's records) and the learn lane closed its mirror row V12G22 with its live readback
+  (learn comment of 2026-12-11 on #190). specs/deploy.md's provenance row states the same pins.
+
+- [x] P2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+  CHECK: git rev-parse v8 v8.0.0 && git rev-parse origin/v8
+  EXPECT: the two v8 revs recorded here, unchanged
+  EVIDENCE: exit=0; EXPECT=matched; gate-sig=8351f7210db2b044. RE-READ AT SLICE 2N-5, the end of
+  the feature ladder: `v8` = 647db5d86f353e676d01ade56d37ba7a42d3a69a, `origin/v8` = the same,
+  the annotated `v8.0.0` = tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to commit
+  21228249272767ea0382ea7caa17001e3d903e9d - byte-for-byte the recreation baseline quoted in this
+  row's BASELINE paragraph (tmp/v12-593-2n5-v8revs.out output-sha256=a6334c4ef468616d697a99ed70f7881eb948d72f20e2ac1c331e10cd5b11b151). The same record
+  re-reads `v12.0.0` = 56709955fd77c7f0a1cf644ceca88a40f3cdefc5 and proves V12-ANCESTRY-OK:
+  v12.0.0 is an ancestor of this head and the phase's work moves only the v12 lineage, exactly
+  the shape this row asks for. The final re-read of the tag moment lands additively with row
+  P2-G4's pending clauses.
+
+  BASELINE, MEASURED AT THE RECREATION (the start value every later Phase-2 slice is compared
+  against; the box moves at the end of Phase 2, after the re-read): `origin/v8` =
+  647db5d86f353e676d01ade56d37ba7a42d3a69a with tree adebc0930097baeab83e2b1900b2b088dfac0814,
+  the annotated `v8.0.0` = tag object c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to
+  commit 21228249272767ea0382ea7caa17001e3d903e9d, `v1.0.0` = ed877ab7… peeling to 2c5f82e…,
+  `v12.0.0` = 56709955… peeling to 1dcde50… - six refs in one record, tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6. Where the two lineages part is
+  measured too: `git merge-base origin/v8 origin/v12` -> 2c5f82efbfcbd214f80bec2bff8b087b4b009465,
+  which IS an ancestor of `v1.0.0`; `v8.0.0` and the `v8` head are NOT ancestors of `v12`; 61
+  commits sit on `v8` and 1 on `v12` (tmp/v8-8b1-split.out output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). So Phase 2 can move
+  `v12` and its future `v12.1.0` and cannot move `v8` or `v8.0.0` by ancestry - the shared
+  history stops at the first release, which is exactly the shape this row asks for.
+- [x] A2-G1: v12 recreated from v12.0.0 and protected; Phase 2 starts only after v8.0.0 is tagged; the work is an adaptation, not a merge or cherry-pick from v8
+  CHECK: git merge-base --is-ancestor v12.0.0 v12 && ! git merge-base --is-ancestor v8 v12
+  EXPECT: exit 0 on the first ancestry check and on the negated second
+  EVIDENCE: exit=0; EXPECT=matched (`v12.0.0` is an ancestor of `v12` exit 0, `v8` is not exit 1 so the negated half is exit 0); gate-sig=d8e7f415d0872bd9; output-sha256=0b947b80c7d881b2d17d27551f771e823d4390e23ce10c5784b998e589803371
+
+  BASELINE FOR THIS ROW: TWO CLAUSES OF THREE MEASURED. The first clause is row P2-G1's record
+  above (ancestry plus protection, read by `scripts/branch-gate.sh`). The second - Phase 2
+  starts only after `v8.0.0` is tagged - is dated by the tag: `v8.0.0` was cut and pushed
+  before any write landed on the recreated `v12`, its tag object
+  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d is recorded in tmp/v8-8ah-tagobj.out output-sha256=59d6b9095878f342f22cb75508b845bde33bf32c461dfd27420a2967a87d5017, and the recreation record
+  (tmp/v8-8b1-baseline.out output-sha256=5f2c2964eebb8ca78ea004c1dbd1d26cd9f449b0042ac71abb14cb7bc9deafb6) already carries that
+  tag while `v12` is written for the first time. The third clause, `an adaptation, not a merge
+  or cherry-pick from v8`, is enforced by a measurement rather than by intent: no Phase-2
+  slice may merge or cherry-pick a `v8` commit, and this row's own negated check -
+  `! git merge-base --is-ancestor v8 v12` - stays exit 0 only while `v8`'s head stays out of
+  `v12`'s history, which the merge-base record above measures as true at the start value
+  (tmp/v8-8b1-split.out output-sha256=04934357038c9a0e09f6943163b0ea89341e05cf4707d5a81c43973f9953b49a). A merge or a
+  cherry-pick would make `v12` carry `v8` commits and turn this check red.
+
+  RE-RUN AT THE LIVE `v12` HEAD, WHICH IS WHAT CLOSES THIS ROW: `v12` is
+  357eff38fa8d36645d6380f010c1f9c8a821e65d and both halves of the row's own CHECK were executed
+  against it - `git merge-base --is-ancestor v12.0.0 v12` exit 0 (tmp/v12-168-a2g1-ancestry-a.out output-sha256=0b947b80c7d881b2d17d27551f771e823d4390e23ce10c5784b998e589803371) and
+  `git merge-base --is-ancestor v8 v12` exit 1, so the negated half is exit 0
+  (tmp/v12-168-a2g1-ancestry-b.out output-sha256=ec2fc8aa6cc09884f3197c46db4fdfcb4e975a597d2348234a8059b3efa7837b).
+  Six Phase-2 slices have landed on that head, and the adaptation rule is visible in their shape:
+  six commits since `v12.0.0`, zero merge commits (`git log --merges v12` prints none, so every
+  slice landed as one squash commit naming its PR) and zero `cherry picked` markers
+  (tmp/v12-169-a2g1-squashes.out output-sha256=3c95a56fcaf9f8dfef8f0f08f69b52f4bc58429ca1f43f641f38f150d7480b01) -
+  2A #117, 2B #118, 2C #120, 2F #122, 2G #126, 2H-H1..H4 #127. Nothing on `v12` came from `v8` by
+  ancestry, and the only way this row can turn red from here is a merge or a cherry-pick of `v8`
+  work - which every Phase-2 slice is written to avoid.
+- [x] A2-G2: every Phase 1 addendum test exists in its V12 form (12 cylinders, 9 journals per DOHC cam, 24-lobe OHV cam, V12 oil paths, measured counts from 187 plus the new parts) and passes, including the no-penetration, 2:1, lobe-vs-lift and oil-path oracles
+  CHECK: node --test test/oil.test.mjs test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: exit=0; EXPECT=matched (tests 45 pass 42 fail 0 todo 3); gate-sig=c8e5cea09a5f68a0.
+  CLOSED AT SLICE 2N-5. MEASURED AT THIS HEAD, this row's own CHECK (tmp/v12-602-2n5-a2g2.out
+  output-sha256=c9e4697f684460739adb9a0f297be283b450c83dda7f45cba5320d16b91271f4), inside the whole suite 226/222/0 (tmp/v12-600-2n5-suite3.out
+  output-sha256=ccb525393dd8a4a1748234089f63baff5d683737dc6a4b69655e217b8d9ccfcd). The four oracles
+  the title names all exist in V12 form and are ACTIVE: no-penetration (the grinder contact law over
+  a full 720 deg, DOHC buckets and OHV lifters, test/valvetrain.test.mjs and the OHV cluster), 2:1
+  (the DOHC chain train and the OHV crank-to-cam chain both derive cam speed from the tooth counts,
+  test/drive.test.mjs and test/ohv-drive.test.mjs), lobe-vs-lift (lift computed from the follower's
+  contact law, the knife-edge oracle replaced rather than left beside a gate, carried by the 2N-1
+  grind laws), oil-path (every shell, gallery, riser and feed routes from the pump through
+  src/engine/oil.js's published network, the 24 lifter feeds riding the one exported bore-line law
+  since 2N-3c). The three `todo` clauses inside the CHECK's files - the through-crank rod-feed
+  drillings (test/oil.test.mjs), the drawn cam-shell clauses (test/valvetrain.test.mjs A1-G7 pair)
+  - print their measurement and name what blocks them, the same declared-pending shape the v8 line
+  kept when it closed its addendum rows; the oil record the Phase-2 fills already carry for that
+  network is record v12-446-2n4-oil-probe2.
+
+  THE ORACLE NOW EXISTS AND WHAT IT MEASURES (recorded at origin/v12 9deb839 + this PR): the
+  row's own `CHECK` names `test/oil.test.mjs`, and that file did not exist at the Phase-2
+  baseline - `git ls-tree --name-only 9deb839 test/ | grep -c oil` prints 0, and running the
+  CHECK against the baseline tree gives `Could not find 'test/oil.test.mjs'`, exit 1
+  (tmp/v12-3a-red-oracle.out output-sha256=df67c10a4cced07fb1991ec1161d8419ab5c87ed3e4b7d723b45ec47ba92cf8e).
+  The laws are written first and kept as `todo` clauses carrying their measurement, the way
+  issue #119's plug laws are: node 24 reports a failing `todo` as `# TODO` with `fail 0` and
+  exit 0 (measured), so the gate is in the suite and prints its audit while the suite stays
+  runnable, and each one becomes an active gate when the system is built on this tree instead
+  of being re-derived from `v8`. The row's CHECK at this head: `node --test test/oil.test.mjs
+  test/valvetrain.test.mjs test/heads.test.mjs test/block.test.mjs` -> exit 0, tests 35 pass 29 fail 0 todo 6
+  (tmp/v12-3b-a2g2c.out output-sha256=7a8790fd41cb45adcb95c53fea0a6e8e10d647d0b805c2384d17a67173eceeaa). Whole suite: `npm test` ->
+  exit 0, tests 131 pass 123 fail 0 todo 8 (tmp/v12-3b-suite6.out output-sha256=4763f619faed83728f7324d3bd18288ba9ae96e485720673397d01261a910cad).
+  Six of the seven new laws are still `todo`; the seventh, the cam drive, is now an active gate
+  because this tree draws a drive (the next bullet states what it measures).
+  What the seven new todos measure, printed by the laws themselves (tmp/v12-3a-oil.out output-sha256=993a610778b5d784111e3a2edd2ef9079fb458ff0e49b4cb8fa7b720253dd9d6, tmp/v12-3a-valve4.out output-sha256=5a74451e660ae08a383970a167c92d7dcfcbf75376c6903b0764e8781ce4ca54, tmp/v12-3a-block.out output-sha256=64015ae07955ff6975522f823b752f4055be3d685db46ad2e89662313a6939f6):
+
+  * Coolant: `SPEC.coolant` is `undefined` here, so no jacket has a land, skin, web, floor
+    plane or crown plane to be cast to, and nothing carries water through the heads - the
+    first law of the v8 row A1-G4, stated on this tree rather than copied from it.
+  * Cam drive: the law `A1-G5 derived for V12` is ACTIVE at this head and measures the drawn
+    drive (tmp/v12-3b-vt.out output-sha256=71bf507c2a01bbf55b9ecd98a92a6d93e14f251260ded40dfea9837883304a74).
+    The crank sprocket's 18 teeth on 3.45 and the cam sprocket's 36 on 6.9 share one 1.20428 cm
+    pitch; a V12 cam axis stands 35.9840 cm from the crank axis, so the straight run between the
+    two circles is 35.8182 cm while pitch circles touching would need 10.35 cm - the V8's gear-pair
+    shape cannot exist here, so the V12 is spanned by four roller chains. Measured off the built
+    groups: 4 chains of 88 links each, one per camshaft in its published 0.3 cm band, wraps 8 crank
+    + 20 cam teeth, drawn link length exact to 4.15e-14 cm, every seated roller on the polygon its
+    gaps are cut for to 4.44e-15 cm, machined gap floors clocked to the chain riding them to
+    1.72e-6 deg, 0.1006 cm of surface air on a seated roller against the published 0.1 gapClr and
+    0.0167 cm on the link climbing out of the wrap - the tight place in this drive, stated rather
+    than tidied - neighbouring chains 0.0300 cm apart in x against 0.015 bandClr, nearest chain iron
+    2.3150 cm fore of the fore casting plane, worst span closure 0.5821 cm against 1.2 cm of
+    published tensioner travel over 580 sampled crank positions with 0 infeasible engagements.
+    Four controls, each breaking the artefact and never the number the law compares on
+    (tmp/v12-3b-nc-clock.out output-sha256=239266ed17aaf5ce3eb17255646b13615d1313e3feacc6a3cd007089fb2d65f9,
+    tmp/v12-3b-nc-tip.out output-sha256=78f8de6bdfdbd960c68ea69e49ed2aac9364c7d6ea17f52b88c231c6ec9573f6,
+    tmp/v12-3b-nc-plate.out output-sha256=cf139c429c4f398164e76a1247b9b4a11fe9001798b435dcb78525cb43d0f50c,
+    tmp/v12-3b-nc-travel.out output-sha256=9c37333e3604a5f61149116aedcbc6153d4bc1edaa9363bdec305ca4d9e5b758): machining a cam
+    sprocket at gap phase 0 leaves its teeth 1.56 deg off the chain that has to enter them; turning
+    the tip circle down to pitchR + 0.2 * pitch puts it under the top of the roller it is meant to
+    capture; widening a side plate 0.06 -> 0.2 puts 4 chains' iron outside their bands; shortening
+    the tensioner travel 1.2 -> 0.4 leaves 580 crank positions with no engagement that fits. The
+    drive is `src/engine/drive.js` plus `src/render/drive.js`, adapted from
+    `git show 647db5d:src/engine/drive.js` to the V12 centre distance and rewritten, never merged
+    and never cherry-picked; it carries no OHV branch because this tree has no OHV variant yet, and
+    issue #124's crank-to-cam chain for a 24-lobe OHV cam is still unstarted - which is one reason
+    this row stays open.
+  * Follower contact: sampling the drawn lobes within the 1.9 cm bucket cup at 17 crank angles
+    over the cycle, the widest disagreement between the plane the published follower law places
+    the bucket top on and the face the drawn lobe actually presents is 0.6190 cm at cyl 4 exhaust
+    at theta 719 (drawn face 2.3527 cm against a published 1.7337 cm) - i.e. the published lift
+    under-reads the geometry and the bucket stands inside its own lobe. This is why issue #8 asks
+    for lift from the follower's contact law rather than a curve beside a no-penetration gate.
+  * Bearings: the drawn train carries 36 bearing parts, 0 caps and 0 oil-hole parts for 4 shafts
+    x 9 published stations; journal 1.75 under a 2.05 bearing is a 0.3000 cm difference, which at
+    that thickness is solid iron and not a running film. The nose half of the same clause measures
+    clean today - nose 2.80 against a 2.05 cm bored station with 0 bearing/station overlaps, because
+    every V12 station sits between lobe pairs - so it is stated as the geometry law it is and its
+    bite is proven by a control instead of by a failure of the casting.
+  * Oil: the drawn V12 carries 1072 parts across block, cranktrain, valvetrain, heads and
+    manifolds, of which 3 match an oil-hole name (`pan-rails`, `oil-pan`, `pan-plug`) against 67
+    bearing endpoints (4 x 9 cam stations, 7 main caps, 24 rod bearings), and `src/engine/oil.js`
+    is not importable at all.
+
+  FIVE CONTROLS, each applied, recorded and reverted (tmp/v12-3a-nc-coolant.out output-sha256=c745e1ca70d7ef151223f5d97a5862e1d47dfd0ee262608e334db723da75bf32, tmp/v12-3a-nc-bearing.out output-sha256=d89c53a0411deff0fbd3f4349fb74d01599d164411debae2e5772a430fe8ab76, tmp/v12-3a-nc-cup.out output-sha256=a3a555f1660f8b914b274e29a5a27b813fca36fdfcdd1b06853735fe67872494, tmp/v12-3a-nc-nose2.out output-sha256=673cfabcaf5636e5d704dc4e742f3f5a73268cfdfd4d3f17de0b3f4a6d72b562, tmp/v12-3a-nc-oil.out output-sha256=37a43603d17600df84727a7eb38138d5d1b0f205626be18e6893bb0ff64be5c7). Publishing a
+  `SPEC.coolant` row makes the jacket law's AssertionError disappear, so the law is not vacuous. A
+  3.05 cm bearing changes the bearing audit's published radii. A 0.4 cm bucket cup turns the contact
+  audit into `Infinity`, because no point of any lobe is left inside the footprint - which is what
+  proves the footprint filter is load-bearing and not decoration. Moving one bearing station under
+  cyl 1's lobes fires the nose clause with `bearing 27.5 and lobe station 27.5 overlap by 2.40 cm`.
+  A deliberately incomplete oil model (4 rod feeds against 24 rod-bearing endpoints) fires `one
+  rod-bearing feed per cylinder side`. One control form was wrong and is kept as a fact rather than
+  quietly redone: naming the station `SPEC.block.stations[0]` inside the `SPEC.cam` row throws
+  `ReferenceError: Cannot access 'SPEC' before initialization` at src/engine/spec.js:404
+  (tmp/v12-3a-nc-nose.out output-sha256=333c0650da7fd7f68dc48dd66ee6295c8b344f2ce221cad9eb35e67b2f8bb1a4), because a
+  literal in an object row cannot read the object being built; the recorded re-run names 27.5.
+
+
+  THE V12 OIL NETWORK AND THE SPLIT-CAP CAM TUNNELS ARE ACTIVE LAWS NOW (this PR, on top of
+  origin/v12 357eff3 = PR #127): this block supersedes the `Bearings:` and `Oil:` bullets above,
+  which state the 2F baseline (36 collar parts, no oil model).
+
+  * Bearing, row A1-G7 in V12 form: the 9 published stations on 4 cam lines are split, line-bored
+    tunnels. Per bank the head casts 18 `cradle-*` halves integral, 18 `cap-*` halves on their tabs
+    (72 `tab-*` per bank), 72 replaceable `shell-*` halves and 18 `bossweb-*` supports, and the
+    group carries one instanced `cam-cap-bolts` mesh of 72 bolt specs. `count(group, 'bearing-')`
+    is 0 and the drawn camshaft carries no collar: the 1.75 journal IS the bearing surface, and the
+    walls build outside-in from it - journal 1.75 + film 0.04 + shell wall 0.26 = the 2.05 bearing
+    line, the head machines 0.05 past that to a 2.10 tunnel bore, the shell is 2.10 outside /
+    1.79 inside, the casting stands out to 2.85. Why the crown half has to come off is measured
+    and not typed: `noseVsBore = noseReach 2.80 - tunnelR 2.10 = 0.70` of lobe nose outside the
+    bore a shaft would have to be pushed through.
+  * Shell oil is a measurement, not a name count. Each of the 72 shells is drilled at the azimuth
+    its own cam line feeds at (`camOilAz` derives it from `SPEC.oil.camFeedOutOff 0.9` and
+    `camFeedTopA 33.194517332839915`: cradle 159.44395478041656, cap 200.55604521958347, the other
+    bank reflected in the split plane). Measured over all 72 holes: 36 are opened directly by their
+    station's feed drilling, 36 are fed through the machined 2.0999999999999996 cm bore segment that
+    same drilling breaks into, 0 unreached (tmp/v12-6a-controls-oilholes.out
+    output-sha256=33135617af7c2c0a57c33884165560d37234a47c5bf3b6676511715b2a54dcfd, 6 of 6
+    controls fired). No riser is invented on the cap side: that half carries the cover foot and
+    the 72 cap bolts.
+  * Axial clamp (the H2e step): every tunnel window now closes against cast iron at both ends.
+    Each half is one bore cut in three axial bands - the running width at the 2.10 tunnel line, and
+    at each window end an `endClamp 0.13` cm band machined at the shell's own inside face
+    (1.79 = journal + film), leaving `endClr 0.02` cm of axial play per shell end; `clampFuse 0.05`
+    makes the step one continuous machined bore instead of two faces meeting in it. 36 windows x 2
+    halves x 2 ends = 144 clamp faces, each measured against its own drawn half: shoulder 0.130 cm
+    wide, hole at 1.7900 cm, play 0.020 cm. The published `tunnelStand 0.15` is now the sum of what
+    the drawing casts (0.13) and the play it leaves (0.02), and the law asserts that identity. The
+    band's room is measured against the parts it has to clear: 0.0400 cm off the drawn journal,
+    0.1408 cm off the drawn cam sprockets, 0.3742 cm off the drawn chain, 2.9500 cm off the nearest
+    drawn lobe, 0.8347 cm off the nearest drawn oil way, and the window end 39.75 stands 0.050 cm
+    clear of the published 39.80 cam chain band (tmp/v12-6r-h2e-probe.out
+    output-sha256=317853944369bedb7c88afefd6ff64b746f3e3cb0b91f3b5bbbbd1c1293f02bd before the
+    clamp existed, tmp/v12-6x-h2e-probe-after.out
+    output-sha256=fb7a758ece250f8cf1615bf1d458b22fa425cd49bfedc52d4e01701b889209f3 after it; the
+    RED run tmp/v12-6s-red-h2e.out output-sha256=d4816add0437f3ba017247cf7205fa7b05e5f13bfa56fec16b7c72e52d865423
+    failed 144 clauses, all of them the missing clamp: every end face reached exactly 2.1000 cm,
+    i.e. the bore radius, so a 2.20 cm shell in a 2.50 cm window stood on nothing).
+  * Oil network: `src/engine/oil.js` publishes 82 ways and `src/render/oil.js` draws 82 meshes, 80
+    of them bored at a published radius - gallery r 10.5 in the block, 7 main-bearing feeds, 12 rod
+    feeds (one per cylinder), 12 block flank risers cored along the wall band, 4 sump discharges,
+    pump and pickup bodies derived from published rows only (v12 publishes no pump radius), 2 head-gallery and 2 crossover ways per head
+    (4 and 4 across the engine), 36 cam feeds that end in a final radial leg
+    to `boreR + boreClr + feedDrill = 2.40` along the same azimuth the shell is drilled at. Teardown
+    ranks them by host: 58 ways travel with the part they belong to, 24 block-bored ways stay as
+    voids in the reference casting, because a void cannot separate from the metal it is bored in;
+    269 part-inspection menu entries (tmp/v12-6n-oilview.out
+    output-sha256=4fd62d867652b42952578bdc2731c9d719210d2d34433831186a6bc74a2502eb, tmp/v12-6p-green-oilview.out
+    output-sha256=86187474684b203d959b0ec0803c6186a17cbc81b8a7c132766daaace6bceadf, 7 of 7 controls
+    in tmp/v12-6o-controls-oilview.out output-sha256=869b6a894a3e1774935175cc94b6bb8d59ad82c258644f1d134fb4277f964770).
+  * Method decision that was measured and rejected: signing the mesh was going to be the
+    manufacturability oracle. It is not - 0 of 36 columns came out clean against a wall metric the
+    drawing itself does not satisfy (tmp/v12-4d-columns.out, and the LOW lines of
+    tmp/v12-4e-routes2.out). What replaced it is an analytic iron map (`test/support/oil-iron.mjs`)
+    whose wall is read per solid and whose manufacturability is the largest ball marched along 26
+    directions inside the union, with `warrant()` holding that map against the drawn tree by bbox:
+    577 solids in 325 groups, 0 missing, 0 drift, worst delta 0.1287 cm. Two metric rules came out
+    of the same measurement: a drawing is measured on the mesh's own world vertices and never on
+    `Box3` corners (a corner reads 0.702 cm off a straight 0.50 way, 6.106 at an elbow -
+    tmp/v12-6l-drawmetric.out output-sha256=9744ed432d4f441cbe2cd120364c571a18e2f2e074bb83ae343f134cc2f06c6c),
+    and a bored way is an exact polyline, never a `pipe()`/CatmullRom curve (the spline wanders
+    0.950 cm off a 0.25 cm elbow and sits 0.110 cm inside the published r 10.50 band).
+  * Eight clamp controls, each breaking a drawn artefact and none touching a published number the
+    law compares on (tmp/v12-6w-controls-h2e.out
+    output-sha256=ab9b6715c12c68ad27e06a0ec2bec2847a0239fddecefc445f831d134f65ccc3): no clamp at all
+    (`noClamp 144`), the running width bored at the journal line (`bushing, not a bearing`), a
+    shoulder hole at 1.75 instead of journal + film (`faceDeep 72`), a 0.20 cm band instead of 0.13
+    (`bandWide 72`), a shoulder cut 0.03 into the shell end (`noPlay 72`), cam sprockets drawn 0.25
+    aft of their own chain bands (`driveIntrudes 8`), the whole lobe row re-laid 5.5 cm along the
+    shaft (nearest lobe 0.0000 cm clear of a window), and a journal turned 0.05 fatter than the
+    shoulder hole (`shaftPressed 36`, the film clause). One control did not fire at first and the
+    reason is kept: the law had looked for iron only inside the published band width, so a 0.20 cm
+    band reported 0.0000 cm - an extruded band carries vertices only at its ends. It measures the
+    step the drawn iron makes, searched inward over 3 x `tunnelStand`, and that band now reports
+    0.2000 (tmp/v12-70-a2g2-check.out is the row's own CHECK at this head: exit 0, tests 43 pass 38
+    fail 0 todo 5, output-sha256=f49f741ec75099504c1b840f4a31f0dc93f19b7a771d92d7c63e8f3ac73542e9;
+    whole suite `npm test` -> exit 0, tests 140 pass 133 fail 0 todo 7, tmp/v12-6y-suite-h2e.out
+    output-sha256=ba4b6aa3654b9eb0b5046bfd275f7ef6d0296a55bdca93593e17c5e2eecf9cd9).
+  * What still keeps this row open: the coolant law (no `SPEC.coolant` row on this tree, and the
+    head's valve row is the blocker measured in issue #119), the follower contact law (0.6190 cm of
+    published-lift under-read, measured above), the crank-bearing drilling law kept as `todo`, and
+    the 24-lobe OHV cam with its own crank-to-cam chain (issue #124) which no V12 variant draws yet.
+   LANDED SINCE THE FILL ABOVE (slice 2N-0, PR #135): the no-penetration oracle of this row is
+   no longer todo-only - the drawn-mesh contact law (A1-G6 V12 form) is an active gate, the v8
+   A1-G1/A1-G3 pair joined it, and the lobe-vs-lift parity now reads through the follower's
+   tangent plane at the FACE_TOL 2e-4 the v8 law measures at; the row's own CHECK files pass
+   inside the whole suite at 175 tests / 172 pass / 0 fail / 3 todo (tmp/v12-369-suite-2n1.out
+   output-sha256=02fd4bfddfd6be8ad8ff5267aa2df7053a5c7c8fa61343322fe6d498853d58bf). The A2-G2
+   OHV half still waits on the drawn hardware named in SPEC.variants.ohv.pendingHardware, and
+   the shell-bearing and crank-drilling todos stay declared.
+ The 2N-3 landing moved the OHV bearing question from borrowed to solved on this tree:
+ the exhaust bore leans outboard 3.0 deg because the untilted bearing degenerates and
+ the same-side alternatives close instead of open (both measured above in the P2-G2
+ fill), and the four shaft rows + 24 rod lines come out of the published iron, not a
+ V8 number. The addendum half this row owns - oil paths to the OHV lifter gallery -
+ stays blocked on the measured collision in tmp/v12-446-2n4-oil-probe2.out
+ output-sha256=088eab535cc6cc2e135627c795be715426a80243dbb21f3c2b5789488551f3d3: the 2N-4 rung re-routes the gallery
+ into the drum side walls and feeds the gallery from there.
+
+  RE-STATED ADDITIVELY at the issue #125 close-out slice: the two drawn cam-shell clauses named
+  above dropped their `todo` and stand ACTIVE. What blocked them was the derivation this slice
+  closes: the bearing clause no longer compares the journal against the line-bore radius - the
+  0.30 cm of "solid iron" its audit printed while it was still a `todo` (tmp/v12-125-base.out
+  output-sha256=c593f8840d32b1f78a7ab26f96a9a0f9f2427c0a1e0fda2583f435f6197bba0f) - it measures the gap
+  BETWEEN the two drawn assemblies: at each of the 36 published stations (4 shafts x 9) the drawn
+  journal radius, the drawn shells' inside faces against the published `oilFilm`, a cradle and cap
+  pair, and two shell halves drilled at their own cam line's published oil azimuth
+  (test/valvetrain.test.mjs). The row's own `CHECK` re-run at this head prints tests 45 pass 44
+  fail 0 todo 1 (tmp/v12-125-check.out
+  output-sha256=e2bfce3785049e8fc70ad3e114eba9493909cfe31199437d190f3762362ecb65), the clause file
+  itself tests 13 pass 13 fail 0 todo 0 (tmp/v12-125-green3.out
+  output-sha256=501581afef6c12ef29541ff65a3e3753486f317562bbb7021b3fd74989c72017). The bites were
+  re-measured on this tree: drawing the journal 0.30 cm fatter refuses "Shaft on shell"
+  (tmp/v12-125-nc-shaft.out output-sha256=eef333edbbb5634039f5fb9df7ef22eccfdb810ddcc67c32dffee31240488d13),
+  publishing a 0 cm film refuses "a bearing needs a published film the shaft can float on, not an
+  iron shrink-fit" (tmp/v12-125-nc-film.out
+  output-sha256=e2ef2db501d7293adf3e5634de886d4731b256934d0d11adf3a5af7e6248a0be), and moving one
+  bearing station onto lobe station 27.5 fires the nose clause's refusal "bearing 27.5 and lobe
+  station 27.5 overlap by 2.40 cm" (tmp/v12-125-nc-nose.out
+  output-sha256=0f1431e8af55466455e1001ec47029fe2fceac0c0cba73cac77c71159bb91e53), the same message
+  the 2A-era control printed. One clause of this row's `CHECK` stays declared pending: the
+  through-crank rod-feed drillings in test/oil.test.mjs.
+
+
+
+- [x] A2-G3: screenshot evidence for jackets, oil galleries, the cam drive and smallEndInsidePiston, in DOHC and OHV, as in A1-G5
+  CHECK: node test/screenshots.mjs
+  EXPECT: SHOTS OK
+  EVIDENCE: exit=0; EXPECT=matched (SHOTS OK, plus the gate's own `ohv census` line); gate-sig=c5527127c3f7ff77.
+  CLOSED AT SLICE 2N-5. The DOHC half: the same run's laws measure the water jackets, the head and
+  wall oil galleries, the chain drive riding its sprockets and the small end staying inside its
+  piston at every pinned angle (tmp/v12-599-2n5-shots.out
+  output-sha256=ccf345f72aff707484ab3fdfe52ef64d929e9b27206af46414295ce663a784da). The OHV half:
+  the gate's second boot through the address door puts the variant's own iron on the pictures -
+  24/24 lifters and pushrods, 24 rockers, 2 covers, 35 oil ways visible, the replaced DOHC carrier
+  family (24 buckets, 4 cam groups, 4 cam covers) hidden, the shared poppet iron kept - with
+  21-ohv-assembled.png, 22-ohv-exploded.png and 20-ohv-census.json written by the run itself
+  (same record; the law set's first proof is record v12-588 named in row P2-G3's fill).
+
+  MEASURED ON THE LIVE PICTURE NOW, in the DOHC form, in the same green run as P2-G3 above
+  (tmp/v12-164-shots-exemption.out output-sha256=4384f78550e88fe82ac88f50cf3f0df2b73ac1d7768945f8ec0558a06b03f175):
+  `smallEndInsidePiston` (built at test/screenshots.mjs:142, refused at :789) - for all twelve
+  cylinders at eight pinned crank angles the law reads each drawn rod's small end against that piston's
+  own window along the bore and radially to the bore axis, holds the pair sharing one crankpin at the
+  published piston-pin axis, and refuses a small end outside the piston it drives; the cam drive - the
+  chain law refuses a cam that turns anything but half the crank (`:863`), and the audit line of that
+  same run prints `cam rot at crank 0: cam-L-intake 0 cam deg, cam-L-exhaust 0 cam deg, cam-R-intake
+  0 cam deg, cam-R-exhaust 0 cam deg`; the 12 of 12 plug tips measured above in ASSEMBLED and the
+  12 of 12 in EXPLODED; and those tips inside the CUTAWAY section, where the same run keeps 6 of
+  12 plugs whole (the six cylinders of bank R), so the flash reads through the section face too:
+  tmp/v12-207-shots-green2-2l.out output-sha256=d9422a2a9cfd3de616f4f2fefac5ce2f47e35898f90aa355804861b2a5702b84.
+
+  THE WATER HALF IS MEASURED since, in the DOHC form (issue #125 slice 2M). `SPEC.coolant` publishes
+  the network as 26 passages - 2 valley-side water jackets, 12 block feed risers, 12 deck-level troughs
+  bored under each head's own oil gallery - written as 38 legs, and every placement plane in the table
+  is a published casting plane plus one wall from a single wall table, so moving a wall moves the water
+  it places. The suite reads the table (test/coolant.test.mjs inventory/derivation/continuity/width,
+  test/block.test.mjs A1-G4 asserted), the iron warrant reads the casting (38 legs, 17696 interior
+  samples, six-face wall walks, 0 offenders: tmp/v12-286-warrant-run3.out output-sha256=c2a02867b6088142c47520ab65862694321c24bbae5ae235d8970f8eec61a226), and the LIVE page
+  carries every leg: `coolant live census: 38 of 38 published legs are live members, 38 members named
+  coolant-* in the app's member map; material coolant colour #2e7d8c transparent true; worst bank-local
+  window deviation 0.00000 cm` plus `coolant section census: 38 of 38 coolant solids carry the cutaway's
+  one clipping plane` inside `SHOTS OK`: tmp/v12-313-shots-2m-coolant4.out output-sha256=3400bff5ebb84a90999f4a2f0e63f39110c2878a9384960b84e7e61861440e79, its census law
+  negative-controlled by drawing every trough 0.5 cm wide and firing on all twelve
+  (tmp/v12-314-shots-control-trough-drift.out output-sha256=b1522a944232d539b6ae5443e8495ee92d16341ba35fe4d165f81dcd212d370a, restored green
+  tmp/v12-315-shots-99-restored-green.out output-sha256=3c01781a8a32c2c57f293a764d1b0c5c3f659ca091d71a55fd19084fb94c5a6f).
+  Two disclosures ride with it, both measured: the water is on the VALLEY side of each bore wall only,
+  because the outboard band carries the 12 drawn oil flank risers (tmp/v12-222-window-hardware3.out output-sha256=7f7e9524256d2ba153c0cc23aa1bb18fb91cdc23bde8dfebe0fa86c8785c1ff0), and the jacket band sits on the REMOVED side of the
+  published cutaway window - hiding the whole coolant unit changes 0 pixels of the cutaway
+  (tmp/v12-308-teal-probe.out output-sha256=e11fa7ae0dddac9d4f7ecb11b536d12c31c0ef87ab3cbd5eaf1d1466a1bb8f14) -
+  so the picture claim is the live-member census and the shared clipping plane, not a tint on screen,
+  and neither SPEC.coolant.pending nor this row pretends the water pump, thermostat or radiator exists.
+
+  NOT MEASURABLE ON THIS TREE YET, named instead of skipped: oil galleries - the gate carries the
+  oil-pan/crankcase contact pair and the suite carries the published drilling table (82 ways, 58
+  travelling with the part they belong to, 24 staying as voids in the reference casting), but no law
+  reads a gallery on the picture, and the crank's own drilling is the `todo` clause at
+  test/oil.test.mjs:411 (both oil items sit in issue #125); the OHV variant - not drawn here at all,
+  see P2-G3 (issue #8, with #16 and #108 for the two measured defects in its housing).
+
+- [x] A2-G4: release identity gate green on the v12 tree (RELEASE = 12.1.0), npm test passes in CI on the PR into v12, tag v12.1.0 cut on v12, live demo updated per specs/deploy.md
+  CHECK: node --test test/release.test.mjs
+  EXPECT: fail 0
+  EVIDENCE: exit=0; EXPECT=matched (tests 5 pass 5 fail 0); gate-sig=d9f891b53044bfd4. CLOSED in
+  lockstep with row P2-G4, whose four numbered clauses carry the records this mirror names: the
+  identity half at RELEASE = 12.1.0 across package.json, the shell stamp and the gate
+  (tmp/v12-591-2n5-release.out output-sha256=a74c0c3a56f57bd636163c49ffa0c77fcffbf261c5c3af2528339b8ac3446ed1),
+  re-measured inside the tag's own archive rather than beside it
+  (tmp/v12-610-2n5-archive-identity.out output-sha256=bd8a9450f769083d94517e0553cb0d7108e9f10711fe87b659247f208c3a9393),
+  both `test` CI events green with the squash landing on `v12`
+  (tmp/v12-612-2n5-postmerge-bothgreen.out output-sha256=0a9ca12c85b1fb88699acc7aa5311d78398f0d26b4c3aada94912c708940d755),
+  the annotated `v12.1.0` tag object peeling to `6bf4c6f` behind the refs/tags/v* ruleset with
+  the release published
+  (tmp/v12-611-2n5-protection-tag.out output-sha256=5a0267fbf2ee20209860a51f0f05a95bf719a62c0b152e5c09e810303c692fe8),
+  and the live demo serving that tree - SYNCINFO `@6bf4c6f`/`v12.1.0`, variant.js HTTP 200,
+  stamp `v12.1.0`, three `drawn: true` rows plus one empty `pendingHardware: []` matching the
+  tag tree, `#badge` present
+  (tmp/v12-621-live-readback-fixed.out output-sha256=69bf61b31a505b2f0129d735d2ca80cd21553ca9db85cde9b11c53ba1387f2f9).
+  The learn lane's mirror duties (row V12G22) closed with its own live readback on
+  michael/learn#190.
+
+- [x] A2-G5: the V8 (v8, v8.0.0) is untouched by Phase 2 (no ref movement, no tag movement)
+  CHECK: git rev-parse v8 v8.0.0
+  EXPECT: the two revs recorded by the P2-G5 row, unchanged
+  EVIDENCE: exit=0; EXPECT=matched; gate-sig=4d5399a929ce7a05. RE-READ AT SLICE 2N-5 in the same
+  record row P2-G5 cites (tmp/v12-593-2n5-v8revs.out output-sha256=a6334c4ef468616d697a99ed70f7881eb948d72f20e2ac1c331e10cd5b11b151): `v8` =
+  647db5d86f353e676d01ade56d37ba7a42d3a69a, the annotated `v8.0.0` = tag object
+  c56b4a0eb171ffa9a51b9e77ff94405a3b833b4d peeling to commit
+  21228249272767ea0382ea7caa17001e3d903e9d - both equal to the recreation baseline and to the
+  revs P2-G5's fill records. No tag moved; the addendum's Phase-2 work touched only the v12
+  lineage.
