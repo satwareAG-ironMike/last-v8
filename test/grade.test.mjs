@@ -428,7 +428,7 @@ test(`${GRADE}: rubric integrity - every number the rubric prints equals what gr
   assert.match(grade, /v8 line row A1-G9/, 'specs/grade.md does not cite the reviewer\'s reported B+ as v8-line row A1-G9 history, labeled as the cross-line report it is');
   assert.match(grade, /no rubric ledger row/, 'specs/grade.md does not state plainly that this line has no rubric ledger row of its own');
   const limits = [...grade.matchAll(/^- /gm)];
-  assert.ok(limits.length >= 4, `specs/grade.md's Grade section lists ${limits.length} things it does not claim; the pending hydraulics, the occupied outboard jacket band, the open G16 release row and the drawn-mesh todo clauses each owe one line`);
+  assert.ok(limits.length >= 4, `specs/grade.md's Grade section lists ${limits.length} things it does not claim; the pending hydraulics, the occupied outboard jacket band, the landed release row G16 (not the rubric's claim) and the drawn-mesh todo clauses each owe one line`);
   reached.add('rubric');
   console.log(`${GRADE} rubric: ${seen.size} measured claims, all re-checked against their measurements; ${cited.size} cited V12 rows agree with GATES.md; ${sections.length} sections; ${limits.length} stated limits; target 2+ against 3- at the baseline tags, the reviewer's B+ cited as v8-line history, no ledger row claimed here`);
 });
