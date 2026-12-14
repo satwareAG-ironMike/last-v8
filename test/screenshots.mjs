@@ -472,28 +472,33 @@ const PIXELS = `(() => {
   fingerprint(v.engine);
   for (const o of v.view.members.values()) fingerprint(o);
   const tree = treeHash;
-  let diff = null;
-  if (window.__pixelRef) {
+  // One sample-to-sample distance over this read's grid against any reference the caller
+  // holds. maxDelta alone would hide how much the picture moved everywhere else, and a
+  // mean over ALL samples would hide it in the 98% that did not move: meanDelta is the
+  // mean over the pixels that changed.
+  const distance = (ref) => {
     let differing = 0, maxDelta = 0, sumDelta = 0;
-    const ref = window.__pixelRef;
     for (let i = 0; i < samples.length && i < ref.length; i++) {
       const d = Math.abs(samples[i] - ref[i]);
       if (d > 0) differing += 1;
       if (d > maxDelta) maxDelta = d;
       sumDelta += d;
     }
-    // maxDelta alone would hide how much the picture moved everywhere else, and a mean
-    // over ALL samples would hide it in the 98% that did not move: this is the mean over
-    // the pixels that changed.
-    diff = {
+    return {
       differing, of: samples.length, pct: +((100 * differing) / samples.length).toFixed(4), maxDelta,
       meanDelta: differing ? +(sumDelta / differing).toFixed(2) : 0,
     };
-  }
+  };
+  // The rolling reference: this read against the one that immediately preceded it.
+  const diff = window.__pixelRef ? distance(window.__pixelRef) : null;
+  // The held reference (issue #85): this read against the crank 0 cutaway picture the gate
+  // published into window.__pixelHome. The round trip's return frame is measured against
+  // the picture IT LEFT, not against the crank 180 picture it visited in between.
+  const homeDiff = window.__pixelHome ? distance(window.__pixelHome) : null;
   window.__pixelRef = samples;
   return {
     hash, tree, w, h, samples: n, litFraction: lit / n, min: +min.toFixed(1), max: +max.toFixed(1),
-    contrast: +(max - min).toFixed(1), mean: +(sum / n).toFixed(3), diff,
+    contrast: +(max - min).toFixed(1), mean: +(sum / n).toFixed(3), diff, homeDiff,
     litSpan: { rows: r1 - r0, cols: c1 - c0, area: (r1 - r0) * (c1 - c0) },
     drawCalls: v.renderer.info.render.calls,
   };
@@ -635,8 +640,29 @@ const PIXEL_FLOORS = {
   // apart. Declared from tmp/g7-pair-probe.out (1745 of 101626 samples / 1.7171% / delta 232);
   // steady at 1619 samples / 1.5931% / delta 201 in every run of this gate since.
   cutawayPair: { pctMin: 1, maxDeltaMin: 40 },
-  // the trip back to crank 0 has to travel the same distance to the crank 180 picture it left
-  roundTrip: { pctSlack: 0.5, slack: 40 },
+  // the trip back to crank 0, measured against the crank 0 cutaway picture it LEFT (the
+  // held window.__pixelHome read in this gate), not against the crank 180 picture it
+  // visited in between. issue #85 replaced the old { pctSlack: 0.5, slack: 40 } form,
+  // which paired the return frame's distance to the crank 180 picture with the forward
+  // pair's distance: by the triangle inequality |d(B,A0') - d(B,A0)| <= d(A0,A0'), that
+  // projection moves by at most the distance between the picture left and the picture
+  // returned, so it could refuse an excursion it could only bound, never name, while a
+  // return that stopped a few degrees off zero stayed inside its band.
+  // The bound is measured on both sides, on this line only, on the #169 head. A
+  // legitimate run's return stands at 0 of 101626 samples / 0% / delta 0 against the
+  // picture it left (tmp/v8-85-green-r2.out, tmp/v8-85-green2-r2.out). The nearest
+  // measured non-return: a crank stopping 5 deg off zero on the return leg stands 1323
+  // samples / 1.3018% / delta 198 from the picture it left (tmp/v8-85-red-r2.out). The
+  // same perturbed engine PASSES the old paired law: its distance to the crank 180
+  // picture, 2132 samples / 2.0979% / delta 206, sits 0.4487 points and 11 lumens from
+  // the pair's 1676 samples / 1.6492% / delta 195 - inside both the 0.5-point and the
+  // 40-lumen slack (tmp/v8-85-nc-r2.out). Comfortably under half that non-return
+  // distance: 0.6% / delta 95 - every legitimate measured run clears it outright, and
+  // the measured non-return misses it in both dimensions (1.3018 against 0.6, 198
+  // against 95). It stays under the distance the pair itself travels on this line: a
+  // frame that stayed at the opposite dead centre stands 1.6492 points from the picture
+  // it left (tmp/v8-85-green-r2.out).
+  roundTrip: { pctMax: 0.6, maxDeltaMax: 95 },
   // the control: one pinned pose re-posed and read twice. This is a measured render-noise
   // budget, not an engine tolerance - the distance belongs to this machine's render pass, which
   // issue #58 defect 2 measured: 0 samples (tmp/v8-8f-shots-fix3.out), 120 samples / delta 23
@@ -673,8 +699,6 @@ const SHOT_FLOORS = { samplesMin: 1000, litMin: 0.05 };
 const PIXEL_WHY = {
   pctMin: 'the pistons did not travel to the opposite dead centres',
   maxDeltaMin: 'the picture did not change where the pistons are',
-  pctSlack: 'the engine did not come back to the picture it left',
-  slack: 'the worst luminance distance to the crank 180 picture changed across the round trip',
   pctMax: 'this machine did not reproduce one pinned pose within its published render noise',
   maxDeltaMax: 'this machine did not reproduce one pinned pose within its published render noise',
   pctMargin: 'the picture depends on the frame rate and not on the crank angle, further than this run\'s own pose control travelled',
@@ -1130,6 +1154,9 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   await settle();
   await pin(0);
   shots.cutaway = { ...(await shot('08-cutaway.png')), pixels: await evalJs(`(${PIXELS})`), theta: 0 };
+  // Publish this crank 0 cutaway read as the picture the round trip has to come back to
+  // (issue #85): a copy of just this read's samples, held in the page for the session.
+  await evalJs('window.__pixelHome = window.__pixelRef.slice(); "ok"');
   viewsDiffer('home', 'cutaway', () => bad.push('CUTAWAY changed no pixel: the section is not visible in the picture'));
 
   // The same section at the OPPOSITE dead centres: at crank 0 cylinder 1 is at top dead
@@ -1151,14 +1178,23 @@ await withPage({ minFrames: 6, watchdogMs: 900000, window: '1280,800' }, async (
   const pair = shots.bdc.pixels.diff;
   pixelGate('cutaway pair crank 0 vs crank 180', pair, PIXEL_FLOORS.cutawayPair);
 
-  // Round trip: pin the FIRST pose again and the engine must produce the picture it left,
-  // measured as the same distance back to the crank 180 picture. A view machinery that
-  // eased, sectioned and re-posed its way through the pair and came out somewhere else
-  // would show up here as a different distance. The probe measured both distances as
-  // exactly the same 1745 pixels / 1.7171% / maxDelta 232.
+  // Round trip: pin the FIRST pose again - the picture standing there must be the one this
+  // session LEFT at crank 0, measured sample against sample against the held crank 0 read
+  // (window.__pixelHome). Issue #85 replaced the old form, which compared the return
+  // frame's distance to the crank 180 picture against the forward pair's with 0.5 points
+  // of slack: by the triangle inequality |d(B,A0') - d(B,A0)| <= d(A0,A0'), that
+  // projection could refuse a legitimate run over an excursion it could only bound, never
+  // name (tmp/v8-8od-pair-h4.out, 1.6797 points), and it cannot SEE a return that stopped
+  // a few degrees off zero - such a frame moves the distance to B by at most its distance
+  // to A0, the very quantity the law was blind to. The distance back to the picture it
+  // left is now measured directly, and its bound is PIXEL_FLOORS.roundTrip below.
   await pin(0);
   const back = await evalJs(`(${PIXELS})`);
-  pixelGate('round trip crank 0 -> 180 -> 0', back.diff, PIXEL_FLOORS.roundTrip, pair);
+  if (!back.homeDiff) bad.push('the trip back to crank 0 was never compared with the crank 0 picture it left: the held reference was not read');
+  else pixelGate('round trip crank 0 -> 180 -> 0', back.homeDiff, PIXEL_FLOORS.roundTrip, null, {
+    pctMax: 'the engine did not come back to the picture it left',
+    maxDeltaMax: 'the worst luminance distance to the crank 0 picture it left changed across the round trip',
+  });
 
   await evalJs('window.__v8.cutaway(false); "ok"');
   await settle();
