@@ -19,9 +19,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const ROW_TITLE = /^- \[( |x)\] (\S+): /;
 const SPAN_PARAGRAPH = /(G\d+(?:-G\d+)?) carry sigs written by an earlier runner/;
@@ -338,4 +338,59 @@ test('scripts/procedural-audit.mjs is re-derivable: no wall-clock stamp in the r
   assert.equal(hashOf(a), hashOf(b),
     `two back-to-back records of one command hashed differently - the stream carries a run-dependent line (issue #43):\n  ${hashOf(a)}\n  ${hashOf(b)}`);
   assert.match(readFileSync(a, 'utf8'), /PROCEDURAL ONLY/, 'the record lost the gate marker the CHECK lines assert');
+});
+
+// --- issue #183: guard (b) judges only records that DECLARE a command ---------------------
+// scripts/ledger-audit.mjs guard (b) read a `RECORD: command=<CMD> exit=N` header OUT of each
+// readable tmp/*.out a closed manual row names, then refused the row unless the row named <CMD>.
+// A record present but declaring no header - a run captured before the RECORD convention - failed
+// `.some()` and defected, judged HARSHIER than a lost record, which this block's own comment says
+// "stays judged by (a) alone". GATES row G14 hit it on this head (v12). Self-contained here: the
+// recreated suite carries no synthAudit/synthGitAudit helpers, so this law builds its own git tree
+// (guard (b) needs a HEAD to read the closed row from).
+const guardBSHA = (s) => createHash('sha256').update(s).digest('hex');
+const manualGuardAudit = (recordBody, rowExtra = '') => {
+  const dir = mkdtempSync(join(tmpdir(), 'last-v8-guard-b-'));
+  const put = (p, body) => { const f = join(dir, p); mkdirSync(join(dir, dirname(p)), { recursive: true }); writeFileSync(f, body); };
+  const check = 'node --test test/synthetic-anchor.test.mjs';
+  const expect = 'fail 0';
+  put('GATES.md',
+    `- [ ] G7: the synthetic anchor row the audit runs its recipe check on\n  CHECK: ${check}\n  EXPECT: ${expect}\n` +
+    `  EVIDENCE: gate-sig=${guardBSHA(`${check}\n${expect}`).slice(0, 16)}\n` +
+    `- [x] P1-G70: a manual row born closed on a read-only run record\n` +
+    `  EVIDENCE (manual gate): tmp/probe.out output-sha256=${guardBSHA(recordBody)}${rowExtra}\n`);
+  put('tmp/probe.out', recordBody);
+  put('scripts/ledger-audit.mjs', readFileSync('scripts/ledger-audit.mjs', 'utf8'));
+  const genv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const git = (...a) => spawnSync('git', ['-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8', env: genv });
+  git('init', '-q'); git('add', '-A');
+  git('-c', 'user.name=ledger-synthetic', '-c', 'user.email=ledger@synthetic.invalid', 'commit', '-q', '-m', 'born closed');
+  const r = spawnSync(process.execPath, ['scripts/ledger-audit.mjs'], { cwd: dir, encoding: 'utf8', env: genv });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+};
+const guardBDefects = (out) => out.split('\n').filter((l) => /DEFECT: P1-G70: closed on manual evidence/.test(l));
+
+test('a closed manual row citing a readable record that declares no command is judged by the box-move rule alone, while one naming a foreign command still fails (issue #183)', () => {
+  // arm 1 - the G14 shape: a genuine run record with no `RECORD:` header. Row cites the file's
+  // real content; no command is declared to name; guard (b) must stay silent.
+  const a = manualGuardAudit('lemonade-1\nAMD RYZEN AI MAX+ 395 w/ Radeon 8060S\n123 GiB total\n');
+  assert.equal(guardBDefects(a.out).length, 0,
+    `a closed manual row citing a readable run record that declares no \`RECORD:\` header was refused for not ` +
+    `naming a command that record never declares - this is GATES row G14, contradicting the "(a) alone" rule ` +
+    `for scratch that cannot be re-read:\n${a.out.slice(0, 900)}`);
+  assert.equal(a.status, 0, `a manual row citing a genuine headerless record exited ${a.status}:\n${a.out.slice(0, 900)}`);
+
+  // arm 2 - the anti-pattern: a record declaring a command the row does not name still defects.
+  const b = manualGuardAudit('RECORD: command=ssh some-host-not-this-one exit=0\ninventory of another rig\n');
+  assert.equal(guardBDefects(b.out).length, 1,
+    `a closed manual row citing a record declaring \`command=ssh some-host-not-this-one\` it never names was NOT ` +
+    `refused - the own-act guard (#116) this fix preserves has been switched off:\n${b.out.slice(0, 900)}`);
+  assert.notEqual(b.status, 0, 'a manual row citing a foreign command exited 0: the issue #116 defect did not fail the audit');
+
+  // arm 3 - positive control: the record declares a command AND the row names it verbatim.
+  const c = manualGuardAudit('RECORD: command=node tmp/own-run.mjs exit=0\nthis row ran its own act\n',
+    '; the recorded run `node tmp/own-run.mjs`, read only');
+  assert.equal(guardBDefects(c.out).length, 0,
+    `a closed manual row naming the very command its record declares was still refused:\n${c.out.slice(0, 900)}`);
+  assert.equal(c.status, 0, `a properly-named manual row exited ${c.status}:\n${c.out.slice(0, 900)}`);
 });

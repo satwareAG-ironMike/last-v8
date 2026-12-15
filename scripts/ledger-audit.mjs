@@ -395,16 +395,17 @@ if (closedManualNames.length && headRows) {
     }
     const recs = [...new Set([...blobN.matchAll(/\b(tmp\/[\w./-]+\.out)\b/g)].map((m) => m[1]))];
     const readable = recs.filter((x) => existsSync(x));
-    if (readable.length) {
+    // Only a record that DECLARES a command - a `RECORD: command=<CMD> exit=N` header - can be
+    // judged by (b): a run captured before that convention names no command for the row to name,
+    // exactly like a lost record, so such a row stays judged by (a) alone, the rule this block's
+    // comment above already promises (issue #116). A headerless record must not be faulted harder
+    // than an absent one (issue #183: GATES row G14 on main, v8 and v12).
+    const cmdOf = (x) => { try { const m = readFileSync(x, 'utf8').match(/^RECORD: command=(.*) exit=\d+/m); return m ? m[1].trim() : null; } catch { return null; } };
+    const declaring = readable.map((x) => [x, cmdOf(x)]).filter(([, c]) => c !== null);
+    if (declaring.length) {
       const norm = blobN.replace(/`/g, '');
-      const ok = readable.some((x) => {
-        try {
-          const m = readFileSync(x, 'utf8').match(/^RECORD: command=(.*) exit=\d+/m);
-          return m && norm.includes(m[1].trim());
-        } catch { return false; }
-      });
-      if (!ok)
-        defects.push(`${n}: closed on manual evidence whose readable records (${readable.join(', ')}) are runs of commands this row never names - a closed manual row must cite a run of its own act (issue #116)`);
+      if (!declaring.some(([, c]) => norm.includes(c)))
+        defects.push(`${n}: closed on manual evidence whose readable records (${declaring.map(([x]) => x).join(', ')}) are runs of commands this row never names - a closed manual row must cite a run of its own act (issue #116)`);
     }
   }
 }
